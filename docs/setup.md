@@ -374,7 +374,7 @@ OpenRouter routes to it only after you allow endpoints that may train on inputs 
 
 #### GPT-6.2 Sol
 
-[`catalog/openai/gpt-sol-openrouter.json`](../catalog/openai/gpt-sol-openrouter.json) adds `openrouter/openai/gpt-6.2-sol`, separate from the native `gpt-6.2-sol`: the prefix sends it to OpenRouter, on OpenRouter credit, and the native name keeps going to the Codex backend. Its context starts at 272,000 tokens, where OpenRouter starts billing a prompt at twice the rate, up to OpenRouter's 1,050,000; the entry offers `low` through `max` (default `low`), since OpenRouter rejects `ultra`, and declares no parallel tool calls.
+[`catalog/openai/gpt-sol-openrouter.json`](../catalog/openai/gpt-sol-openrouter.json) adds `openrouter/openai/gpt-6.2-sol`, separate from the native `gpt-6.2-sol`: the prefix sends it to OpenRouter, on OpenRouter credit, and the native name keeps going to the Codex backend. Its context starts at 272,000 tokens, where OpenRouter starts billing a prompt at twice the rate, up to native Codex's 872,000, since OpenRouter's 1,050,000 includes 128,000 tokens of output. The entry offers `low` through `max` (default `low`), since OpenRouter rejects `ultra`, and declares no parallel tool calls.
 
 ```sh
 codex -m openrouter/openai/gpt-6.2-sol
@@ -384,7 +384,7 @@ A session that uses it counts as an OpenAI session: it stays off the training ti
 
 #### GPT-6 Luna
 
-[`catalog/openai/gpt-luna-openrouter.json`](../catalog/openai/gpt-luna-openrouter.json) adds `openrouter/openai/gpt-6-luna`, separate from the native `gpt-6-luna`, on the same terms as GPT-6.2 Sol: OpenRouter credit, 272,000 tokens of context up to 1,050,000, and no parallel tool calls. It offers `none` through `max` (default `medium`); at `none` it spends no reasoning tokens, which suits short readings such as yes-or-no answers to a strict schema.
+[`catalog/openai/gpt-luna-openrouter.json`](../catalog/openai/gpt-luna-openrouter.json) adds `openrouter/openai/gpt-6-luna`, separate from the native `gpt-6-luna`, on the same terms as GPT-6.2 Sol: OpenRouter credit, 272,000 tokens of context up to 872,000, and no parallel tool calls. It offers `none` through `max` (default `medium`); at `none` it spends no reasoning tokens, which suits short readings such as yes-or-no answers to a strict schema.
 
 ```sh
 codex -m openrouter/openai/gpt-6-luna

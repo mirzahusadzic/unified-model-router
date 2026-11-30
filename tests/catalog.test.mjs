@@ -122,7 +122,6 @@ test('GPT-6.2 Sol on OpenRouter keeps its own name beside the native model', () 
   assert.equal(sol.visibility, 'list');
   // Not the native default: OpenRouter bills a prompt of 272,000 tokens or more at twice the rate.
   assert.equal(sol.context_window, 272000);
-  assert.equal(sol.max_context_window, 1050000);
   // OpenRouter rejects `ultra`, which the native model offers.
   assert.deepEqual(sol.supported_reasoning_levels.map(level => level.effort), ['low', 'medium', 'high', 'xhigh', 'max']);
   assert.equal(sol.default_reasoning_level, 'low');
@@ -135,11 +134,20 @@ test('GPT-6 Luna on OpenRouter keeps its own name, and can turn its reasoning of
   assert.equal(luna.display_name, 'GPT-6 Luna (OpenRouter)');
   assert.equal(luna.visibility, 'list');
   assert.equal(luna.context_window, 272000);
-  assert.equal(luna.max_context_window, 1050000);
   // OpenRouter serves it at `none` with no reasoning tokens.
   assert.deepEqual(luna.supported_reasoning_levels.map(level => level.effort), ['none', 'low', 'medium', 'high', 'xhigh', 'max']);
   assert.equal(luna.default_reasoning_level, 'medium');
   assert.equal(luna.supports_search_tool, false);
+});
+
+test('OpenAI models on OpenRouter budget no more input than OpenRouter accepts', () => {
+  // OpenRouter's 1,050,000-token context includes 128,000 tokens of output, leaving 922,000 of input;
+  // the entries take native Codex's cap for the same models.
+  for (const file of ['openai/gpt-sol-openrouter.json', 'openai/gpt-luna-openrouter.json']) {
+    const entry = readEntry(file);
+    assert.equal(entry.max_context_window, 872000, file);
+    assert.ok(entry.max_context_window * entry.effective_context_window_percent / 100 <= 922000, file);
+  }
 });
 
 test('Ultra Spark is DeepSeek with a delegation policy that keeps thread history away from workers', () => {
