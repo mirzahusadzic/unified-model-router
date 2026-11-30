@@ -48,6 +48,7 @@ const reviewed = {
       'openrouter/anthropic/claude-sonnet-5.5': { requestBytes: 33000, toolBytes: 21300 },
       'openrouter/meta/muse-spark-1.3': { requestBytes: 33000, toolBytes: 21300 },
       'openrouter/openai/gpt-6.2-sol': { requestBytes: 33000, toolBytes: 21300 },
+      'openrouter/openai/gpt-6-luna': { requestBytes: 33000, toolBytes: 21300 },
       'openrouter/meta/muse-spark-1.3-contributor': { requestBytes: 33000, toolBytes: 21300 },
       'ultra-spark-private/deepseek-v4.1-flash-1017': { requestBytes: 35700, toolBytes: 21300 },
       'ultra-spark/deepseek-v4.1-flash-1017': { requestBytes: 35700, toolBytes: 21300 },

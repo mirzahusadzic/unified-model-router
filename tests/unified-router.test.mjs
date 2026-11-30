@@ -1724,6 +1724,7 @@ test('the model list declares each model\'s training by its weakest route, and h
     'openrouter/meta/muse-spark-1.3': 'endpoint',
     'openrouter/anthropic/claude-sonnet-5.5': 'endpoint',
     'openrouter/openai/gpt-6.2-sol': 'endpoint',
+    'openrouter/openai/gpt-6-luna': 'endpoint',
     // With an OpenRouter key, a refusal can move Claude there.
     'anthropic/claude-sonnet-5-5': 'endpoint',
   };
