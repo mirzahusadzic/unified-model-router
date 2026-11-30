@@ -523,7 +523,6 @@ test('Claude and training-tier models never share a session; Claude may share on
 
 test('OpenAI models on OpenRouter stay apart from the training tier, as the native ones do', async () => {
   const inSession = id => ({ 'session-id': id });
-  const sol = 'openrouter/openai/gpt-6.2-sol';
   const refused = async (model, id, message) => {
     const count = forwarded.length;
     const result = await exchange(JSON.stringify({ model, input: 'Hello' }), inSession(id));
@@ -532,19 +531,23 @@ test('OpenAI models on OpenRouter stay apart from the training tier, as the nati
     assert.match(result.body.error.message, message);
     assert.equal(forwarded.length, count);
   };
-  // The prefix decides the route, so the native model of the same name is untouched.
-  const onOpenRouter = await send({ model: sol, input: 'Hello' }, inSession('isolation-sol'));
-  assert.equal(onOpenRouter.hostname, 'openrouter.ai');
-  assert.equal(onOpenRouter.body.model, 'openai/gpt-6.2-sol');
-  assert.equal(onOpenRouter.body.provider.data_collection, 'deny');
-  const native = await send({ model: 'gpt-6.2-sol', input: 'Hello' }, inSession('isolation-sol'));
-  assert.equal(native.hostname, 'chatgpt.com');
-  assert.equal(native.body.model, 'gpt-6.2-sol');
-  for (const model of ['openrouter/meta/muse-spark-1.3-contributor', 'ultra-spark/deepseek-v4.1-flash-1017']) {
-    await refused(model, 'isolation-sol', /already used an OpenAI model/);
+  for (const name of ['gpt-6.2-sol', 'gpt-6-luna']) {
+    const model = `openrouter/openai/${name}`;
+    const session = `isolation-${name}`;
+    // The prefix decides the route, so the native model of the same name is untouched.
+    const onOpenRouter = await send({ model, input: 'Hello' }, inSession(session));
+    assert.equal(onOpenRouter.hostname, 'openrouter.ai');
+    assert.equal(onOpenRouter.body.model, `openai/${name}`);
+    assert.equal(onOpenRouter.body.provider.data_collection, 'deny');
+    const native = await send({ model: name, input: 'Hello' }, inSession(session));
+    assert.equal(native.hostname, 'chatgpt.com');
+    assert.equal(native.body.model, name);
+    for (const training of ['openrouter/meta/muse-spark-1.3-contributor', 'ultra-spark/deepseek-v4.1-flash-1017']) {
+      await refused(training, session, /already used an OpenAI model/);
+    }
+    await send({ model: 'ultra-spark/deepseek-v4.1-flash-1017', input: 'Hello' }, inSession(`${session}-training`));
+    await refused(model, `${session}-training`, /Start a new thread to use an OpenAI model/);
   }
-  await send({ model: 'ultra-spark/deepseek-v4.1-flash-1017', input: 'Hello' }, inSession('isolation-sol-training'));
-  await refused(sol, 'isolation-sol-training', /Start a new thread to use an OpenAI model/);
 });
 
 test('non-training Ultra Spark keeps its whole session off collecting endpoints and away from the training tier', async () => {
