@@ -56,7 +56,8 @@ function isAuthenticated(headers) {
 
 function validRequest(body) {
   return isObject(body)
-    && typeof body.model === 'string' && body.model.trim().length > 0
+    // Model names are short slugs; the bound keeps session records small.
+    && typeof body.model === 'string' && body.model.trim().length > 0 && body.model.length <= 256
     && (body.input == null || typeof body.input === 'string' || Array.isArray(body.input))
     && (body.reasoning == null || (isObject(body.reasoning)
       && (body.reasoning.effort == null || typeof body.reasoning.effort === 'string')))

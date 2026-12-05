@@ -264,7 +264,7 @@ The keys and the token stay in private files:
 Requests are checked before anything is forwarded:
 
 - **Local token:** Codex sends it through its provider `http_headers` setting, and the router removes it before forwarding. Model requests and model listings need it; the health endpoint does not.
-- **Origin and headers:** The router rejects browser origins, unexpected Host headers, and non-JSON model requests; per-provider header allowlists keep unrelated credentials from being forwarded.
+- **Origin and headers:** The router rejects browser origins, unexpected Host headers, non-JSON model requests, and model names over 256 characters; per-provider header allowlists keep unrelated credentials from being forwarded.
 - **Size:** Request bodies are limited to 64 MiB; a larger one ends with `context_length_exceeded`, so Codex compacts the thread. This is a local single-user service, not a shared network gateway.
 
 The verifier checks the installation against this repository:

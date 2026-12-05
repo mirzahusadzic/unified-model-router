@@ -1811,6 +1811,16 @@ test('malformed JSON and invalid body shapes return 400 and subsequent requests 
   await send({ model: 'gpt-6-astra' });
 });
 
+test('a model name over 256 characters gets 400 before anything is recorded or forwarded', async () => {
+  const lead = id => ({ 'session-id': id, 'thread-id': id });
+  const count = forwarded.length;
+  const long = await exchange(JSON.stringify({ model: `ultra-spark-private/${'x'.repeat(237)}`, input: 'Hello' }), lead('long-model'));
+  assert.equal(long.status, 400);
+  assert.equal(forwarded.length, count);
+  assert.equal(JSON.parse(readFileSync(join(routerHome, 'session-sides.json'), 'utf8'))['long-model'], undefined);
+  await send({ model: `ultra-spark-private/${'x'.repeat(236)}`, input: 'Hello' }, lead('longest-model'));
+});
+
 test('only provider-specific headers go upstream; local and unrelated credentials stay local', async () => {
   for (const model of ['gpt-6-astra', 'openrouter/vendor/model']) {
     const upstream = await send({ model }, {
