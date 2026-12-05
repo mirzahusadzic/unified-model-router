@@ -321,8 +321,8 @@ codex --profile unified-openrouter \
 | **DeepSeek V4.1 Flash 1017 · Ultra Spark Contributor** | `ultra-spark/deepseek-v4.1-flash-1017` | 960,000 tokens | Delegates to Muse Contributor workers; see [Ultra Spark Contributor](#ultra-spark-contributor) |
 | **Muse Spark 1.3** | `openrouter/meta/muse-spark-1.3` | 1,048,576 tokens | Its endpoint does not train on its inputs; see [Muse Spark 1.3](#muse-spark-13) |
 | **Muse Spark 1.3 Contributor** | `openrouter/meta/muse-spark-1.3-contributor` | 1,048,576 tokens | Meta trains on its inputs; see [Muse Spark 1.3 Contributor](#muse-spark-13-contributor) |
-| **GPT-6.2 Sol (OpenRouter)** | `openrouter/openai/gpt-6.2-sol` | 272,000 tokens | Billed to OpenRouter credit, beside the native model; see [GPT-6.2 Sol](#gpt-62-sol) |
-| **GPT-6 Luna (OpenRouter)** | `openrouter/openai/gpt-6-luna` | 272,000 tokens | Billed to OpenRouter credit, beside the native model; see [GPT-6 Luna](#gpt-6-luna) |
+| **GPT-6.2 Sol (OpenRouter)** | `openrouter/openai/gpt-6.2-sol` | 272,000 up to 872,000 tokens | Billed to OpenRouter credit, beside the native model; see [GPT-6.2 Sol](#gpt-62-sol) |
+| **GPT-6 Luna (OpenRouter)** | `openrouter/openai/gpt-6-luna` | 272,000 up to 872,000 tokens | Billed to OpenRouter credit, beside the native model; see [GPT-6 Luna](#gpt-6-luna) |
 | **Claude Fable 5.2** | `anthropic/claude-fable-5-2` | 1,000,000 tokens | Anthropic's API or OpenRouter, as for Sonnet; see [Claude Fable 5.2](#claude-fable-52) |
 | **Claude Opus 5.5** | `anthropic/claude-opus-5-5` | 1,000,000 tokens | Anthropic's API or OpenRouter, as for Sonnet |
 | **Claude Sonnet 5.5** | `anthropic/claude-sonnet-5-5` | 1,000,000 tokens | Anthropic's API or OpenRouter; see [Claude Fable 5.2, Opus 5.5 and Sonnet 5.5](#claude-fable-52-opus-55-and-sonnet-55) |
