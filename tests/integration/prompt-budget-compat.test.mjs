@@ -29,7 +29,7 @@ const expectedTools = [
   'multi_agent_v1.send_input', 'multi_agent_v1.spawn_agent', 'multi_agent_v1.wait_agent', 'request_user_input',
   'update_goal', 'view_image', 'web_search', 'write_stdin',
 ];
-const expectedBudget = { requestBytes: 33000, toolBytes: 21300 };
+const expectedBudget = { requestBytes: 36000, toolBytes: 21300 };
 const compatSkip = versionSkip || (process.platform === 'darwin' ? false : `no reviewed probe expectations for ${process.platform}`);
 
 function runCodex(args, { env, cwd }) {

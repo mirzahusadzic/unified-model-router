@@ -26,7 +26,7 @@ const installedVersion = spawnSync('codex', ['--version'], { encoding: 'utf8', s
 const versionSkip = !installedVersion ? 'the Codex CLI is not installed'
   : installedVersion !== testedVersion ? `Codex ${installedVersion} is installed; the expectations are for ${testedVersion}` : false;
 
-// Reviewed on macOS with Codex 0.172.0. Feature defaults and tools can differ
+// Reviewed on macOS with Codex 0.174.0. Feature defaults and tools can differ
 // by platform, so other platforms skip until their expectations are added.
 const reviewed = {
   darwin: {
@@ -37,40 +37,42 @@ const reviewed = {
       'update_goal', 'view_image', 'web_search', 'write_stdin',
     ],
     // Upper bounds for a fresh thread's request, about 9% above the measured
-    // 30,254 to 30,288 request bytes (32,755 and 32,821 for the Ultra Sparks)
+    // 32,920 to 32,954 request bytes (35,421 and 35,487 for the Ultra Sparks)
     // and 19,602 tool bytes.
     budgets: {
-      'anthropic/claude-fable-5-2': { requestBytes: 33000, toolBytes: 21300 },
-      'anthropic/claude-opus-5-5': { requestBytes: 33000, toolBytes: 21300 },
-      'anthropic/claude-sonnet-5-5': { requestBytes: 33000, toolBytes: 21300 },
-      'deepseek/deepseek-v4.1-flash-1017': { requestBytes: 33000, toolBytes: 21300 },
-      'openrouter/anthropic/claude-opus-5.5': { requestBytes: 33000, toolBytes: 21300 },
-      'openrouter/anthropic/claude-sonnet-5.5': { requestBytes: 33000, toolBytes: 21300 },
-      'openrouter/meta/muse-spark-1.3': { requestBytes: 33000, toolBytes: 21300 },
-      'openrouter/openai/gpt-6.2-sol': { requestBytes: 33000, toolBytes: 21300 },
-      'openrouter/openai/gpt-6-luna': { requestBytes: 33000, toolBytes: 21300 },
-      'openrouter/meta/muse-spark-1.3-contributor': { requestBytes: 33000, toolBytes: 21300 },
-      'ultra-spark-private/deepseek-v4.1-flash-1017': { requestBytes: 35700, toolBytes: 21300 },
-      'ultra-spark/deepseek-v4.1-flash-1017': { requestBytes: 35700, toolBytes: 21300 },
+      'anthropic/claude-fable-5-2': { requestBytes: 36000, toolBytes: 21300 },
+      'anthropic/claude-opus-5-5': { requestBytes: 36000, toolBytes: 21300 },
+      'anthropic/claude-sonnet-5-5': { requestBytes: 36000, toolBytes: 21300 },
+      'deepseek/deepseek-v4.1-flash-1017': { requestBytes: 36000, toolBytes: 21300 },
+      'openrouter/anthropic/claude-opus-5.5': { requestBytes: 36000, toolBytes: 21300 },
+      'openrouter/anthropic/claude-sonnet-5.5': { requestBytes: 36000, toolBytes: 21300 },
+      'openrouter/meta/muse-spark-1.3': { requestBytes: 36000, toolBytes: 21300 },
+      'openrouter/openai/gpt-6.2-sol': { requestBytes: 36000, toolBytes: 21300 },
+      'openrouter/openai/gpt-6-luna': { requestBytes: 36000, toolBytes: 21300 },
+      'openrouter/meta/muse-spark-1.3-contributor': { requestBytes: 36000, toolBytes: 21300 },
+      'ultra-spark-private/deepseek-v4.1-flash-1017': { requestBytes: 38700, toolBytes: 21300 },
+      'ultra-spark/deepseek-v4.1-flash-1017': { requestBytes: 38700, toolBytes: 21300 },
     },
     // Features Codex turns on under the installer's configuration.
     features: [
       'api_key_cyber_access_programs', 'api_key_model_discovery', 'auth_elicitation', 'bedrock_setup_wizard',
       'browser_annotation_api', 'browser_use', 'browser_use_external', 'browser_use_full_cdp_access',
-      'cli_daybreak', 'code_mode_host', 'code_mode_host_output_truncation',
-      'code_mode_interrupt', 'collaboration_modes', 'compaction_image_budget', 'computer_use', 'content_item_kinds',
-      'daemon_auto_start', 'deferred_tool_world_state', 'enable_request_compression', 'fast_mode', 'goals',
+      'cli_daybreak', 'code_mode_host', 'code_mode_host_output_truncation', 'code_mode_interrupt',
+      'collaboration_modes', 'compaction_image_budget', 'computer_use', 'concurrent_reasoning_summaries',
+      'content_item_kinds', 'daemon_auto_start', 'daemon_updates', 'deferred_tool_world_state',
+      'enable_request_compression', 'fast_mode', 'gateway_setup_wizard', 'gcp_setup_wizard', 'goals',
       'guardian_include_additional_context', 'guardian_reuse_parent_compaction', 'hooks', 'image_generation',
       'in_app_browser', 'in_app_chat', 'in_app_dictation', 'in_app_local_automation', 'in_app_updates',
       'in_app_voice', 'incremental_tools', 'incremental_tools_legacy', 'incremental_tools_legacy_gcp',
-      'instant_interrupt', 'item_ids', 'mcp_lazy_stdio_startup', 'mcp_oauth_refresh_coordination', 'mentions_v2', 'multi_agent',
-      'plugin_sharing', 'plugins', 'prediction_preserve_parent_tools', 'realtime_conversation',
-      'reasoning_effort_override', 'remote_plugin', 'resize_all_images', 'retain_client_tool_outputs',
-      'shell_snapshot', 'shell_tool', 'skill_mcp_dependency_install', 'skill_search', 'sleep_tool', 'sqlite',
-      'steer', 'system_proxy_fallback', 'terminal_resize_reflow', 'tool_call_mcp_elicitation',
-      'tool_search_always_defer_mcp_tools', 'tool_suggest', 'tui_app_server', 'tui_workspace', 'ultrafast_mode',
-      'unbounded_connection_retries', 'unified_exec', 'unified_exec_tty', 'unified_image_budget',
-      'untrusted_as_tool_output', 'view_image', 'workspace_dependencies', 'worktrees', 'write_stdin_approval',
+      'instant_interrupt', 'item_ids', 'mcp_connection_sharing', 'mcp_lazy_stdio_startup',
+      'mcp_oauth_refresh_coordination', 'mcp_shared_repl_cwd', 'mentions_v2', 'multi_agent', 'plugin_sharing',
+      'plugins', 'prediction_preserve_parent_tools', 'realtime_conversation', 'reasoning_effort_override',
+      'remote_plugin', 'resize_all_images', 'retain_client_tool_outputs', 'shell_snapshot', 'shell_tool',
+      'skill_mcp_dependency_install', 'sleep_tool', 'sqlite', 'steer', 'system_proxy_fallback',
+      'terminal_resize_reflow', 'tool_call_mcp_elicitation', 'tool_search_always_defer_mcp_tools', 'tool_suggest',
+      'tui_app_server', 'tui_workspace', 'ultrafast_mode', 'unbounded_connection_retries', 'unified_exec',
+      'unified_exec_tty', 'unified_image_budget', 'untrusted_as_tool_output', 'view_image',
+      'workspace_dependencies', 'worktrees', 'write_stdin_approval',
     ],
   },
 };

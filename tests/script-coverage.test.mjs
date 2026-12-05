@@ -255,8 +255,8 @@ const args = process.argv.slice(2).join(' ');
 try { appendFileSync(process.env.FAKE_CODEX_LOG ?? ${JSON.stringify(log)}, args + '\\n'); } catch {}
 if (args === 'app-server daemon version') {
   if (process.env.FAKE_DAEMON !== 'running') process.exit(1);
-  const managed = process.env.FAKE_MANAGED_VERSION || '0.172.0';
-  console.log(JSON.stringify({ status: 'running', managedCodexVersion: managed, appServerVersion: managed, cliVersion: '0.172.0' }));
+  const managed = process.env.FAKE_MANAGED_VERSION || '0.174.0';
+  console.log(JSON.stringify({ status: 'running', managedCodexVersion: managed, appServerVersion: managed, cliVersion: '0.174.0' }));
 } else if (args === 'app-server daemon update --from-cli --yes') {
   process.exit(Number(process.env.FAKE_PIN_STATUS || 0));
 } else if (args === 'app-server daemon restart') {
@@ -306,14 +306,14 @@ test('codex-daemon verify branches', t => {
   mkdirSync(join(packageRoot, 'current'), { recursive: true });
   rmSync(log, { force: true });
   assert.equal(check(home).status, 0);
-  writeFileSync(join(packageRoot, 'auto-update-version'), '0.172.0');
+  writeFileSync(join(packageRoot, 'auto-update-version'), '0.174.0');
   const unpinned = check(home, { FAKE_DAEMON: 'running' });
   assert.equal(unpinned.status, 1);
   assert.match(unpinned.stderr, /updates itself instead of following/);
   rmSync(join(packageRoot, 'auto-update-version'));
-  const drifted = check(home, { FAKE_DAEMON: 'running', FAKE_MANAGED_VERSION: '0.173.0' });
+  const drifted = check(home, { FAKE_DAEMON: 'running', FAKE_MANAGED_VERSION: '0.175.0' });
   assert.equal(drifted.status, 1);
-  assert.match(drifted.stderr, /runs Codex 0\.173\.0, but the CLI is 0\.172\.0/);
+  assert.match(drifted.stderr, /runs Codex 0\.175\.0, but the CLI is 0\.174\.0/);
   const ok = check(home, { FAKE_DAEMON: 'running' });
   assert.equal(ok.status, 0, ok.stderr);
   const stoppedOk = check(home, { FAKE_DAEMON: '' });
