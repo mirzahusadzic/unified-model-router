@@ -420,10 +420,27 @@ export function openRouterStream({ interceptSearches = false, requestBody, sendC
 
   const newRound = continuation => ({ continuation, hidden: new Set(), calls: [], otherCalls: false, streamed: [], open: new Map() });
   let round = newRound(false);
-  // Items Codex was shown stay in the output even if the final event left them out.
+  // Every item Codex was shown, in order, across the step's rounds: a final
+  // output keeps them where Codex saw them even if a final event left them out.
+  const shown = [];
   const withShown = output => {
     const ids = new Set(output.map(entry => entry?.id).filter(Boolean));
-    return [...output, ...round.streamed.filter(item => item?.id && !ids.has(item.id) && !isWebSearchCall(item))];
+    const position = new Map(shown.map((item, index) => [item.id, index]));
+    const merged = [];
+    let next = 0;
+    const missingBefore = end => {
+      for (; next < end; next += 1) if (!ids.has(shown[next].id)) merged.push(shown[next]);
+    };
+    for (const entry of output) {
+      const at = position.get(entry?.id);
+      if (at !== undefined) {
+        missingBefore(at);
+        next = Math.max(next, at + 1);
+      }
+      merged.push(entry);
+    }
+    missingBefore(shown.length);
+    return merged;
   };
 
   const handleEvent = async (block, event) => {
@@ -456,9 +473,13 @@ export function openRouterStream({ interceptSearches = false, requestBody, sendC
         if (fixed !== event.arguments) forwarded = { ...event, arguments: fixed };
       }
       if (forwarded) log('info', 'tool_arguments.normalized', { name: forwarded.item?.name ?? null });
-      if (round.continuation && type === 'response.output_item.done' && item) {
-        round.open.delete(item.id);
-        round.streamed.push(forwarded?.item ?? item);
+      if (type === 'response.output_item.done' && item) {
+        const done = forwarded?.item ?? item;
+        if (item.id) shown.push(done);
+        if (round.continuation) {
+          round.open.delete(item.id);
+          round.streamed.push(done);
+        }
       }
       if (forwarded) emit(forwarded);
       else transform.push(`${block}\n\n`);
@@ -470,12 +491,14 @@ export function openRouterStream({ interceptSearches = false, requestBody, sendC
     const calls = !interceptSearches ? [] : round.calls.length > 0 ? round.calls : upstreamOutput.filter(isWebSearchCall);
     // `upstream` is false when the router wrote the answer: the served-by report
     // then names no endpoint and looks up no generation.
-    const finalize = (output, { upstream = true } = {}) => {
+    const finalize = (output, { upstream = true, notice = null } = {}) => {
+      const full = withShown([...earlierOutput, ...output]);
+      if (notice) full.push(routerMessage(notice));
       finished = true;
       // The served-by report follows the generation that produced the answer.
       Object.assign(source, { generationId: event.response?.id ?? null, upstreamFinal: upstream });
       emit({ ...event, response: { ...event.response, id: firstResponseId ?? event.response?.id,
-        output: [...earlierOutput, ...output], ...(usage ? { usage } : {}) } });
+        output: full, ...(usage ? { usage } : {}) } });
     };
     // A continuation that cannot finish still ends the response Codex is
     // reading: the searches, whatever the continuation already finished, and
@@ -486,7 +509,7 @@ export function openRouterStream({ interceptSearches = false, requestBody, sendC
       for (const started of unfinished) emit({ type: 'response.output_item.done', item: started });
       round.streamed.push(...unfinished);
       round.open.clear();
-      finalize([...round.streamed, routerMessage(text)], { upstream: false });
+      finalize(round.streamed, { upstream: false, notice: text });
     };
     if (calls.length === 0) {
       // Nothing to merge or rewrite: the final event passes through exactly as sent.
@@ -499,14 +522,14 @@ export function openRouterStream({ interceptSearches = false, requestBody, sendC
       }
       // A completed step after the router's search with no answer and no call
       // would end Codex's turn on the searches alone.
-      const visible = round.continuation ? withShown(upstreamOutput) : upstreamOutput;
-      const answered = visible.some(entry => callItemTypes.has(entry?.type) || (entry?.type === 'message' && hasText(entry)));
+      const answered = [...upstreamOutput, ...round.streamed]
+        .some(entry => callItemTypes.has(entry?.type) || (entry?.type === 'message' && hasText(entry)));
       if (round.continuation && type === 'response.completed' && !answered) {
         log('error', 'web_search.continuation_failed', { errorCode: 'NO_ANSWER' });
-        finalize([...visible, routerMessage(noAnswerDiagnostic)], { upstream: false });
+        finalize(upstreamOutput, { upstream: false, notice: noAnswerDiagnostic });
         return;
       }
-      finalize(visible);
+      finalize(upstreamOutput);
       return;
     }
     // A failed or incomplete response ends here; its search calls are dropped, never run.
@@ -523,8 +546,7 @@ export function openRouterStream({ interceptSearches = false, requestBody, sendC
     // else pending gets no further round: the step ends with the diagnostic.
     if (limitNoticed && !otherCalls) {
       log('error', 'web_search.limit_ended', { dropped: calls.length, limit: maxWebSearchesPerRequest });
-      finalize([...withShown(upstreamOutput.filter(entry => !isWebSearchCall(entry))), routerMessage(searchLimitDiagnostic)],
-        { upstream: false });
+      finalize(upstreamOutput.filter(entry => !isWebSearchCall(entry)), { upstream: false, notice: searchLimitDiagnostic });
       return;
     }
     const searchItems = [];

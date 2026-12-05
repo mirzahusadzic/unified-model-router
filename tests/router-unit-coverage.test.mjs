@@ -2520,3 +2520,42 @@ test('web-search limit diagnostic keeps non-search continuation items', async ()
   assert.ok(final.response.output.some(item => item?.id === 'message-kept'));
   assert.ok(final.response.output.some(item => item?.content?.[0]?.text?.includes("router's 8 web searches")));
 });
+
+test('a search step\'s final output keeps the items Codex was shown, in the order it saw them', async () => {
+  const searchCall = (id, query) => ({ type: 'function_call', id: `fc_${id}`, call_id: id, name: 'web_search',
+    arguments: JSON.stringify({ query }), status: 'completed' });
+  const note = id => ({ type: 'message', id, role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: id, annotations: [] }] });
+  const limitStep = async (firstRound, finalRound) => {
+    let continuations = 0;
+    const stream = webSearch.openRouterStream({
+      interceptSearches: true,
+      requestBody: { input: [] },
+      search: async query => `result:${query}`,
+      sendContinuation: async () => {
+        continuations += 1;
+        return { stream: Readable.from(continuations === 1
+          ? [sseEncode({ type: 'response.completed', response: { id: 'resp_ninth', output: [searchCall(uniqueId('ninth'), 'ninth')] } })]
+          : finalRound) };
+      },
+      scope: uniqueId('shown-order'),
+      source: {},
+      log: () => {},
+    });
+    const calls = Array.from({ length: 8 }, (_, index) => searchCall(uniqueId('limit'), `q${index}`));
+    const raw = await collectStream(stream, [...firstRound, sseEncode({ type: 'response.completed', response: { id: 'resp_first', output: calls } })]);
+    return sseBlocks(raw).findLast(event => event.type === 'response.completed').response.output.map(item => item.id);
+  };
+  // The final event of the last round lists the later item but not the earlier one.
+  const early = note('msg_streamed_early');
+  const late = note('msg_final_late');
+  const ordered = await limitStep([], [sseEncode({ type: 'response.output_item.done', item: early }),
+    sseEncode({ type: 'response.output_item.done', item: late }),
+    sseEncode({ type: 'response.completed', response: { id: 'resp_tenth', output: [late, searchCall(uniqueId('tenth'), 'tenth')] } })]);
+  assert.deepEqual(ordered.slice(-3, -1), ['msg_streamed_early', 'msg_final_late']);
+  assert.match(ordered.at(-1), /^msg_router_/);
+  // An item the first round streamed and its final event left out survives the later diagnostic.
+  const first = await limitStep([sseEncode({ type: 'response.output_item.done', item: note('msg_first_round') })],
+    [sseEncode({ type: 'response.completed', response: { id: 'resp_again', output: [searchCall(uniqueId('again'), 'again')] } })]);
+  assert.ok(first.includes('msg_first_round'), JSON.stringify(first));
+  assert.match(first.at(-1), /^msg_router_/);
+});
