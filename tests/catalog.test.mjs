@@ -126,6 +126,8 @@ test('GPT-6.2 Sol on OpenRouter keeps its own name beside the native model', () 
   assert.deepEqual(sol.supported_reasoning_levels.map(level => level.effort), ['low', 'medium', 'high', 'xhigh', 'max']);
   assert.equal(sol.default_reasoning_level, 'low');
   assert.equal(sol.supports_search_tool, false);
+  // OpenRouter lists no parallel_tool_calls parameter for it.
+  assert.equal(sol.supports_parallel_tool_calls, false);
 });
 
 test('GPT-6 Luna on OpenRouter keeps its own name, and can turn its reasoning off', () => {
@@ -138,6 +140,8 @@ test('GPT-6 Luna on OpenRouter keeps its own name, and can turn its reasoning of
   assert.deepEqual(luna.supported_reasoning_levels.map(level => level.effort), ['none', 'low', 'medium', 'high', 'xhigh', 'max']);
   assert.equal(luna.default_reasoning_level, 'medium');
   assert.equal(luna.supports_search_tool, false);
+  // OpenRouter lists no parallel_tool_calls parameter for it.
+  assert.equal(luna.supports_parallel_tool_calls, false);
 });
 
 test('OpenAI models on OpenRouter budget no more input than OpenRouter accepts', () => {
