@@ -108,6 +108,15 @@ function recordWorkerModel(sessionId, requestedModel, workerModel) {
   persistJson(sessionSidesFile, Object.fromEntries(sessionSides), 'session.isolation_persist_failed');
 }
 
+// A main thread that leaves Ultra Spark spawns its own workers again; isolation still applies.
+function clearWorkerModel(sessionId) {
+  const recorded = sessionSides.get(sessionId);
+  if (!recorded?.workerModel) return;
+  const { leadModel, workerModel, ...rest } = recorded;
+  sessionSides.set(sessionId, rest);
+  persistJson(sessionSidesFile, Object.fromEntries(sessionSides), 'session.isolation_persist_failed');
+}
+
 // A session keeps the route its first Claude request took. Prompt caches and
 // Claude's signed thinking stay with the route that made them, so moving a
 // thread costs a full cache write and its earlier reasoning. Records follow the
@@ -313,7 +322,7 @@ export function sessionRefusal({ requestId, sessionId, threadId, requestedModel,
       if (workerModel) {
         recordWorkerModel(sessionId, requestedModel, workerModel);
         recordLeadCallIds(sessionId, input);
-      }
+      } else clearWorkerModel(sessionId);
     } else {
       const active = current(sessionSides.get(sessionId));
       if (active?.workerModel && requestedModel !== active.workerModel) {

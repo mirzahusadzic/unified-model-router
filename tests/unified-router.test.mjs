@@ -739,6 +739,24 @@ test('an Ultra Spark lead pins spawned workers to its matching Muse tier', async
   assert.equal(direct.body.model, 'meta/muse-spark-1.3');
 });
 
+test('the worker pin follows the main thread\'s model when it leaves Ultra Spark and returns', async () => {
+  const session = 'policy-switch';
+  const lead = { 'session-id': session, 'thread-id': session };
+  const worker = thread => ({ 'session-id': session, 'thread-id': thread });
+  const luna = 'openrouter/openai/gpt-6-luna';
+  await send({ model: 'ultra-spark-private/deepseek-v4.1-flash-1017', input: 'Lead private.' }, lead);
+  await send({ model: luna, input: 'Main thread on Luna.' }, lead);
+  const lunaWorker = await send({ model: luna, input: 'Luna worker.' }, worker('policy-switch-luna'));
+  assert.equal(lunaWorker.body.model, 'openai/gpt-6-luna');
+  assert.equal(lunaWorker.body.provider.data_collection, 'deny');
+  assert.equal(JSON.parse(readFileSync(join(routerHome, 'session-sides.json'), 'utf8'))[session].workerModel, undefined);
+
+  await send({ model: 'ultra-spark-private/deepseek-v4.1-flash-1017', input: 'Back to Ultra Spark.' }, lead);
+  const pinned = await exchange(JSON.stringify({ model: luna, input: 'Luna worker again.' }), worker('policy-switch-again'));
+  assert.equal(pinned.status, 409);
+  assert.equal(pinned.body.error.code, 'subagent_model_mismatch');
+});
+
 test('isolation records survive restarts, refresh on use, and expire after 30 idle days', async () => {
   const muse = { model: 'openrouter/meta/muse-spark-1.3-contributor', input: 'Hello' };
   // A record loaded from disk is enforced, and a neutral request refreshes it.
