@@ -180,17 +180,18 @@ export function overrideWebSearchForOpenRouter(request, scope) {
       heldRound = null;
     };
     const stepItem = item => item?.type === 'reasoning' || (item?.role === 'assistant' && (item.type == null || item.type === 'message'));
+    // The first item at or after each index that is not reasoning or text, found in one pass from the end.
+    const ahead = new Array(request.input.length + 1).fill(request.input.length);
+    for (let index = request.input.length - 1; index >= 0; index -= 1) {
+      ahead[index] = stepItem(request.input[index]) ? ahead[index + 1] : index;
+    }
     const callFollows = index => {
-      let ahead = index;
-      while (ahead < request.input.length && stepItem(request.input[ahead])) ahead += 1;
-      return callItemTypes.has(request.input[ahead]?.type) || request.input[ahead]?.type === 'web_search_call';
+      const next = request.input[ahead[index]];
+      return callItemTypes.has(next?.type) || next?.type === 'web_search_call';
     };
     // Whether the next search, past reasoning and text, belongs to the round whose outputs wait.
-    const roundContinues = index => {
-      let ahead = index;
-      while (ahead < request.input.length && stepItem(request.input[ahead])) ahead += 1;
-      return request.input[ahead]?.type === 'web_search_call' && lookups.get(ahead).stored?.round === heldRound;
-    };
+    const roundContinues = index => request.input[ahead[index]]?.type === 'web_search_call'
+      && lookups.get(ahead[index]).stored?.round === heldRound;
     for (const [index, item] of request.input.entries()) {
       if (item?.type === 'web_search_call') {
         const { callId, stored } = lookups.get(index);

@@ -2559,3 +2559,42 @@ test('a search step\'s final output keeps the items Codex was shown, in the orde
   assert.ok(first.includes('msg_first_round'), JSON.stringify(first));
   assert.match(first.at(-1), /^msg_router_/);
 });
+
+test('restoring a search round does work linear in the items between its searches', async () => {
+  const scope = uniqueId('linear-restore');
+  const searchCall = id => ({ type: 'function_call', id: `fc_${id}`, call_id: id, name: 'web_search', arguments: '{"query":"q"}', status: 'completed' });
+  const [first, second] = [searchCall(uniqueId('linear')), searchCall(uniqueId('linear'))];
+  // One round of two searches is stored; the continuation's refusal ends the step.
+  const seed = webSearch.openRouterStream({
+    interceptSearches: true,
+    requestBody: { input: [] },
+    search: async () => 'stored result',
+    sendContinuation: async () => ({ failure: { code: 'server_error', message: 'stop' } }),
+    scope,
+    source: {},
+    log: () => {},
+  });
+  await collectStream(seed, [sseEncode({ type: 'response.completed', response: { id: 'resp_seed', output: [first, second] } })]);
+  // Counts index reads of the input while restoring it.
+  const work = count => {
+    let reads = 0;
+    const input = new Proxy([
+      { type: 'message', role: 'user', content: [] },
+      { type: 'web_search_call', id: first.call_id, action: { query: 'q1' } },
+      ...Array.from({ length: count }, (_, index) => ({ type: 'reasoning', id: `rs_${index}`, summary: [] })),
+      { type: 'web_search_call', id: second.call_id, action: { query: 'q2' } },
+      { type: 'message', role: 'user', content: [] },
+    ], {
+      get(target, property, receiver) {
+        if (typeof property === 'string' && /^\d+$/.test(property)) reads += 1;
+        return Reflect.get(target, property, receiver);
+      },
+    });
+    const request = { tools: [], input };
+    webSearch.overrideWebSearchForOpenRouter(request, scope);
+    assert.deepEqual(request.input.filter(item => item.type === 'function_call_output').length, 2);
+    return reads;
+  };
+  const [small, large] = [work(100), work(200)];
+  assert.ok(large <= small * 2.2, `index reads grew from ${small} to ${large}`);
+});
