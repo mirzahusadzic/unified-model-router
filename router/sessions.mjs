@@ -302,8 +302,11 @@ export function sessionRefusal({ requestId, sessionId, threadId, requestedModel,
       };
     }
     if (!recorded) recordSessionSide(sessionId, side);
+    // Non-training Ultra Spark makes a shared OpenAI or Claude session private for good.
+    else if (side === 'private' && recorded.side !== 'private') recordSessionSide(sessionId, side);
   }
-  if (recorded && Date.now() - recorded.at > sessionSideRefreshMs) recordSessionSide(sessionId, recorded.side);
+  const latest = recorded && current(sessionSides.get(sessionId));
+  if (latest && Date.now() - latest.at > sessionSideRefreshMs) recordSessionSide(sessionId, latest.side);
   if (sessionId && threadId) {
     const workerModel = workerModelFor(requestedModel);
     if (threadId === sessionId) {

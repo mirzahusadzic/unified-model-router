@@ -120,3 +120,19 @@ test('a Claude route older than 30 days no longer pins the session to OpenRouter
   await post('anthropic/claude-sonnet-5-5', 'idle-route');
   assert.equal(forwarded.at(-1).hostname, 'api.anthropic.com');
 });
+
+test('an OpenAI or Claude session that switches to non-training Ultra Spark becomes private for good', async () => {
+  for (const [first, session] of [['gpt-6-astra', 'openai-then-private'], ['anthropic/claude-sonnet-5-5', 'claude-then-private']]) {
+    await post(first, session);
+    assert.equal(await post('ultra-spark-private/deepseek-v4.1-flash-1017', session), 200);
+  }
+  const stored = JSON.parse(readFileSync(join(home, 'session-sides.json'), 'utf8'));
+  assert.equal(stored['openai-then-private'].side, 'private');
+  assert.equal(stored['claude-then-private'].side, 'private');
+  now += 31 * day;
+  for (const session of ['openai-then-private', 'claude-then-private']) {
+    const count = forwarded.length;
+    assert.equal(await post('openrouter/meta/muse-spark-1.3-contributor', session), 409, session);
+    assert.equal(forwarded.length, count);
+  }
+});
