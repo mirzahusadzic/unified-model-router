@@ -122,7 +122,7 @@ test('a Claude route older than 30 days no longer pins the session to OpenRouter
 });
 
 test('an OpenAI or Claude session that switches to non-training Ultra Spark becomes private for good', async () => {
-  for (const [first, session] of [['gpt-6-astra', 'openai-then-private'], ['anthropic/claude-sonnet-5-5', 'claude-then-private']]) {
+  for (const [first, session] of [['openrouter/openai/gpt-6-luna', 'openai-then-private'], ['anthropic/claude-sonnet-5-5', 'claude-then-private']]) {
     await post(first, session);
     assert.equal(await post('ultra-spark-private/deepseek-v4.1-flash-1017', session), 200);
   }
