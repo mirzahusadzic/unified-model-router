@@ -127,6 +127,9 @@ function storeWebSearchResults(scope, callId, text, continued, round) {
 }
 
 const callItemTypes = new Set(['function_call', 'custom_tool_call', 'local_shell_call', 'mcp_call', 'computer_call']);
+// A message with no visible text answers nothing: Codex shows an empty turn.
+const hasText = message => (Array.isArray(message.content) ? message.content : [])
+  .some(part => `${part?.text ?? part?.refusal ?? ''}`.trim() !== '');
 
 // A caller that declares its own top-level web_search keeps it: the router
 // offers its search under that name only when the name is free.
@@ -417,6 +420,11 @@ export function openRouterStream({ interceptSearches = false, requestBody, sendC
 
   const newRound = continuation => ({ continuation, hidden: new Set(), calls: [], otherCalls: false, streamed: [], open: new Map() });
   let round = newRound(false);
+  // Items Codex was shown stay in the output even if the final event left them out.
+  const withShown = output => {
+    const ids = new Set(output.map(entry => entry?.id).filter(Boolean));
+    return [...output, ...round.streamed.filter(item => item?.id && !ids.has(item.id) && !isWebSearchCall(item))];
+  };
 
   const handleEvent = async (block, event) => {
     const type = event?.type;
@@ -491,13 +499,14 @@ export function openRouterStream({ interceptSearches = false, requestBody, sendC
       }
       // A completed step after the router's search with no answer and no call
       // would end Codex's turn on the searches alone.
-      const answered = upstreamOutput.some(entry => entry?.type === 'message' || callItemTypes.has(entry?.type));
+      const visible = round.continuation ? withShown(upstreamOutput) : upstreamOutput;
+      const answered = visible.some(entry => callItemTypes.has(entry?.type) || (entry?.type === 'message' && hasText(entry)));
       if (round.continuation && type === 'response.completed' && !answered) {
         log('error', 'web_search.continuation_failed', { errorCode: 'NO_ANSWER' });
-        finalize([...upstreamOutput, routerMessage(noAnswerDiagnostic)], { upstream: false });
+        finalize([...visible, routerMessage(noAnswerDiagnostic)], { upstream: false });
         return;
       }
-      finalize(upstreamOutput);
+      finalize(visible);
       return;
     }
     // A failed or incomplete response ends here; its search calls are dropped, never run.
@@ -514,11 +523,8 @@ export function openRouterStream({ interceptSearches = false, requestBody, sendC
     // else pending gets no further round: the step ends with the diagnostic.
     if (limitNoticed && !otherCalls) {
       log('error', 'web_search.limit_ended', { dropped: calls.length, limit: maxWebSearchesPerRequest });
-      // Items Codex was shown stay in the output even if the final event left them out.
-      const kept = upstreamOutput.filter(entry => !isWebSearchCall(entry));
-      const ids = new Set(kept.map(entry => entry?.id).filter(Boolean));
-      const shown = round.streamed.filter(item => item?.id && !ids.has(item.id) && !isWebSearchCall(item));
-      finalize([...kept, ...shown, routerMessage(searchLimitDiagnostic)], { upstream: false });
+      finalize([...withShown(upstreamOutput.filter(entry => !isWebSearchCall(entry))), routerMessage(searchLimitDiagnostic)],
+        { upstream: false });
       return;
     }
     const searchItems = [];

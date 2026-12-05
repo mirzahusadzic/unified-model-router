@@ -2030,6 +2030,36 @@ test('a step after a search that answers nothing ends the response with a router
   assert.ok(parsedLogEntries().slice(logsBefore).some(entry => entry.event === 'web_search.continuation_failed' && entry.errorCode === 'NO_ANSWER'));
 });
 
+test('after a search, a message without text is no answer and gets the router diagnostic; a refusal is an answer', async t => {
+  const continuation = (id, output) => sse([{ type: 'response.created', response: { id, status: 'in_progress', output: [] } },
+    ...output.map((item, index) => ({ type: 'response.output_item.done', output_index: index, item })),
+    { type: 'response.completed', response: { id, status: 'completed', output } }]);
+  const blank = { type: 'message', id: 'msg_blank', role: 'assistant', status: 'completed',
+    content: [{ type: 'output_text', annotations: [], text: ' ' }, { type: 'output_image' }] };
+  const bare = { type: 'message', id: 'msg_bare', role: 'assistant', status: 'completed' };
+  const refusal = { type: 'message', id: 'msg_refusal', role: 'assistant', status: 'completed', content: [{ type: 'refusal', refusal: 'I cannot help with that.' }] };
+  mockUpstreamSequence(t, [{ status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() }, webSearchResult(200),
+    { status: 200, contentType: 'text/event-stream', body: continuation('resp_blank', [blank, bare]) },
+    { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() }, webSearchResult(200),
+    { status: 200, contentType: 'text/event-stream', body: continuation('resp_refusal', [refusal]) }]);
+  const final = parseSse((await exchangeRaw(searchRequest())).rawBody).at(-1);
+  assert.deepEqual(final.response.output.map(item => item.id), ['call_search', 'msg_blank', 'msg_bare', final.response.output[3].id]);
+  assert.match(final.response.output[3].content[0].text, /^\[router diagnostic\] The web search ran, but the next step returned no answer\./);
+  const refused = parseSse((await exchangeRaw(searchRequest())).rawBody).at(-1);
+  assert.deepEqual(refused.response.output.map(item => item.id), ['call_search', 'msg_refusal']);
+});
+
+test('after a search, an answer streamed but left out of the final event is still the answer', async t => {
+  const omitted = sse([{ type: 'response.created', response: { id: 'resp_omitted', status: 'in_progress', output: [] } },
+    { type: 'response.output_item.done', output_index: 0, item: answer },
+    { type: 'response.completed', response: { id: 'resp_omitted', status: 'completed', output: [] } }]);
+  mockUpstreamSequence(t, [{ status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() }, webSearchResult(200),
+    { status: 200, contentType: 'text/event-stream', body: omitted }]);
+  const events = parseSse((await exchangeRaw(searchRequest())).rawBody);
+  assert.ok(!events.some(event => event.item?.content?.[0]?.text?.startsWith('[router diagnostic]')));
+  assert.deepEqual(events.at(-1).response.output.map(item => item.id), ['call_search', 'msg_answer']);
+});
+
 test('a continuation that breaks mid-stream ends the response with a router diagnostic', async t => {
   // The continuation starts streaming, then the connection fails.
   const responses = [
