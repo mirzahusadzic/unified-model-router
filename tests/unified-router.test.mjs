@@ -2492,6 +2492,28 @@ test('Codex\'s offer of compressed responses stays with the router, which asks e
   }
 });
 
+test('Codex\'s stream exclusions reach OpenAI as sent, and no other upstream', async () => {
+  // Codex 0.174 asks OpenAI to leave fields out of its streams; the router reads none of them.
+  const exclusions = {
+    'x-codex-exclude': 'tools,usage.attribution',
+    'x-codex-exclude-stream-fields': 'delta.sequence_number,reasoning.added.encrypted_content',
+  };
+  for (const [body, headers, hostname] of [
+    [{ model: 'gpt-6-astra', input: mixedHistory }, exclusions, 'chatgpt.com'],
+    [{ model: 'deepseek/deepseek-v4.1-flash-1017', input: mixedHistory }, exclusions, 'openrouter.ai'],
+    [{ model: 'anthropic/claude-sonnet-5-5', input: [{ role: 'user', content: 'howdy' }] },
+      { ...exclusions, ...inClaudeSession('claude-exclusions') }, 'api.anthropic.com'],
+  ]) {
+    const result = await exchangeRaw(JSON.stringify(body), headers);
+    assert.equal(result.status, 200, result.rawBody);
+    const upstream = forwarded.at(-1);
+    assert.equal(upstream.hostname, hostname);
+    for (const [name, value] of Object.entries(exclusions)) {
+      assert.equal(upstream.headers[name], hostname === 'chatgpt.com' ? value : undefined, `${name} to ${hostname}`);
+    }
+  }
+});
+
 test('a caller can put Claude\'s cache breakpoint at the end of its instructions, or set none; Codex\'s stays as it was', async () => {
   const request = JSON.parse(claudeRequest('Classify this line.', { instructions: 'Shared rubric.' }));
   const marked = value => JSON.stringify(value).includes('cache_control');

@@ -97,7 +97,9 @@ export function upstreamHeaders(requestHeaders, provider, bodyLength, keys = nul
     allowed.push('authorization', 'chatgpt-account-id', 'openai-beta', 'originator',
       'version', 'session-id', 'thread-id', 'session_id', 'conversation_id', 'x-request-id',
       'x-client-request-id', 'x-codex-window-id', 'x-codex-turn-metadata', 'x-codex-turn-state',
-      'x-codex-beta-features', 'x-openai-internal-codex-responses-lite');
+      'x-codex-beta-features', 'x-openai-internal-codex-responses-lite',
+      // Codex 0.174 asks OpenAI to leave fields out of its streams that the router does not read.
+      'x-codex-exclude', 'x-codex-exclude-stream-fields');
   }
   const headers = Object.fromEntries(allowed
     .filter(name => requestHeaders[name] !== undefined)
