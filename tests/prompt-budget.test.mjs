@@ -26,7 +26,7 @@ const installedVersion = spawnSync('codex', ['--version'], { encoding: 'utf8', s
 const versionSkip = !installedVersion ? 'the Codex CLI is not installed'
   : installedVersion !== testedVersion ? `Codex ${installedVersion} is installed; the expectations are for ${testedVersion}` : false;
 
-// Reviewed on macOS with Codex 0.174.0. Feature defaults and tools can differ
+// Reviewed on macOS with Codex 0.175.0. Feature defaults and tools can differ
 // by platform, so other platforms skip until their expectations are added.
 const reviewed = {
   darwin: {
@@ -65,14 +65,14 @@ const reviewed = {
       'in_app_browser', 'in_app_chat', 'in_app_dictation', 'in_app_local_automation', 'in_app_updates',
       'in_app_voice', 'incremental_tools', 'incremental_tools_legacy', 'incremental_tools_legacy_gcp',
       'instant_interrupt', 'item_ids', 'mcp_connection_sharing', 'mcp_lazy_stdio_startup',
-      'mcp_oauth_refresh_coordination', 'mcp_shared_repl_cwd', 'mentions_v2', 'multi_agent', 'plugin_sharing',
-      'plugins', 'prediction_preserve_parent_tools', 'realtime_conversation', 'reasoning_effort_override',
-      'remote_plugin', 'resize_all_images', 'retain_client_tool_outputs', 'shell_snapshot', 'shell_tool',
-      'skill_mcp_dependency_install', 'sleep_tool', 'sqlite', 'steer', 'system_proxy_fallback',
-      'terminal_resize_reflow', 'tool_call_mcp_elicitation', 'tool_search_always_defer_mcp_tools', 'tool_suggest',
-      'tui_app_server', 'tui_workspace', 'ultrafast_mode', 'unbounded_connection_retries', 'unified_exec',
-      'unified_exec_tty', 'unified_image_budget', 'untrusted_as_tool_output', 'view_image',
-      'workspace_dependencies', 'worktrees', 'write_stdin_approval',
+      'mcp_oauth_refresh_coordination', 'mcp_shared_repl_cwd', 'mentions_v2', 'multi_agent', 'pets',
+      'pets_creation', 'plugin_sharing', 'plugins', 'prediction_preserve_parent_tools', 'realtime_conversation',
+      'reasoning_effort_override', 'remote_plugin', 'resize_all_images', 'retain_client_tool_outputs',
+      'shell_snapshot', 'shell_tool', 'skill_mcp_dependency_install', 'sleep_tool', 'sqlite', 'steer',
+      'system_proxy_fallback', 'terminal_resize_reflow', 'tool_call_mcp_elicitation',
+      'tool_search_always_defer_mcp_tools', 'tool_suggest', 'tui_app_server', 'tui_workspace', 'ultrafast_mode',
+      'unbounded_connection_retries', 'unified_exec', 'unified_exec_tty', 'unified_image_budget',
+      'untrusted_as_tool_output', 'view_image', 'workspace_dependencies', 'worktrees', 'write_stdin_approval',
     ],
   },
 };
