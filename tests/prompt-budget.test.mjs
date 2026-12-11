@@ -26,7 +26,7 @@ const installedVersion = spawnSync('codex', ['--version'], { encoding: 'utf8', s
 const versionSkip = !installedVersion ? 'the Codex CLI is not installed'
   : installedVersion !== testedVersion ? `Codex ${installedVersion} is installed; the expectations are for ${testedVersion}` : false;
 
-// Reviewed on macOS with Codex 0.177.1. Feature defaults and tools can differ
+// Reviewed on macOS with Codex 0.177.3. Feature defaults and tools can differ
 // by platform, so other platforms skip until their expectations are added.
 const reviewed = {
   darwin: {

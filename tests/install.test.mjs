@@ -260,8 +260,8 @@ test('install.mjs warns, without stopping, when Codex differs from the tested ve
       OPENROUTER_API_KEY: 'synthetic-install-key', CODEX_ROUTER_TOKEN: '', CODEX_ROUTER_DISABLE_APPS: '1' },
   });
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stderr, /tested with Codex 0\.177\.1, but the Codex CLI is 9\.9\.9/);
-  assert.match(result.stderr, /npm install -g @openai\/codex@0\.177\.1/);
+  assert.match(result.stderr, /tested with Codex 0\.177\.3, but the Codex CLI is 9\.9\.9/);
+  assert.match(result.stderr, /npm install -g @openai\/codex@0\.177\.3/);
 });
 
 test('install.mjs crosses the Windows command path and carries its flags',
@@ -275,8 +275,8 @@ test('install.mjs crosses the Windows command path and carries its flags',
   mkdirSync(bin);
   const preload = windowsPlatformPreload(directory);
   writeExecutable(join(bin, 'codex'), '#!/bin/sh\nif [ -n "$FAKE_CODEX_STATUS" ]; then exit "$FAKE_CODEX_STATUS"; fi\n'
-    + 'if [ "$1" = "--version" ]; then echo "codex-cli 0.177.1"; '
-    + 'elif [ "$1 $2 $3" = "app-server daemon version" ]; then echo \'{"status":"running","appServerVersion":"0.177.1"}\'; fi\n');
+    + 'if [ "$1" = "--version" ]; then echo "codex-cli 0.177.3"; '
+    + 'elif [ "$1 $2 $3" = "app-server daemon version" ]; then echo \'{"status":"running","appServerVersion":"0.177.3"}\'; fi\n');
   writeExecutable(join(bin, 'powershell.exe'), '#!/bin/sh\nprintf "%s\\n" "$@" >> "$POWERSHELL_LOG"\nexit "${POWERSHELL_STATUS:-0}"\n');
   const keyFile = join(directory, 'openrouter.key');
   writeFileSync(keyFile, 'synthetic-entry-key\n', { mode: 0o600 });
@@ -406,11 +406,11 @@ function fakeDaemonCodex(directory) {
 const args = process.argv.slice(2).join(' ');
 appendFileSync(process.env.FAKE_CODEX_LOG, args + '\\n');
 if (args === '--version') {
-  console.log('codex-cli 0.177.1');
+  console.log('codex-cli 0.177.3');
 } else if (args === 'app-server daemon version') {
   if (process.env.FAKE_DAEMON !== 'running') process.exit(1);
-  const managed = process.env.FAKE_MANAGED_VERSION || '0.177.1';
-  console.log(JSON.stringify({ status: 'running', managedCodexVersion: managed, appServerVersion: managed, cliVersion: '0.177.1' }));
+  const managed = process.env.FAKE_MANAGED_VERSION || '0.177.3';
+  console.log(JSON.stringify({ status: 'running', managedCodexVersion: managed, appServerVersion: managed, cliVersion: '0.177.3' }));
 } else if (args === 'app-server daemon update --from-cli --yes') {
   process.exit(Number(process.env.FAKE_PIN_STATUS || 0));
 }
@@ -464,7 +464,7 @@ test('install.mjs suggests pinning a daemon on another Codex when it does not pi
     env: { ...process.env, HOME: directory, CODEX_HOME: home, PATH: bin + (windows ? ';' : ':') + process.env.PATH,
       FAKE_CODEX_LOG: join(directory, 'calls.log'), FAKE_DAEMON: 'running', FAKE_MANAGED_VERSION: '0.163.0' },
   });
-  assert.match(result.stderr, /^Warning: this router is tested with Codex 0\.177\.1, but the Codex app-server daemon runs 0\.163\.0\. To match it: codex app-server daemon update --from-cli --yes$/m);
+  assert.match(result.stderr, /^Warning: this router is tested with Codex 0\.177\.3, but the Codex app-server daemon runs 0\.163\.0\. To match it: codex app-server daemon update --from-cli --yes$/m);
   assert.doesNotMatch(result.stderr, /npm install/);
 });
 
@@ -483,8 +483,8 @@ test('the daemon check fails while the daemon updates itself or runs another Cod
   assert.equal(check().status, 0, check().stderr);
   const drifted = check({ FAKE_MANAGED_VERSION: '0.178.0' });
   assert.equal(drifted.status, 1);
-  assert.match(drifted.stderr, /runs Codex 0\.178\.0, but the CLI is 0\.177\.1/);
-  writeFileSync(join(packageRoot, 'auto-update-version'), '0.177.1-aarch64-apple-darwin');
+  assert.match(drifted.stderr, /runs Codex 0\.178\.0, but the CLI is 0\.177\.3/);
+  writeFileSync(join(packageRoot, 'auto-update-version'), '0.177.3-aarch64-apple-darwin');
   const unpinned = check();
   assert.equal(unpinned.status, 1);
   assert.match(unpinned.stderr, /updates itself instead of following the CLI/);
