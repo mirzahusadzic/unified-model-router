@@ -132,9 +132,11 @@ const hasText = message => (Array.isArray(message.content) ? message.content : [
   .some(part => `${part?.text ?? part?.refusal ?? ''}`.trim() !== '');
 
 // A caller that declares its own top-level web_search keeps it: the router
-// offers its search under that name only when the name is free.
-const ownsWebSearchName = tools => Array.isArray(tools)
-  && tools.some(tool => tool?.type === 'function' && tool.name === webSearchFunction.name);
+// offers its search under that name only when the name is free. A tool in the
+// `functions` namespace is top-level too, as isWebSearchCall reads its calls.
+const ownsWebSearchName = tools => Array.isArray(tools) && tools.some(tool =>
+  (tool?.type === 'function' && tool.name === webSearchFunction.name)
+  || (tool?.type === 'namespace' && tool.name === 'functions' && ownsWebSearchName(tool.tools)));
 
 export function overrideWebSearchForOpenRouter(request, scope) {
   let offered = false;

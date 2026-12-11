@@ -3655,6 +3655,23 @@ test('the router\'s search never takes over a caller\'s own tool named web_searc
     ['function_call:docs']);
 });
 
+test('a caller\'s web_search in the functions group keeps the name, as a top-level one does', async t => {
+  // Codex treats the `functions` namespace as none.
+  const own = { type: 'namespace', name: 'functions', tools: [{ type: 'function', name: 'web_search', parameters: { type: 'object' } }] };
+  const call = { type: 'function_call', id: 'fc_own', call_id: 'call_own', name: 'web_search', namespace: 'functions', arguments: '{"query":"x"}', status: 'completed' };
+  mockUpstreamSequence(t, [{ status: 200, contentType: 'text/event-stream', body: sse([
+    { type: 'response.created', response: { id: 'resp_own', status: 'in_progress', output: [] } },
+    { type: 'response.output_item.added', output_index: 0, item: { ...call, arguments: '' } },
+    { type: 'response.output_item.done', output_index: 0, item: call },
+    { type: 'response.completed', response: { id: 'resp_own', status: 'completed', output: [call] } }]) }]);
+  const before = forwarded.length;
+  const result = await exchangeRaw(JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Find it.', stream: true,
+    tools: [own, { type: 'web_search' }] }));
+  assert.equal(forwarded.length, before + 1);
+  assert.deepEqual(forwarded.at(-1).body.tools, [own]);
+  assert.deepEqual(parseSse(result.rawBody).filter(event => event.type === 'response.output_item.done').map(event => event.item), [call]);
+});
+
 test('Claude\'s Messages translation of a parallel tool round grows linearly with its calls', async () => {
   const { messagesRequest } = await import('../router/anthropic.mjs');
   const round = count => ({ model: 'claude-sonnet-5-5', input: [
