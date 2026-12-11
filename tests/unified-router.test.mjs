@@ -881,7 +881,8 @@ test('OpenRouter drops native tool declarations after a switch from a Responses 
 
 test('untrusted context sent as a named output without a call ID reaches OpenRouter and Claude as Codex\'s message form', async () => {
   const user = { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Count them.' }] };
-  const goalCall = { type: 'function_call', call_id: 'call_goal', name: 'create_goal', arguments: '{"objective":"Count the lines"}' };
+  // Codex 0.176 groups the goal tools, and dispatches their calls by namespace.
+  const goalCall = { type: 'function_call', call_id: 'call_goal', name: 'create_goal', namespace: 'goals', arguments: '{"objective":"Count the lines"}' };
   const goalResult = { type: 'function_call_output', call_id: 'call_goal', output: '{"goal":{"status":"active"}}' };
   // Codex 0.170 sends a thread goal's objective this way.
   const objective = { type: 'function_call_output', name: 'goal_objective', namespace: 'agent', output: 'Count the lines' };
@@ -924,7 +925,7 @@ test('a recovery that trims a goal thread keeps the user\'s task ahead of the go
     { type: 'message', role: 'user', content: text('Earlier task.') },
     { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Done.' }] },
     { type: 'message', role: 'user', content: text(task) },
-    { type: 'function_call', call_id: 'call_goal', name: 'create_goal', arguments: '{"objective":"Count lines"}' },
+    { type: 'function_call', call_id: 'call_goal', name: 'create_goal', namespace: 'goals', arguments: '{"objective":"Count lines"}' },
     { type: 'function_call_output', call_id: 'call_goal', output: '{"goal":{"status":"active"}}' },
     // Codex 0.170 records the objective here, ahead of the turn's later steps.
     { type: 'function_call_output', name: 'goal_objective', namespace: 'agent', output: 'Count lines' },
@@ -932,6 +933,8 @@ test('a recovery that trims a goal thread keeps the user\'s task ahead of the go
       { type: 'function_call', call_id: `call_step_${index}`, name: 'exec_command', arguments: '{}' },
       { type: 'function_call_output', call_id: `call_step_${index}`, output: `result ${index}` },
     ]).flat(),
+    { type: 'function_call', call_id: 'call_goal_check', name: 'get_goal', namespace: 'goals', arguments: '{}' },
+    { type: 'function_call_output', call_id: 'call_goal_check', output: '{"goal":{"status":"active"}}' },
   ];
   mockUpstreamSequence(t, [
     { status: 400, body: JSON.stringify({ error: { message: 'invalid request', code: 400 } }) },
@@ -943,6 +946,8 @@ test('a recovery that trims a goal thread keeps the user\'s task ahead of the go
   const before = forwarded.length;
   await exchangeRaw(JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: history }));
   const openrouter = JSON.stringify(forwarded.at(-1).body.input);
+  // A grouped call the retry keeps keeps its namespace.
+  assert.equal(forwarded.at(-1).body.input.find(item => item.type === 'function_call' && item.call_id === 'call_goal_check')?.namespace, 'goals');
   // The retry's log counts the messages it carries.
   const attempts = parsedLogEntries().filter(entry => entry.event === 'request.forwarded').slice(-2);
   assert.deepEqual(attempts.map(entry => [entry.attempt, entry.untrustedContext]), [[1, 1], [2, 1]]);
