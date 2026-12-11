@@ -2757,6 +2757,31 @@ test('a grouped custom tool call keeps its namespace from Claude to Codex and ba
     [{ type: 'tool_use', id: 'toolu_note', name: 'notes__journal', input: { input: 'first entry' } }]);
 });
 
+test('a grouped tool whose joined Claude name matches a top-level tool still gets its own name', async t => {
+  const tools = [
+    { type: 'function', name: 'goals__get_goal', parameters: { type: 'object' } },
+    { type: 'namespace', name: 'goals', tools: [{ type: 'function', name: 'get_goal', parameters: { type: 'object' } }] },
+  ];
+  const first = (await send(JSON.parse(claudeRequest('Check the goal.', { tools })))).body;
+  const names = first.tools.map(tool => tool.name);
+  assert.equal(names.length, 2);
+  assert.equal(names[0], 'goals__get_goal');
+  assert.match(names[1], /^goals__get_goal_[0-9a-f]{8}$/);
+  mockUpstreamSequence(t, [
+    { status: 200, contentType: 'text/event-stream', body: claudeStream([
+      { start: { type: 'tool_use', id: 'toolu_goal', name: names[1], input: {} }, deltas: [{ type: 'input_json_delta', partial_json: '{}' }] },
+    ], { stopReason: 'tool_use' }) },
+    { status: 200, contentType: 'application/json', body: '{}' },
+  ]);
+  const result = await exchangeRaw(claudeRequest('Check the goal.', { tools }));
+  const call = parseSse(result.rawBody).find(event => event.type === 'response.output_item.done').item;
+  assert.equal(call.name, 'get_goal');
+  assert.equal(call.namespace, 'goals');
+  const history = [{ role: 'user', content: 'Check the goal.' }, call, { type: 'function_call_output', call_id: 'toolu_goal', output: '{}' }];
+  await exchange(claudeRequest(history, { tools }));
+  assert.equal(forwarded.at(-1).body.messages[1].content[0].name, names[1]);
+});
+
 const userText = text =>({ type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
 const assistantText = text => ({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] });
 const effortRequest = (model, effort, input) => ({ model, stream: true, reasoning: { effort, summary: 'auto' }, input,

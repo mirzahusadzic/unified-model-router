@@ -68,14 +68,19 @@ function decodeAnthropicThinking(item) {
 // A grouped tool such as multi_agent_v1.spawn_agent becomes
 // multi_agent_v1__spawn_agent; the stream translation maps it back. A name
 // Claude cannot take gets a suffix from the original, so two names that
-// differ only in punctuation stay apart. Codex treats the `functions`
+// differ only in punctuation stay apart, and so does a grouped tool whose
+// joined name a top-level tool already has. Codex treats the `functions`
 // namespace as none.
 const toolNamespace = namespace => (namespace && namespace !== 'functions' ? namespace : undefined);
 
-function claudeToolName(name, namespace) {
-  const joined = toolNamespace(namespace) ? `${namespace}__${name}` : String(name);
+const topLevelToolNames = tools => new Set((Array.isArray(tools) ? tools : [])
+  .filter(tool => tool?.type !== 'namespace' && typeof tool?.name === 'string').map(tool => tool.name));
+
+function claudeToolName(name, namespace, topLevel) {
+  const grouped = Boolean(toolNamespace(namespace));
+  const joined = grouped ? `${namespace}__${name}` : String(name);
   const safe = joined.replace(/[^a-zA-Z0-9_-]/g, '_');
-  return safe === joined && safe.length <= 64 ? safe
+  return safe === joined && safe.length <= 64 && !(grouped && topLevel.has(joined)) ? safe
     : `${safe.slice(0, 55)}_${createHash('sha256').update(joined).digest('hex').slice(0, 8)}`;
 }
 
@@ -130,9 +135,10 @@ function claudeCallInput(text) {
 function claudeTools(tools) {
   const declared = new Map();
   const definitions = [];
+  const topLevel = topLevelToolNames(tools);
   const declare = (tool, namespace) => {
     if (!['function', 'custom'].includes(tool?.type) || typeof tool.name !== 'string' || !tool.name) return;
-    const name = claudeToolName(tool.name, namespace);
+    const name = claudeToolName(tool.name, namespace, topLevel);
     if (declared.has(name)) return;
     const custom = tool.type === 'custom';
     declared.set(name, { name: tool.name, namespace, custom });
@@ -167,6 +173,7 @@ function claudeMessages(request) {
     ? [{ type: 'text', text: request.instructions }] : [];
   const input = typeof request.input === 'string' ? [{ role: 'user', content: request.input }]
     : Array.isArray(request.input) ? request.input : [];
+  const topLevel = topLevelToolNames(request.tools);
   // The first output for a call stands: a later duplicate would rewrite a turn Claude already saw.
   const outputs = new Map();
   for (const item of input) {
@@ -251,7 +258,7 @@ function claudeMessages(request) {
       turn.content.push({
         type: 'tool_use',
         id: claudeCallId(item.call_id),
-        name: claudeToolName(item.name, item.namespace),
+        name: claudeToolName(item.name, item.namespace, topLevel),
         input: type === 'custom_tool_call' ? { input: String(item.input ?? '') } : claudeCallInput(item.arguments),
         callId: item.call_id,
       });
