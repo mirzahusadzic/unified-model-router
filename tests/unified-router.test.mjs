@@ -532,7 +532,7 @@ test('OpenAI models on OpenRouter stay apart from the training tier, as the nati
     assert.match(result.body.error.message, message);
     assert.equal(forwarded.length, count);
   };
-  for (const name of ['gpt-6.2-sol', 'gpt-6-luna']) {
+  for (const name of ['gpt-6.2-sol', 'gpt-6.3-astra', 'gpt-6-luna']) {
     const model = `openrouter/openai/${name}`;
     const session = `isolation-${name}`;
     // The prefix decides the route, so the native model of the same name is untouched.
@@ -1787,6 +1787,7 @@ test('the model list declares each model\'s training by its weakest route, and h
     'openrouter/meta/muse-spark-1.3': 'endpoint',
     'openrouter/anthropic/claude-sonnet-5.5': 'endpoint',
     'openrouter/openai/gpt-6.2-sol': 'endpoint',
+    'openrouter/openai/gpt-6.3-astra': 'endpoint',
     'openrouter/openai/gpt-6-luna': 'endpoint',
     // With an OpenRouter key, a refusal can move Claude there.
     'anthropic/claude-sonnet-5-5': 'endpoint',

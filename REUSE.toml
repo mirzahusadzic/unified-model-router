@@ -34,6 +34,10 @@ version = 1
 #   Sol model identity, OpenRouter-only routing, capabilities, context limits,
 #   reasoning settings, and main and persistent instructions maintained in
 #   prompts/.
+# - openai/gpt-astra-openrouter.json, derived from the DeepSeek entry:
+#   GPT-6.3 Astra model identity, OpenRouter-only routing, capabilities,
+#   context limits, reasoning settings, and main and persistent instructions
+#   maintained in prompts/.
 # - openai/gpt-luna-openrouter.json, derived from the DeepSeek entry: GPT-6
 #   Luna model identity, OpenRouter-only routing, capabilities, context limits,
 #   reasoning settings, and main and persistent instructions maintained in

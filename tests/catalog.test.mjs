@@ -36,7 +36,7 @@ test('checked-in OpenRouter entries carry the rendered maintained prompts', () =
       checked += 1;
     }
   }
-  assert.equal(checked, 12);
+  assert.equal(checked, 13);
 });
 
 test('OpenRouter prompts never mention Codex tools that OpenRouter threads lack', () => {
@@ -130,6 +130,18 @@ test('GPT-6.2 Sol on OpenRouter keeps its own name beside the native model', () 
   assert.equal(sol.supports_parallel_tool_calls, false);
 });
 
+test('GPT-6.3 Astra on OpenRouter takes Sol\'s terms under its own name', () => {
+  const astra = readEntry('openai/gpt-astra-openrouter.json');
+  assert.equal(astra.slug, 'openrouter/openai/gpt-6.3-astra');
+  assert.equal(astra.display_name, 'GPT-6.3 Astra (OpenRouter)');
+  assert.equal(astra.visibility, 'list');
+  assert.equal(astra.context_window, 272000);
+  assert.deepEqual(astra.supported_reasoning_levels.map(level => level.effort), ['low', 'medium', 'high', 'xhigh', 'max']);
+  assert.equal(astra.default_reasoning_level, 'low');
+  assert.equal(astra.supports_search_tool, false);
+  assert.equal(astra.supports_parallel_tool_calls, false);
+});
+
 test('GPT-6 Luna on OpenRouter keeps its own name, and can turn its reasoning off', () => {
   const luna = readEntry('openai/gpt-luna-openrouter.json');
   assert.equal(luna.slug, 'openrouter/openai/gpt-6-luna');
@@ -147,7 +159,7 @@ test('GPT-6 Luna on OpenRouter keeps its own name, and can turn its reasoning of
 test('OpenAI models on OpenRouter budget no more input than OpenRouter accepts', () => {
   // OpenRouter's 1,050,000-token context includes 128,000 tokens of output, leaving 922,000 of input;
   // the entries take native Codex's cap for the same models.
-  for (const file of ['openai/gpt-sol-openrouter.json', 'openai/gpt-luna-openrouter.json']) {
+  for (const file of ['openai/gpt-sol-openrouter.json', 'openai/gpt-astra-openrouter.json', 'openai/gpt-luna-openrouter.json']) {
     const entry = readEntry(file);
     assert.equal(entry.max_context_window, 872000, file);
     assert.ok(entry.max_context_window * entry.effective_context_window_percent / 100 <= 922000, file);
@@ -306,7 +318,7 @@ test('verify-catalog checks router entries against the repository and reports wh
   assert.equal(verify(catalogFile).status, 0, verify(catalogFile).stderr);
   const shown = verify('--report', catalogFile);
   assert.equal(shown.stdout, 'Router models: anthropic/claude-fable-5-2, anthropic/claude-opus-5-5, anthropic/claude-sonnet-5-5, '
-    + `${deepseek.slug}, ${ultraSpark.slug}, ${ultraSparkPrivate.slug}, ${muse.slug}, ${museStandard.slug}, openrouter/openai/gpt-6-luna, openrouter/openai/gpt-6.2-sol\n`
+    + `${deepseek.slug}, ${ultraSpark.slug}, ${ultraSparkPrivate.slug}, ${muse.slug}, ${museStandard.slug}, openrouter/openai/gpt-6.3-astra, openrouter/openai/gpt-6-luna, openrouter/openai/gpt-6.2-sol\n`
     + 'Router models usable by name: openrouter/anthropic/claude-opus-5.5, openrouter/anthropic/claude-sonnet-5.5\n'
     + 'Native OpenAI models: 1 in /model (require a ChatGPT plan)\n');
   assert.equal(build('hide').status, 0);

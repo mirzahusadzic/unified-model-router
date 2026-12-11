@@ -323,6 +323,7 @@ codex --profile unified-openrouter \
 | **Muse Spark 1.3** | `openrouter/meta/muse-spark-1.3` | 1,048,576 tokens | Its endpoint does not train on its inputs; see [Muse Spark 1.3](#muse-spark-13) |
 | **Muse Spark 1.3 Contributor** | `openrouter/meta/muse-spark-1.3-contributor` | 1,048,576 tokens | Meta trains on its inputs; see [Muse Spark 1.3 Contributor](#muse-spark-13-contributor) |
 | **GPT-6.2 Sol (OpenRouter)** | `openrouter/openai/gpt-6.2-sol` | 272,000 up to 872,000 tokens | Billed to OpenRouter credit, beside the native model; see [GPT-6.2 Sol](#gpt-62-sol) |
+| **GPT-6.3 Astra (OpenRouter)** | `openrouter/openai/gpt-6.3-astra` | 272,000 up to 872,000 tokens | Billed to OpenRouter credit; see [GPT-6.3 Astra](#gpt-63-astra) |
 | **GPT-6 Luna (OpenRouter)** | `openrouter/openai/gpt-6-luna` | 272,000 up to 872,000 tokens | Billed to OpenRouter credit, beside the native model; see [GPT-6 Luna](#gpt-6-luna) |
 | **Claude Fable 5.2** | `anthropic/claude-fable-5-2` | 1,000,000 tokens | Anthropic's API or OpenRouter, as for Sonnet; see [Claude Fable 5.2](#claude-fable-52) |
 | **Claude Opus 5.5** | `anthropic/claude-opus-5-5` | 1,000,000 tokens | Anthropic's API or OpenRouter, as for Sonnet |
@@ -382,6 +383,16 @@ codex -m openrouter/openai/gpt-6.2-sol
 ```
 
 A session that uses it counts as an OpenAI session: it stays off the training tier and its OpenRouter requests carry `provider.data_collection: "deny"`. An OpenRouter guardrail that blocks the model or OpenAI ends each request in a router diagnostic until you allow them.
+
+#### GPT-6.3 Astra
+
+[`catalog/openai/gpt-astra-openrouter.json`](../catalog/openai/gpt-astra-openrouter.json) adds `openrouter/openai/gpt-6.3-astra`, OpenAI's flagship, on the same terms as GPT-6.2 Sol: OpenRouter credit, 272,000 tokens of context up to 872,000, `low` through `max` (default `low`), and no parallel tool calls.
+
+```sh
+codex -m openrouter/openai/gpt-6.3-astra
+```
+
+Its sessions count as OpenAI sessions, as Sol's do, and the same guardrails apply.
 
 #### GPT-6 Luna
 
