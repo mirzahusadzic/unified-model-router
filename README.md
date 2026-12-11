@@ -24,7 +24,7 @@ A loopback-only Responses API router: local programs get one endpoint for OpenAI
 
 Codex talks to the router as one model provider. The router picks the upstream from the model slug, adapts each request to that provider, and streams the response back. OpenAI and Claude models never share a tracked Codex session with models the router declares training-tier, and protected requests reach only endpoints that OpenRouter's own records count as not collecting data; requests without a session ID are not tracked. [How routing works](docs/routing.md#routing-and-compatibility) has the details.
 
-**Key:** 🟢 router · 🔵 OpenRouter, for Sol, DeepSeek, Ultra Spark, Muse and other models · 🟡 OpenRouter's endpoints · 🟠 Anthropic · ⚪ callers and OpenAI · 🔴 refused or excluded; dashed lines are conditional.
+**Key:** 🟢 router · 🔵 OpenRouter, for Astra, Sol, Luna, DeepSeek, Ultra Spark, Muse and other models · 🟡 OpenRouter's endpoints · 🟠 Anthropic · ⚪ callers and OpenAI · 🔴 refused or excluded; dashed lines are conditional.
 
 ```mermaid
 ---
@@ -97,7 +97,7 @@ flowchart TB
     CX -->|"Responses API"| RT
     TOP -->|"native models"| OA
     TOP -->|"anthropic/ with an Anthropic key"| AN
-    TOP -->|"Sol, DeepSeek, Ultra Spark, Muse and other models, web search, and Claude when the router has no Anthropic key; protected requests carry the deny policy"| ORB
+    TOP -->|"Astra, Sol, Luna, DeepSeek, Ultra Spark, Muse and other models, web search, and Claude when the router has no Anthropic key; protected requests carry the deny policy"| ORB
     TOP -.->|"Claude when Anthropic refuses the key, credits or a limit; never with Fallback:#160;none"| ORB
     TOP --x|"refused by isolation"| NO
     OR -.->|"only without deny"| CD

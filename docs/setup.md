@@ -5,7 +5,7 @@ The [README](../README.md) has the commands most installations need. This page c
 - [Installation](#installation): what changes, [installer settings](#installer-settings), and [activating the provider](#activate-the-provider)
 - [Router settings](#router-settings): runtime options in `unified-router/openrouter.env`, including [endpoint preferences](#openrouter-endpoint-preferences)
 - [Managed Codex configuration](#managed-codex-configuration): the Codex settings the installer owns, and the [OpenRouter-only profile](#openrouter-only-profile)
-- [Models](#models): DeepSeek, Muse, Claude, Ultra Spark, and [adding a model](#add-a-model)
+- [Models](#models): DeepSeek, Muse, GPT on OpenRouter, Claude, Ultra Spark, and [adding a model](#add-a-model)
 - [License and template provenance](#license-and-template-provenance)
 
 ---
