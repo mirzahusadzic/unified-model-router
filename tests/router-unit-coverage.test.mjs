@@ -615,6 +615,18 @@ test('anthropic stream handles custom calls, thinking without signature, and sto
   const customDone = custom.find(event => event.type === 'response.output_item.done' && event.item?.type === 'custom_tool_call');
   assert.equal(customDone.item.input, 'hi');
 
+  // Input carried by the start block alone stands; an input that is not a string becomes empty.
+  for (const [input, expected] of [[{ input: 'from start' }, 'from start'], [{ input: 5 }, '']]) {
+    const events = await runStream([
+      { type: 'message_start', message: { id: 'm2b', usage: {} } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'c2', name: 'writer', input } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: {} },
+      { type: 'message_stop' },
+    ]);
+    assert.equal(events.find(event => event.type === 'response.output_item.done').item.input, expected);
+  }
+
   const refusal = await runStream([
     { type: 'message_start', message: { id: 'm3', usage: {} } },
     { type: 'message_delta', delta: { stop_reason: 'refusal', stop_details: { category: 'safety' } }, usage: {} },
