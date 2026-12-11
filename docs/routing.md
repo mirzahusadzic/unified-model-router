@@ -233,7 +233,7 @@ X-Codex-Router-Revision: <lowercase-sha256-from-health>
 
 | `training` | Meaning | Models |
 | --- | --- | --- |
-| `declared-training` | The router counts it as training-tier. | Muse Spark 1.3 Contributor, Ultra Spark Contributor, and each `CODEX_ROUTER_TRAINING_MODELS` entry |
+| `declared-training` | The router counts it as training-tier. | Muse Spark 1.3 Contributor, Ultra Spark Contributor, and each `CODEX_ROUTER_TRAINING_MODELS` entry other than an OpenAI or Claude model or Ultra Spark |
 | `endpoint` | OpenRouter picks the endpoint, and the router does not restrict it to endpoints that do not collect data; `X-Codex-Router-Report` names the provider afterwards. | DeepSeek, Muse Spark 1.3, other OpenRouter models, Claude through OpenRouter, and `anthropic/` models whenever an OpenRouter key is set, since a refusal can move them there |
 | `provider-terms` | One provider, or endpoints restricted to those that do not collect data, so that provider's terms decide. | Native OpenAI models, non-training Ultra Spark, and `anthropic/` models without an OpenRouter key |
 | `unknown` | A route the router does not classify. | None in the shipped catalog |
