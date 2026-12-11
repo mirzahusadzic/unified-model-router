@@ -178,10 +178,21 @@ export async function capturePersistentThread({ env, work, baseUrl, model, promp
 
 // Codex 0.166+ refuses to continue a thread under another provider. Keeping
 // that refusal in the harness distinguishes it from a request-shape change.
+// Codex 0.177 asks for an OpenAI login before that check, so the probe carries
+// a placeholder key; a dead proxy, loopback exempt, keeps the placeholder from
+// reaching OpenAI if Codex ever stops refusing.
+const deadProxy = 'http://127.0.0.1:9';
 export async function probeCrossProviderResume({ env, work, sessionId, model = 'gpt-6-astra', command = 'codex', prefixArgs = [] }) {
+  const guarded = { ...env, CODEX_API_KEY: 'placeholder-not-a-key' };
+  for (const name of ['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY']) {
+    guarded[name] = deadProxy;
+    guarded[name.toLowerCase()] = deadProxy;
+  }
+  guarded.NO_PROXY = '127.0.0.1,localhost';
+  guarded.no_proxy = '127.0.0.1,localhost';
   return runTracked(command,
     [...prefixArgs, 'exec', 'resume', '--skip-git-repo-check', '-c', 'model_provider=openai', '-m', model, sessionId, 'Continue.'],
-    { env, cwd: work, shell: windows && command === 'codex' });
+    { env: guarded, cwd: work, shell: windows && command === 'codex' });
 }
 
 export function toolNames(body) {
