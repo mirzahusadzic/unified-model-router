@@ -116,7 +116,7 @@ test('a capture matches its baseline when one is provided', async t => {
 test('two public Codex versions are comparable through the same capture', async t => {
   const versions = (process.env.CODEX_CAPTURE_VERSIONS ?? '').split(',').map(entry => entry.trim()).filter(Boolean);
   if (versions.length < 2) {
-    t.skip('set CODEX_CAPTURE_VERSIONS to two versions, for example "0.174.0,0.175.0", to compare their requests');
+    t.skip('set CODEX_CAPTURE_VERSIONS to two versions, for example "0.175.0,0.177.1", to compare their requests');
     return;
   }
   const runners = versions.slice(0, 2).map(resolveCodexRunner);

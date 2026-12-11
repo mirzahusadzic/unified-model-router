@@ -25,11 +25,12 @@ const versionSkip = !installed ? 'the Codex CLI is not installed'
 // Keep in sync with the darwin review in tests/prompt-budget.test.mjs.
 const probeModel = 'deepseek/deepseek-v4.1-flash-1017';
 const expectedTools = [
-  'create_goal', 'exec_command', 'get_goal', 'multi_agent_v1.close_agent', 'multi_agent_v1.resume_agent',
-  'multi_agent_v1.send_input', 'multi_agent_v1.spawn_agent', 'multi_agent_v1.wait_agent', 'request_user_input',
-  'update_goal', 'view_image', 'web_search', 'write_stdin',
+  'exec_command', 'goals.create_goal', 'goals.get_goal', 'goals.update_goal', 'list_agent_models',
+  'message_user.request_user_input', 'multi_agent_v1.close_agent', 'multi_agent_v1.resume_agent',
+  'multi_agent_v1.send_input', 'multi_agent_v1.spawn_agent', 'multi_agent_v1.wait_agent', 'view_image',
+  'web_search', 'write_stdin',
 ];
-const expectedBudget = { requestBytes: 36000, toolBytes: 21300 };
+const expectedBudget = { requestBytes: 31100, toolBytes: 18300 };
 const compatSkip = versionSkip || (process.platform === 'darwin' ? false : `no reviewed probe expectations for ${process.platform}`);
 
 function runCodex(args, { env, cwd }) {

@@ -34,7 +34,7 @@ Captures, baselines, and version comparisons use environment knobs, all optional
 | `CODEX_CAPTURE_MODEL`, `CODEX_CAPTURE_PROMPT` | Which model and prompt a capture sends |
 | `CODEX_CAPTURE_OUT` | Directory for normalized captures and diff reports |
 | `CODEX_CAPTURE_BASELINE` | Directory of earlier captures to compare against; differences fail |
-| `CODEX_CAPTURE_VERSIONS` | Two versions to compare, for example `0.174.0,0.175.0`, fetched as public `@openai/codex` packages through npx |
+| `CODEX_CAPTURE_VERSIONS` | Two versions to compare, for example `0.175.0,0.177.1`, fetched as public `@openai/codex` packages through npx |
 | `CODEX_CAPTURE_STRICT` | `1` fails a version comparison on any difference; unset only reports it for review |
 
 The compatibility workflow sets `CODEX_CAPTURE_STRICT=1` for its manual
