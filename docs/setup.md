@@ -451,11 +451,11 @@ While the main thread stays on Ultra Spark Contributor, the router pins spawned 
 
 ##### Forked-context backstop
 
-After the worker-model check passes, the router also catches workers forked with the lead's history by their tool call IDs. It remembers, in memory, the tool call IDs in Ultra Spark Contributor requests from a main thread, whose thread ID Codex sets equal to the session ID; a spawned Muse Contributor agent in the same session that sends one of them gets HTTP 409 (`forked_lead_context`), and nothing is sent upstream. Switching the lead thread itself to Muse with `/model` is still allowed.
+After the worker-model check passes, the router also catches workers forked with the lead's history by their tool call IDs, its searches' included. It remembers, in memory, the tool call IDs in Ultra Spark Contributor requests from a main thread, whose thread ID Codex sets equal to the session ID; a spawned Muse Contributor agent in the same session that sends one of them gets HTTP 409 (`forked_lead_context`), and nothing is sent upstream. Switching the lead thread itself to Muse with `/model` is still allowed.
 
 The check matches tool call IDs only, so it misses:
 
-- a fork made before the lead's first tool call;
+- a fork made before the lead's first tool call or search;
 - a lead that is itself a spawned agent rather than a main thread;
 - requests without both a session ID and a thread ID, which Codex 0.163 and later send as `session-id` and `thread-id`;
 - the lead's IDs that aged out of the most recent 4,096 kept per session, that belong to a session beyond the 256 most recently active Ultra Spark Contributor leads, or that were forgotten when the router restarted, until the lead's next request records them again.

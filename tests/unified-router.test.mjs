@@ -705,6 +705,27 @@ test('a training-tier worker that carries the Ultra Spark lead history is refuse
   await send({ model: muse, input: leadHistory }, { 'thread-id': 'fork-sessionless-worker' });
 });
 
+test('a forked worker is refused when the lead history holds only searches or custom tool calls', async () => {
+  const ultraSpark = 'ultra-spark/deepseek-v4.1-flash-1017';
+  const muse = 'openrouter/meta/muse-spark-1.3-contributor';
+  const user = { type: 'message', role: 'user', content: 'Review the router' };
+  const histories = {
+    search: [user, { type: 'web_search_call', id: 'ws_lead', status: 'completed', action: { type: 'search', query: 'router' } }],
+    custom: [user, { type: 'custom_tool_call', call_id: 'ctc_lead', name: 'apply_patch', input: '*** Begin Patch' },
+      { type: 'custom_tool_call_output', call_id: 'ctc_lead', output: 'Done' }],
+  };
+  for (const [kind, history] of Object.entries(histories)) {
+    const session = `fork-kind-${kind}`;
+    await send({ model: ultraSpark, input: history }, { 'session-id': session, 'thread-id': session });
+    const forwardedBefore = forwarded.length;
+    const result = await exchange(JSON.stringify({ model: muse, input: history }),
+      { 'session-id': session, 'thread-id': `${session}-worker` });
+    assert.equal(result.status, 409, kind);
+    assert.equal(result.body.error.code, 'forked_lead_context', kind);
+    assert.equal(forwarded.length, forwardedBefore, kind);
+  }
+});
+
 test('an Ultra Spark lead pins spawned workers to its matching Muse tier', async () => {
   const lead = id => ({ 'session-id': id, 'thread-id': id });
   const worker = (id, thread) => ({ 'session-id': id, 'thread-id': thread });

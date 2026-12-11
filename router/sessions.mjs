@@ -260,12 +260,15 @@ const maxLeadSessions = 256;
 const maxLeadCallIdsPerSession = 4096;
 const maxCallIdLength = 256;
 
+// Function and custom tool calls carry a call ID; Codex keeps a router search
+// as a web_search_call whose ID is the call ID.
+const callIdTypes = new Set(['function_call', 'function_call_output', 'custom_tool_call', 'custom_tool_call_output']);
+
 function callIdsIn(input) {
   if (!Array.isArray(input)) return [];
   return input
-    .filter(item => (item?.type === 'function_call' || item?.type === 'function_call_output')
-      && typeof item.call_id === 'string' && item.call_id.length > 0 && item.call_id.length <= maxCallIdLength)
-    .map(item => item.call_id);
+    .map(item => (callIdTypes.has(item?.type) ? item.call_id : item?.type === 'web_search_call' ? item.id : undefined))
+    .filter(id => typeof id === 'string' && id.length > 0 && id.length <= maxCallIdLength);
 }
 
 function recordLeadCallIds(sessionId, input) {
