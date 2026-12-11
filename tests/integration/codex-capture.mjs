@@ -210,7 +210,7 @@ export function stableStringify(value) {
 
 const volatilePatterns = [
   [/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '<uuid>'],
-  [/\b(resp|msg|rs|sess)_[A-Za-z0-9_-]+/g, '<$1-id>'],
+  [/\b(resp|msg|rs|sess|at)_[A-Za-z0-9_-]+/g, '<$1-id>'],
   [/\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?/g, '<timestamp>'],
   // Embedded turn metadata is a JSON-encoded string, so its epoch timestamp
   // needs a string-level rule; other numeric fields stay exact.

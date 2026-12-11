@@ -169,6 +169,14 @@ test('the capture environment strips credentials and the diff is readable', () =
   assert.ok(diff.some(line => line.includes('request bytes')), diff.join('\n'));
 });
 
+test('captures that differ only in tool-declaration item IDs compare equal', () => {
+  const capture = id => normalizeCapture({ method: 'POST', path: '/v1/responses', tokenOk: true, bytes: 80,
+    body: { model: 'gpt-6.2-astra', input: [{ type: 'additional_tools', id, role: 'developer', tools: [] }] } });
+  const first = capture('at_01a26781-cf72-79e1-87d5-3c5e055ce734');
+  assert.deepEqual(summarizeCaptureDiff(first, capture('at_01a26781-ebca-7492-a937-5f4a0fa01c1a')), []);
+  assert.equal(first.body.input[0].id, '<at-id>');
+});
+
 test('session IDs use structured Codex output with a human fallback', () => {
   assert.equal(sessionIdFromOutput({
     status: 0,
