@@ -26,7 +26,8 @@ process.env.CODEX_ROUTER_REJECTED_REQUEST_DIR = rejectedRequestDir;
 process.env.CODEX_ROUTER_TOKEN = 'a'.repeat(64);
 process.env.CODEX_ROUTER_PORT = '18766';
 process.env.CODEX_ROUTER_LOG_LEVEL = 'info';
-process.env.CODEX_ROUTER_TRAINING_MODELS = 'vendor/trains';
+// OpenAI and Claude models listed here keep their protected side.
+process.env.CODEX_ROUTER_TRAINING_MODELS = 'vendor/trains,openai/gpt-6.2-sol,anthropic/claude-sonnet-5.5,gpt-6-astra';
 // Absent until a test writes it, so no test reads a real Codex catalog.
 const modelCatalog = join(routerHome, 'models.json');
 process.env.CODEX_MODEL_CATALOG = modelCatalog;
@@ -1759,6 +1760,21 @@ for (const phase of ['before headers', 'after headers', 'during streaming', 'aft
     assert.equal(events.includes('upstream.error'), false);
   });
 }
+
+test('the training list never moves an OpenAI or Claude model into the training tier', async () => {
+  const muse = 'openrouter/meta/muse-spark-1.3-contributor';
+  for (const model of ['openrouter/openai/gpt-6.2-sol', 'openrouter/anthropic/claude-sonnet-5.5', 'gpt-6-astra']) {
+    const session = { 'session-id': `listed-${model}`, 'thread-id': `listed-${model}` };
+    await send({ model, input: 'Hello' }, session);
+    // The session stays protected: its OpenRouter requests carry the deny, and the training tier is refused.
+    assert.equal((await send({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello' }, session)).body.provider?.data_collection, 'deny', model);
+    const before = forwarded.length;
+    const result = await exchange(JSON.stringify({ model: muse, input: 'Hello' }), session);
+    assert.equal(result.status, 409, model);
+    assert.equal(result.body.error.code, 'provider_isolation', model);
+    assert.equal(forwarded.length, before, model);
+  }
+});
 
 test('the model list declares each model\'s training by its weakest route, and health names the values', async () => {
   const expected = {

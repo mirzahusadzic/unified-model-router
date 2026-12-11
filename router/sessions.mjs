@@ -15,7 +15,8 @@ import { anthropicApiKey, envFile, fileEnvironment, logEvent, openrouterApiKey, 
 // non-training Ultra Spark (`ultra-spark-private/`), and any request under the
 // deny data policy, is a protected side of its own (`private`), so its session
 // never reaches the training tier or an endpoint that collects data. The list
-// can be extended, not disabled.
+// can be extended, not disabled, and only with models that have no protected
+// side: an OpenAI or Claude model, or non-training Ultra Spark, keeps its own.
 const trainingModels = new Set(['meta/muse-spark-1.3-contributor', ...String(
   process.env.CODEX_ROUTER_TRAINING_MODELS || fileEnvironment.CODEX_ROUTER_TRAINING_MODELS || '',
 ).split(',').map(model => model.trim()).filter(Boolean)]);
@@ -59,12 +60,11 @@ const sideNames = {
 const sessionSides = loadSessionSides();
 
 export function sessionSide(requestedModel, provider, upstreamModel) {
-  if (provider === 'openai') return 'openai';
-  if (requestedModel.startsWith('ultra-spark-private/')) return 'private';
-  if (requestedModel.startsWith('ultra-spark/') || trainingModels.has(upstreamModel)) return 'training';
-  if (provider === 'anthropic' || upstreamModel.startsWith('anthropic/')) return 'anthropic';
   // OpenAI's models on OpenRouter count with the native ones.
-  if (upstreamModel.startsWith('openai/')) return 'openai';
+  if (provider === 'openai' || upstreamModel.startsWith('openai/')) return 'openai';
+  if (requestedModel.startsWith('ultra-spark-private/')) return 'private';
+  if (provider === 'anthropic' || upstreamModel.startsWith('anthropic/')) return 'anthropic';
+  if (requestedModel.startsWith('ultra-spark/') || trainingModels.has(upstreamModel)) return 'training';
   return null;
 }
 

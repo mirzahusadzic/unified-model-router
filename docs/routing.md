@@ -142,7 +142,7 @@ The rule covers models on either route, and whole agent trees:
 - **DeepSeek and other OpenRouter models:** Work with either side. After an OpenAI or Claude model or Ultra Spark, a session's OpenRouter requests, the router's own searches included, carry `provider.data_collection: "deny"`, so they reach only the endpoints OpenRouter's own records count as not collecting data, whatever the router's list says; today that leaves out DeepSeek's own endpoint.
 - **No such endpoint:** Codex receives a `[router diagnostic]` instead of OpenRouter's HTTP 404: pin the model to another endpoint or start a new thread. `request.forwarded` logs `dataCollection`.
 - **Records:** Each session's side, without content, in `unified-router/session-sides.json` for 30 days after its last request, so the rule survives restarts. A `private` session's record never expires, so its thread stays off the training tier however long it sits idle: one that used non-training Ultra Spark, or whose first request asked for the deny data policy.
-- **Opt-out:** None; `CODEX_ROUTER_TRAINING_MODELS` can only add models to the training tier.
+- **Opt-out:** None; `CODEX_ROUTER_TRAINING_MODELS` can only add models to the training tier, and never moves an OpenAI or Claude model or Ultra Spark into it.
 
 The rule follows session IDs, not content, so three cases start a new record:
 
