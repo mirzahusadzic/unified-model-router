@@ -150,7 +150,7 @@ test('installers print the same default-model and isolation text', () => {
   const slugs = ['ultra-spark-private/deepseek-v4.1-flash-1017', 'ultra-spark/deepseek-v4.1-flash-1017',
     'openrouter/meta/muse-spark-1.3', 'openrouter/meta/muse-spark-1.3-contributor',
     'openrouter/openai/gpt-6.2-sol', 'openrouter/openai/gpt-6.3-astra', 'openrouter/openai/gpt-6-luna', 'anthropic/claude-fable-5-2',
-    'anthropic/claude-opus-5-5', 'anthropic/claude-sonnet-5-5', 'gpt-6.2-astra'];
+    'anthropic/claude-opus-5-5', 'anthropic/claude-sonnet-5-5', 'gpt-6.3-astra'];
   expectBoth(unixInstall, winInstall, slugs, 'closing model list');
   expectBoth(unixInstall, winInstall,
     ['Meta trains on everything sent to Muse Spark 1.3 Contributor',

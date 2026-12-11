@@ -251,7 +251,7 @@ CODEX_ROUTER_DISABLE_ANALYTICS=0 node install.mjs
 
 #### Native OpenAI models
 
-Codex's bundled models are native OpenAI models and need a ChatGPT plan. Hidden ones stay usable by name, such as `codex -m gpt-6.2-astra`; rerun the installer after your plan changes.
+Codex's bundled models are native OpenAI models and need a ChatGPT plan. Hidden ones stay usable by name, such as `codex -m gpt-6.3-astra`; rerun the installer after your plan changes.
 
 | `CODEX_ROUTER_NATIVE_MODELS` | `/model` lists native models |
 | --- | --- |
@@ -323,12 +323,12 @@ codex --profile unified-openrouter \
 | **Muse Spark 1.3** | `openrouter/meta/muse-spark-1.3` | 1,048,576 tokens | Its endpoint does not train on its inputs; see [Muse Spark 1.3](#muse-spark-13) |
 | **Muse Spark 1.3 Contributor** | `openrouter/meta/muse-spark-1.3-contributor` | 1,048,576 tokens | Meta trains on its inputs; see [Muse Spark 1.3 Contributor](#muse-spark-13-contributor) |
 | **GPT-6.2 Sol (OpenRouter)** | `openrouter/openai/gpt-6.2-sol` | 272,000 up to 872,000 tokens | Billed to OpenRouter credit, beside the native model; see [GPT-6.2 Sol](#gpt-62-sol) |
-| **GPT-6.3 Astra (OpenRouter)** | `openrouter/openai/gpt-6.3-astra` | 272,000 up to 872,000 tokens | Billed to OpenRouter credit; see [GPT-6.3 Astra](#gpt-63-astra) |
+| **GPT-6.3 Astra (OpenRouter)** | `openrouter/openai/gpt-6.3-astra` | 272,000 up to 872,000 tokens | Billed to OpenRouter credit, beside the native model; see [GPT-6.3 Astra](#gpt-63-astra) |
 | **GPT-6 Luna (OpenRouter)** | `openrouter/openai/gpt-6-luna` | 272,000 up to 872,000 tokens | Billed to OpenRouter credit, beside the native model; see [GPT-6 Luna](#gpt-6-luna) |
 | **Claude Fable 5.2** | `anthropic/claude-fable-5-2` | 1,000,000 tokens | Anthropic's API or OpenRouter, as for Sonnet; see [Claude Fable 5.2](#claude-fable-52) |
 | **Claude Opus 5.5** | `anthropic/claude-opus-5-5` | 1,000,000 tokens | Anthropic's API or OpenRouter, as for Sonnet |
 | **Claude Sonnet 5.5** | `anthropic/claude-sonnet-5-5` | 1,000,000 tokens | Anthropic's API or OpenRouter; see [Claude Fable 5.2, Opus 5.5 and Sonnet 5.5](#claude-fable-52-opus-55-and-sonnet-55) |
-| Native OpenAI models | for example `gpt-6.2-astra` | bundled limits | Require a ChatGPT plan |
+| Native OpenAI models | for example `gpt-6.3-astra` | bundled limits | Require a ChatGPT plan |
 
 #### DeepSeek context window
 
@@ -386,7 +386,7 @@ A session that uses it counts as an OpenAI session: it stays off the training ti
 
 #### GPT-6.3 Astra
 
-[`catalog/openai/gpt-astra-openrouter.json`](../catalog/openai/gpt-astra-openrouter.json) adds `openrouter/openai/gpt-6.3-astra`, OpenAI's flagship, on the same terms as GPT-6.2 Sol: OpenRouter credit, 272,000 tokens of context up to 872,000, `low` through `max` (default `low`), and no parallel tool calls.
+[`catalog/openai/gpt-astra-openrouter.json`](../catalog/openai/gpt-astra-openrouter.json) adds OpenAI's flagship as `openrouter/openai/gpt-6.3-astra`, separate from the native `gpt-6.3-astra`, on the same terms as GPT-6.2 Sol: OpenRouter credit, 272,000 tokens of context up to 872,000, `low` through `max` (default `low`), and no parallel tool calls.
 
 ```sh
 codex -m openrouter/openai/gpt-6.3-astra
