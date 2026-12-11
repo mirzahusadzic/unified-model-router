@@ -407,10 +407,11 @@ function anthropicResponseStream({ declared, log }) {
       state.kind = tool.custom ? 'custom' : 'call';
       // The input normally streams as JSON deltas; a start block that already carries it is kept.
       state.startInput = isObject(block.input) && Object.keys(block.input).length > 0 ? JSON.stringify(block.input) : '';
+      // Codex dispatches a grouped tool by its namespace and name.
+      const namespace = tool.namespace ? { namespace: tool.namespace } : {};
       state.item = tool.custom
-        ? { type: 'custom_tool_call', id: itemId('ctc'), call_id: block.id, name: tool.name, input: '' }
-        : { type: 'function_call', id: itemId('fc'), call_id: block.id, name: tool.name,
-          ...(tool.namespace ? { namespace: tool.namespace } : {}), arguments: '', status: 'in_progress' };
+        ? { type: 'custom_tool_call', id: itemId('ctc'), call_id: block.id, name: tool.name, ...namespace, input: '' }
+        : { type: 'function_call', id: itemId('fc'), call_id: block.id, name: tool.name, ...namespace, arguments: '', status: 'in_progress' };
     } else return;
     blocks.set(index, state);
     emit({ type: 'response.output_item.added', output_index: state.outputIndex, item: state.item });

@@ -2736,7 +2736,28 @@ test('Claude\'s stream reaches Codex as Responses events, and its signed thinkin
   }
 });
 
-const userText = text => ({ type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
+test('a grouped custom tool call keeps its namespace from Claude to Codex and back', async t => {
+  mockUpstreamSequence(t, [
+    { status: 200, contentType: 'text/event-stream', body: claudeStream([
+      { start: { type: 'tool_use', id: 'toolu_note', name: 'notes__journal', input: {} },
+        deltas: [{ type: 'input_json_delta', partial_json: '{"input":"first entry"}' }] },
+    ], { stopReason: 'tool_use' }) },
+    { status: 200, contentType: 'application/json', body: '{}' },
+  ]);
+  const tools = [{ type: 'namespace', name: 'notes', tools: [{ type: 'custom', name: 'journal', format: { type: 'text' } }] }];
+  const result = await exchangeRaw(claudeRequest('Note it.', { tools }));
+  const call = parseSse(result.rawBody).find(event => event.type === 'response.output_item.done').item;
+  assert.equal(call.type, 'custom_tool_call');
+  assert.equal(call.name, 'journal');
+  assert.equal(call.namespace, 'notes');
+  assert.equal(call.input, 'first entry');
+  const history = [{ role: 'user', content: 'Note it.' }, call, { type: 'custom_tool_call_output', call_id: 'toolu_note', output: 'ok' }];
+  await exchange(claudeRequest(history, { tools }));
+  assert.deepEqual(forwarded.at(-1).body.messages[1].content,
+    [{ type: 'tool_use', id: 'toolu_note', name: 'notes__journal', input: { input: 'first entry' } }]);
+});
+
+const userText = text =>({ type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
 const assistantText = text => ({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] });
 const effortRequest = (model, effort, input) => ({ model, stream: true, reasoning: { effort, summary: 'auto' }, input,
   tools: [{ type: 'function', name: 'exec_command', parameters: { type: 'object', properties: { cmd: { type: 'string' } } } }] });
