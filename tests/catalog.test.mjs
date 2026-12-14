@@ -36,7 +36,7 @@ test('checked-in OpenRouter entries carry the rendered maintained prompts', () =
       checked += 1;
     }
   }
-  assert.equal(checked, 13);
+  assert.equal(checked, 14);
 });
 
 test('OpenRouter prompts never mention Codex tools that OpenRouter threads lack', () => {
@@ -128,6 +128,17 @@ test('GPT-6.2 Sol on OpenRouter keeps its own name beside the native model', () 
   assert.equal(sol.supports_search_tool, false);
   // OpenRouter lists no parallel_tool_calls parameter for it.
   assert.equal(sol.supports_parallel_tool_calls, false);
+});
+
+test('DeepSeek V4.1 Flash 1214 takes the 1017 entry\'s settings under its own name', () => {
+  const flash1214 = readEntry('deepseek/deepseek-flash-1214.json');
+  const identity = ['slug', 'display_name', 'description', 'priority'];
+  const settings = entry => Object.fromEntries(Object.entries(entry).filter(([key]) => !identity.includes(key)));
+  assert.equal(flash1214.slug, 'deepseek/deepseek-v4.1-flash-1214');
+  assert.equal(flash1214.display_name, 'DeepSeek V4.1 Flash 1214');
+  assert.equal(flash1214.visibility, 'list');
+  assert.deepEqual(settings(flash1214), settings(deepseek));
+  assert.equal(deepseek.slug, 'deepseek/deepseek-v4.1-flash-1017');
 });
 
 test('GPT-6.3 Astra on OpenRouter takes Sol\'s terms under its own name', () => {
@@ -318,7 +329,7 @@ test('verify-catalog checks router entries against the repository and reports wh
   assert.equal(verify(catalogFile).status, 0, verify(catalogFile).stderr);
   const shown = verify('--report', catalogFile);
   assert.equal(shown.stdout, 'Router models: anthropic/claude-fable-5-2, anthropic/claude-opus-5-5, anthropic/claude-sonnet-5-5, '
-    + `${deepseek.slug}, ${ultraSpark.slug}, ${ultraSparkPrivate.slug}, ${muse.slug}, ${museStandard.slug}, openrouter/openai/gpt-6.3-astra, openrouter/openai/gpt-6-luna, openrouter/openai/gpt-6.2-sol\n`
+    + `${deepseek.slug}, deepseek/deepseek-v4.1-flash-1214, ${ultraSpark.slug}, ${ultraSparkPrivate.slug}, ${muse.slug}, ${museStandard.slug}, openrouter/openai/gpt-6.3-astra, openrouter/openai/gpt-6-luna, openrouter/openai/gpt-6.2-sol\n`
     + 'Router models usable by name: openrouter/anthropic/claude-opus-5.5, openrouter/anthropic/claude-sonnet-5.5\n'
     + 'Native OpenAI models: 1 in /model (require a ChatGPT plan)\n');
   assert.equal(build('hide').status, 0);

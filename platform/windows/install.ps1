@@ -334,6 +334,8 @@ Write-Host @'
 Start Codex with a model, or switch with /model:
   DeepSeek V4.1 Flash 1017 (default)
     codex
+  DeepSeek V4.1 Flash 1214
+    codex -m deepseek/deepseek-v4.1-flash-1214
   Ultra Spark: DeepSeek delegating to non-training Muse workers
     codex -m ultra-spark-private/deepseek-v4.1-flash-1017
   Ultra Spark Contributor: DeepSeek delegating to Muse Contributor workers

@@ -45,6 +45,7 @@ const reviewed = {
       'anthropic/claude-opus-5-5': { requestBytes: 31100, toolBytes: 18300 },
       'anthropic/claude-sonnet-5-5': { requestBytes: 31100, toolBytes: 18300 },
       'deepseek/deepseek-v4.1-flash-1017': { requestBytes: 31100, toolBytes: 18300 },
+      'deepseek/deepseek-v4.1-flash-1214': { requestBytes: 31100, toolBytes: 18300 },
       'openrouter/anthropic/claude-opus-5.5': { requestBytes: 31100, toolBytes: 18300 },
       'openrouter/anthropic/claude-sonnet-5.5': { requestBytes: 31100, toolBytes: 18300 },
       'openrouter/meta/muse-spark-1.3': { requestBytes: 31100, toolBytes: 18300 },

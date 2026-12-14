@@ -318,6 +318,7 @@ codex --profile unified-openrouter \
 | Model | Slug | Context | Notes |
 | --- | --- | --- | --- |
 | **DeepSeek V4.1 Flash 1017** (default) | `deepseek/deepseek-v4.1-flash-1017` | 960,000 tokens | DeepSeek's own endpoint may train on its inputs; see [DeepSeek context window](#deepseek-context-window) |
+| **DeepSeek V4.1 Flash 1214** | `deepseek/deepseek-v4.1-flash-1214` | 960,000 tokens | Costs more than 1017; see [DeepSeek V4.1 Flash 1214](#deepseek-v41-flash-1214) |
 | **DeepSeek V4.1 Flash 1017 · Ultra Spark** | `ultra-spark-private/deepseek-v4.1-flash-1017` | 960,000 tokens | Delegates to Muse Spark 1.3 workers, off endpoints that train; see [Ultra Spark mode](#ultra-spark-mode) |
 | **DeepSeek V4.1 Flash 1017 · Ultra Spark Contributor** | `ultra-spark/deepseek-v4.1-flash-1017` | 960,000 tokens | Delegates to Muse Contributor workers; see [Ultra Spark Contributor](#ultra-spark-contributor) |
 | **Muse Spark 1.3** | `openrouter/meta/muse-spark-1.3` | 1,048,576 tokens | Its endpoint does not train on its inputs; see [Muse Spark 1.3](#muse-spark-13) |
@@ -352,6 +353,17 @@ codex -m deepseek/deepseek-v4.1-flash-1017
 
 - **The budget** covers the whole conversation context, including instructions, messages, and tool results; it is not a maximum output length. These are the project's configured limits, not a live measurement of upstream capacity, and native OpenAI models keep their bundled limits.
 - **After an OpenAI or Claude model:** DeepSeek runs only on an endpoint that does not collect data, such as one you pin with `CODEX_ROUTER_PROVIDER_ORDER`.
+
+#### DeepSeek V4.1 Flash 1214
+
+[`catalog/deepseek/deepseek-flash-1214.json`](../catalog/deepseek/deepseek-flash-1214.json) adds `deepseek/deepseek-v4.1-flash-1214`, DeepSeek's newer Flash release, beside the default 1017. It takes 1017's settings: 960,000 tokens of context at 95%, `low`, `high`, `max` and `none` (default `high`).
+
+```sh
+codex -m deepseek/deepseek-v4.1-flash-1214
+```
+
+- **Price:** OpenRouter bills it at several times 1017's rate, and at twice its own base rate in two weekday windows.
+- **Endpoints:** OpenRouter serves it through Relace, Cloudflare and DeepSeek's own endpoint, which may train on prompts and completions, as for 1017.
 
 #### Muse Spark 1.3
 

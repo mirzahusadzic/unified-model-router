@@ -1784,6 +1784,7 @@ test('the model list declares each model\'s training by its weakest route, and h
     'ultra-spark-private/deepseek-v4.1-flash-1017': 'provider-terms',
     'gpt-6-astra': 'provider-terms',
     'deepseek/deepseek-v4.1-flash-1017': 'endpoint',
+    'deepseek/deepseek-v4.1-flash-1214': 'endpoint',
     'openrouter/meta/muse-spark-1.3': 'endpoint',
     'openrouter/anthropic/claude-sonnet-5.5': 'endpoint',
     'openrouter/openai/gpt-6.2-sol': 'endpoint',
