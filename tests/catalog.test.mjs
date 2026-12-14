@@ -139,6 +139,8 @@ test('DeepSeek V4.1 Flash 1214 takes the 1017 entry\'s settings under its own na
   assert.equal(flash1214.visibility, 'list');
   assert.deepEqual(settings(flash1214), settings(deepseek));
   assert.equal(deepseek.slug, 'deepseek/deepseek-v4.1-flash-1017');
+  // 1017 stays the default, so the picker lists 1214 after it.
+  assert.ok(flash1214.priority > deepseek.priority, 'DeepSeek 1214 must list after 1017');
 });
 
 test('GPT-6.3 Astra on OpenRouter takes Sol\'s terms under its own name', () => {
