@@ -188,7 +188,7 @@ codex -m anthropic/claude-sonnet-5-5
 | Model | Best for |
 | --- | --- |
 | **DeepSeek V4.1 Flash 1017** (default) | Everyday agentic coding with a long context. [Details](docs/setup.md#deepseek-context-window) |
-| **DeepSeek V4.1 Flash 1214** | DeepSeek's newer Flash release, on the same terms as 1017 but at a higher price. [Details](docs/setup.md#deepseek-v41-flash-1214) |
+| **DeepSeek V4.1 Flash 1214** | DeepSeek's newer Flash release, at a higher price than 1017. [Details](docs/setup.md#deepseek-v41-flash-1214) |
 | **DeepSeek · Ultra Spark** | Strong for code audits, deep reviews, and changes across many files. No endpoint in its session trains on inputs, so it fits private code. [Details](docs/setup.md#ultra-spark-mode) |
 | **DeepSeek · Ultra Spark Contributor** | The same, but Meta trains on its workers' inputs, so it fits public code only; cheaper. [Details](docs/setup.md#ultra-spark-contributor) |
 | **Muse Spark 1.3** | Muse on private code: its endpoint does not train on inputs, at a higher price. [Details](docs/setup.md#muse-spark-13) |

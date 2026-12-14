@@ -364,6 +364,7 @@ codex -m deepseek/deepseek-v4.1-flash-1214
 
 - **Price:** OpenRouter bills it at several times 1017's rate, and at twice its own base rate in two weekday windows.
 - **Endpoints:** OpenRouter serves it through Relace, Cloudflare and DeepSeek's own endpoint, which may train on prompts and completions, as for 1017.
+- **After an OpenAI or Claude model:** as for 1017, it runs only on an endpoint that does not collect data and that your OpenRouter settings allow; with none allowed, the router answers with its diagnostic.
 
 #### Muse Spark 1.3
 
