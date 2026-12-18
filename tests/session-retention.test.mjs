@@ -24,6 +24,11 @@ writeFileSync(join(home, 'session-sides.json'), JSON.stringify({
     side: 'private', at: now, leadModel: 'ultra-spark/deepseek-v4.1-flash-1017',
     workerModel: 'openrouter/meta/muse-ember-1.1',
   },
+  // A session an Ultra Spark lead ran with Contributor workers before Ember.
+  'contributor-lead': {
+    side: 'training', at: now, leadModel: 'ultra-spark/deepseek-v4.1-flash-1017',
+    workerModel: 'openrouter/meta/muse-spark-1.3-contributor',
+  },
   // A pin recorded for a worker model the lead no longer uses.
   'stale-pin': {
     side: 'private', at: now, leadModel: 'ultra-spark/deepseek-v4.1-flash-1017',
@@ -116,6 +121,15 @@ test('an Ultra Spark lead replaces a stale worker pin, keeps a fresh one, and re
   now += day;
   assert.equal(await post('ultra-spark/deepseek-v4.1-flash-1017', 'stale-pin'), 200);
   assert.equal(stored().at, now);
+});
+
+test('a thread from before Ultra Spark Ember keeps its training record and is refused on Ember', async () => {
+  const count = forwarded.length;
+  assert.equal(await post('ultra-spark/deepseek-v4.1-flash-1017', 'contributor-lead'), 409);
+  assert.equal(await post('openrouter/meta/muse-ember-1.1', 'contributor-lead', 'contributor-worker'), 409);
+  assert.equal(forwarded.length, count);
+  const stored = JSON.parse(readFileSync(join(home, 'session-sides.json'), 'utf8'))['contributor-lead'];
+  assert.equal(stored.side, 'training');
 });
 
 test('a new Ultra Spark lead writes its session record once per request', async t => {

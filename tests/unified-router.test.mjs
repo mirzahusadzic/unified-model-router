@@ -733,6 +733,7 @@ test('a retired Contributor model gets a diagnostic naming Muse Ember 1.1, and n
   }
   assert.equal(parsedLogEntries().findLast(entry => entry.event === 'model.retired').model, 'openrouter/meta/muse-spark-1.3-contributor');
   // The retired slug claims no side, so the session stays open to every model.
+  assert.equal(JSON.parse(readFileSync(join(routerHome, 'session-sides.json'), 'utf8')).retired, undefined);
   await send({ model: 'gpt-6-astra', input: 'Hello' }, { 'session-id': 'retired' });
 });
 
@@ -1762,6 +1763,7 @@ test('the model list declares each model\'s training by its weakest route, and h
     'deepseek/deepseek-v4.1-flash-1017': 'endpoint',
     'deepseek/deepseek-v4.1-flash-1214': 'endpoint',
     'openrouter/meta/muse-spark-1.3': 'endpoint',
+    'openrouter/meta/muse-ember-1.1': 'endpoint',
     'openrouter/anthropic/claude-sonnet-5.5': 'endpoint',
     'openrouter/openai/gpt-6.2-sol': 'endpoint',
     'openrouter/openai/gpt-6.3-astra': 'endpoint',
