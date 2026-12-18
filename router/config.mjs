@@ -55,7 +55,7 @@ if (!/^[a-f0-9]{64}$/.test(routerToken)) {
 }
 
 // Optional OpenRouter endpoint preferences, for example
-// `deepseek/deepseek-v4.1-flash-1017=deepseek`. Separate models with `;`.
+// `deepseek/deepseek-v4.1-flash-1214=relace,morph/fp8`. Separate models with `;`.
 function parseProviderOrders(value) {
   const orders = new Map();
   for (const entry of value.split(';').map(part => part.trim()).filter(Boolean)) {

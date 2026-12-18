@@ -142,7 +142,7 @@ The installer writes the first two lines of `~/.codex/unified-router/openrouter.
 OPENROUTER_API_KEY=...
 CODEX_ROUTER_TOKEN=...
 CODEX_ROUTER_LOG_LEVEL=info
-CODEX_ROUTER_PROVIDER_ORDER=deepseek/deepseek-v4.1-flash-1017=deepseek
+CODEX_ROUTER_PROVIDER_ORDER=deepseek/deepseek-v4.1-flash-1214=relace,morph/fp8
 ANTHROPIC_API_KEY=<Anthropic API key>
 ```
 
@@ -164,12 +164,12 @@ ANTHROPIC_API_KEY=<Anthropic API key>
 OpenRouter picks an endpoint for each request. To prefer particular endpoints for a model, set `CODEX_ROUTER_PROVIDER_ORDER` and restart the router:
 
 ```sh
-CODEX_ROUTER_PROVIDER_ORDER=deepseek/deepseek-v4.1-flash-1017=deepseek
+CODEX_ROUTER_PROVIDER_ORDER=deepseek/deepseek-v4.1-flash-1214=relace,morph/fp8
 ```
 
 How the value is read and applied:
 
-- **Key:** The upstream model slug, without the `openrouter/` prefix; both Ultra Spark entries share DeepSeek's key
+- **Key:** The upstream model slug, without the `openrouter/` prefix; each Ultra Spark entry uses its DeepSeek model's key, such as `deepseek/deepseek-v4.1-flash-1214` for both 1214 leads
 - **Value:** Endpoint tags from `https://openrouter.ai/api/v1/models/<model>/endpoints`, separated by commas; separate models with `;`
 - **Request:** `provider: { order: [...] }`, added only when the request has no `provider` field; after an OpenAI or Claude model, or in a non-training Ultra Spark session, with `data_collection: "deny"` beside it. The router's own web searches follow the same order for their model.
 - **Fallbacks:** Stay enabled, so an outage of the preferred endpoint costs a cache miss instead of failing the turn; OpenRouter's own sticky routing does not apply while an order is set
