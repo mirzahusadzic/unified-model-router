@@ -66,6 +66,19 @@ test('Muse Ember 1.1 catalog entry matches the OpenRouter model capabilities', (
   assert.match(deepseek.description, /DeepSeek's own endpoint may train on prompts and completions/);
 });
 
+test('a retired model names only catalog models as its replacement, and left the catalog', async () => {
+  const { retiredModels } = await import('../router/upstream.mjs');
+  const slugs = new Set(catalogFiles(join(root, 'catalog')).flatMap(name => {
+    const value = readEntry(name);
+    return (Array.isArray(value) ? value : [value]).map(entry => entry.slug);
+  }));
+  assert.ok(retiredModels.size > 0);
+  for (const [retired, replacement] of retiredModels) {
+    assert.equal(slugs.has(`openrouter/${retired}`), false, retired);
+    for (const slug of replacement.split(/, or /)) assert.ok(slugs.has(slug), `${retired} names ${slug}, which the catalog lacks`);
+  }
+});
+
 test('Muse Spark 1.3 takes every setting of the Muse Ember 1.1 entry under its own name', () => {
   assert.equal(museStandard.slug, 'openrouter/meta/muse-spark-1.3');
   assert.equal(museStandard.display_name, 'Muse Spark 1.3');

@@ -721,17 +721,17 @@ test('the 1214 Ultra Spark leads route and pin like the 1017 ones, also when a l
 });
 
 test('a retired Contributor model gets a diagnostic naming Muse Ember 1.1, and nothing is forwarded', async () => {
-  for (const model of ['openrouter/meta/muse-spark-1.3-contributor', 'openrouter/meta/muse-spark-1.2-contributor']) {
+  for (const model of ['openrouter/meta/muse-spark-1.3-contributor']) {
     const count = forwarded.length;
     const result = await exchangeRaw(JSON.stringify({ model, input: 'Hello', stream: true }), { 'session-id': 'retired' });
     assert.equal(result.status, 200, model);
     assert.equal(result.headers['x-codex-router-diagnostic'], 'model-retired');
-    assert.match(result.rawBody, /\[router diagnostic\] openrouter\/meta\/muse-spark-1\.[23]-contributor was retired by its provider/);
+    assert.match(result.rawBody, /\[router diagnostic\] openrouter\/meta\/muse-spark-1\.3-contributor was retired by its provider/);
     assert.match(result.rawBody, /openrouter\/meta\/muse-ember-1\.1/);
     assert.match(result.rawBody, /response\.completed/);
     assert.equal(forwarded.length, count, model);
   }
-  assert.equal(parsedLogEntries().findLast(entry => entry.event === 'model.retired').model, 'openrouter/meta/muse-spark-1.2-contributor');
+  assert.equal(parsedLogEntries().findLast(entry => entry.event === 'model.retired').model, 'openrouter/meta/muse-spark-1.3-contributor');
   // The retired slug claims no side, so the session stays open to every model.
   await send({ model: 'gpt-6-astra', input: 'Hello' }, { 'session-id': 'retired' });
 });

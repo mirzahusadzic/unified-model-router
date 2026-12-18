@@ -36,11 +36,11 @@ const anthropicTarget = {
   protocol: https,
 };
 
-// Upstream models their provider retired, with what replaces them. The router
-// answers a request for one with a diagnostic instead of forwarding it.
+// Catalog models their provider retired, with the catalog models that replace
+// them. The router answers a request for one with a diagnostic instead of
+// forwarding it.
 export const retiredModels = new Map([
   ['meta/muse-spark-1.3-contributor', 'openrouter/meta/muse-ember-1.1, or openrouter/meta/muse-spark-1.3'],
-  ['meta/muse-spark-1.2-contributor', 'openrouter/meta/muse-ember-1.1, or openrouter/meta/muse-spark-1.2'],
 ]);
 
 export function routeFor(model) {
