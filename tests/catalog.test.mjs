@@ -67,7 +67,21 @@ test('Muse Ember 1.1 catalog entry matches the OpenRouter model capabilities', (
 });
 
 test('a retired model names only catalog models as its replacement, and left the catalog', async () => {
-  const { retiredModels } = await import('../router/upstream.mjs');
+  // The router's settings load on import. Keep them off any installed
+  // router's environment file, which a clean machine does not have.
+  const keys = ['CODEX_ROUTER_ENV_FILE', 'CODEX_ROUTER_TOKEN'];
+  const saved = keys.map(key => process.env[key]);
+  process.env.CODEX_ROUTER_ENV_FILE = join(tmpdir(), `router-catalog-${process.pid}-missing.env`);
+  process.env.CODEX_ROUTER_TOKEN = 'f'.repeat(64);
+  let retiredModels;
+  try {
+    ({ retiredModels } = await import('../router/upstream.mjs'));
+  } finally {
+    keys.forEach((key, index) => {
+      if (saved[index] === undefined) delete process.env[key];
+      else process.env[key] = saved[index];
+    });
+  }
   const slugs = new Set(catalogFiles(join(root, 'catalog')).flatMap(name => {
     const value = readEntry(name);
     return (Array.isArray(value) ? value : [value]).map(entry => entry.slug);
