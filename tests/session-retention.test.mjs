@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import { tmpdir } from 'node:os';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { PassThrough, Readable, Writable } from 'node:stream';
 import { after, mock, test } from 'node:test';
@@ -115,6 +116,25 @@ test('an Ultra Spark lead replaces a stale worker pin, keeps a fresh one, and re
   now += day;
   assert.equal(await post('ultra-spark/deepseek-v4.1-flash-1017', 'stale-pin'), 200);
   assert.equal(stored().at, now);
+});
+
+test('a new Ultra Spark lead writes its session record once per request', async t => {
+  const writes = [];
+  const original = fs.writeFileSync;
+  t.mock.method(fs, 'writeFileSync', function writeFileSync(file, ...rest) {
+    if (String(file).startsWith(join(home, 'session-sides.json'))) writes.push(file);
+    return original.call(this, file, ...rest);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  // The side and the worker pin of a lead's first request are one write.
+  assert.equal(await post('ultra-spark/deepseek-v4.1-flash-1214', 'one-write'), 200);
+  assert.equal(writes.length, 1);
+  // So is a switch to the other Ultra Spark mode, which changes the pin.
+  assert.equal(await post('ultra-spark-private/deepseek-v4.1-flash-1214', 'one-write'), 200);
+  assert.equal(writes.length, 2);
+  const stored = JSON.parse(readFileSync(join(home, 'session-sides.json'), 'utf8'))['one-write'];
+  assert.deepEqual([stored.side, stored.workerModel], ['private', 'openrouter/meta/muse-spark-1.3']);
 });
 
 test('a session side older than 30 days no longer refuses the other side', async () => {

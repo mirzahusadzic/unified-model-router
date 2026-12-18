@@ -93,28 +93,34 @@ export function protectedSession(sessionId) {
   return ['openai', 'anthropic', 'private'].includes(sessionId ? current(sessionSides.get(sessionId))?.side : undefined);
 }
 
+// The record helpers change the map and say whether they did; sessionRefusal
+// writes the file once per request, after all of a request's changes.
+function persistSessionSides() {
+  persistJson(sessionSidesFile, Object.fromEntries(sessionSides), 'session.isolation_persist_failed');
+}
+
 function recordSessionSide(sessionId, side) {
   const cutoff = Date.now() - sessionSideRetentionMs;
   for (const [id, entry] of sessionSides) if (!lasting(entry) && entry.at <= cutoff) sessionSides.delete(id);
   sessionSides.set(sessionId, { ...sessionSides.get(sessionId), side, at: Date.now() });
-  persistJson(sessionSidesFile, Object.fromEntries(sessionSides), 'session.isolation_persist_failed');
+  return true;
 }
 
 function recordWorkerModel(sessionId, requestedModel, workerModel) {
   const recorded = current(sessionSides.get(sessionId));
   if (!recorded || (recorded.leadModel === requestedModel && recorded.workerModel === workerModel
-      && Date.now() - recorded.at < sessionSideRefreshMs)) return;
+      && Date.now() - recorded.at < sessionSideRefreshMs)) return false;
   sessionSides.set(sessionId, { ...recorded, leadModel: requestedModel, workerModel, at: Date.now() });
-  persistJson(sessionSidesFile, Object.fromEntries(sessionSides), 'session.isolation_persist_failed');
+  return true;
 }
 
 // A main thread that leaves Ultra Spark spawns its own workers again; isolation still applies.
 function clearWorkerModel(sessionId) {
   const recorded = sessionSides.get(sessionId);
-  if (!recorded?.workerModel) return;
+  if (!recorded?.workerModel) return false;
   const { leadModel, workerModel, ...rest } = recorded;
   sessionSides.set(sessionId, rest);
-  persistJson(sessionSidesFile, Object.fromEntries(sessionSides), 'session.isolation_persist_failed');
+  return true;
 }
 
 // A session keeps the route its first Claude request took. Prompt caches and
@@ -251,6 +257,7 @@ export function claudeEffortChanges(thread, fingerprints, effort) {
 // Returns the refusal to send, or null after recording what the request shows.
 export function sessionRefusal({ requestId, sessionId, threadId, requestedModel, side }) {
   const recorded = sessionId ? current(sessionSides.get(sessionId)) : undefined;
+  let changed = false;
   if (side && sessionId) {
     if (recorded && (recorded.side === 'training') !== (side === 'training')) {
       logEvent('error', 'session.provider_isolation', {
@@ -263,20 +270,21 @@ export function sessionRefusal({ requestId, sessionId, threadId, requestedModel,
           : `This session already used ${sideNames.training}. Start a new thread to use ${sideNames[side]}.`,
       };
     }
-    if (!recorded) recordSessionSide(sessionId, side);
+    if (!recorded) changed = recordSessionSide(sessionId, side);
     // Ultra Spark makes a shared OpenAI or Claude session private for good.
-    else if (side === 'private' && recorded.side !== 'private') recordSessionSide(sessionId, side);
+    else if (side === 'private' && recorded.side !== 'private') changed = recordSessionSide(sessionId, side);
   }
   const latest = recorded && current(sessionSides.get(sessionId));
-  if (latest && Date.now() - latest.at > sessionSideRefreshMs) recordSessionSide(sessionId, latest.side);
+  if (latest && Date.now() - latest.at > sessionSideRefreshMs) changed = recordSessionSide(sessionId, latest.side);
   if (sessionId && threadId) {
     const workerModel = workerModelFor(requestedModel);
     if (threadId === sessionId) {
-      if (workerModel) recordWorkerModel(sessionId, requestedModel, workerModel);
-      else clearWorkerModel(sessionId);
+      const pinned = workerModel ? recordWorkerModel(sessionId, requestedModel, workerModel) : clearWorkerModel(sessionId);
+      changed = pinned || changed;
     } else {
       const active = current(sessionSides.get(sessionId));
       if (active?.workerModel && requestedModel !== active.workerModel) {
+        if (changed) persistSessionSides();
         logEvent('error', 'session.subagent_model_mismatch', {
           requestId, sessionId, leadModel: active.leadModel, expected: active.workerModel, model: requestedModel,
         });
@@ -287,5 +295,6 @@ export function sessionRefusal({ requestId, sessionId, threadId, requestedModel,
       }
     }
   }
+  if (changed) persistSessionSides();
   return null;
 }
