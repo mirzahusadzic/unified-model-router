@@ -38,7 +38,7 @@ const reviewed = {
       'web_search', 'write_stdin',
     ],
     // Upper bounds for a fresh thread's request, about 9% above the measured
-    // 28,513 to 28,547 request bytes (31,014 and 31,080 for the Ultra Sparks)
+    // 28,539 to 28,565 request bytes (31,015 to 31,106 for the Ultra Sparks)
     // and 16,738 tool bytes.
     budgets: {
       'anthropic/claude-fable-5-2': { requestBytes: 31100, toolBytes: 18300 },
