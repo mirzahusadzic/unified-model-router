@@ -20,7 +20,7 @@ version = 1
 #   and main and persistent instructions maintained in prompts/, including
 #   the ultra-spark.md delegation policy.
 # - deepseek/ultra-spark-private.json, derived from the DeepSeek entry:
-#   non-training Ultra Spark model identity, OpenRouter routing, the
+#   Ultra Spark model identity (Muse Spark 1.3 workers), OpenRouter routing, the
 #   router_instructions_suffix field, and main and persistent instructions
 #   maintained in prompts/, including the ultra-spark-private.md delegation
 #   policy.

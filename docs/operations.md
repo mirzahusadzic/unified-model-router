@@ -211,7 +211,7 @@ logs | jq -c 'select(.event == "anthropic.refused")
 | To find out | Look for |
 | --- | --- |
 | Why was a request refused with HTTP 409? | `session.provider_isolation`: the recorded and requested sides; `data_policy.refused`: a training-tier model under the deny data policy; `session.subagent_model_mismatch`: an Ultra Spark lead's spawned thread asked for a model other than its worker model |
-| Were session records lost? | `session.isolation_persist_failed`, `session.isolation_load_failed`: sides not saved, or not read at startup, so sessions start without one, non-training Ultra Spark sessions included (see Troubleshooting); `claude.routes_persist_failed`, `claude.routes_load_failed`: the same for Claude routes, so sessions pick their route again; `claude.efforts_persist_failed`, `claude.efforts_load_failed`: the same for Claude effort records, so a thread's next effort change restarts its cache |
+| Were session records lost? | `session.isolation_persist_failed`, `session.isolation_load_failed`: sides not saved, or not read at startup, so sessions start without one, Ultra Spark sessions included (see Troubleshooting); `claude.routes_persist_failed`, `claude.routes_load_failed`: the same for Claude routes, so sessions pick their route again; `claude.efforts_persist_failed`, `claude.efforts_load_failed`: the same for Claude effort records, so a thread's next effort change restarts its cache |
 
 ```sh
 logs | jq -c 'select(.event == "session.provider_isolation")
@@ -366,7 +366,7 @@ cp -p "$backup_dir/models.json" "$HOME/.codex/models.json"
 | Muse requests fail before reaching a model | Check that your OpenRouter guardrails allow the Muse provider, Meta, for Muse Spark 1.3 and Muse Ember 1.1. A request for the retired `openrouter/meta/muse-spark-1.3-contributor` ends in a router diagnostic; switch to `openrouter/meta/muse-ember-1.1`. |
 | A thread still uses the previous provider | [Activate the unified provider](setup.md#activate-the-provider) and start a new thread. |
 | The local endpoint is unavailable | Check the service status and the router's error log. |
-| `session.isolation_load_failed` after a restart | The router could not read `unified-router/session-sides.json`, so every session starts without a side: until a session records one again, its OpenRouter requests may reach endpoints that collect data, and the training tier is allowed in it. Continue non-training threads only on `ultra-spark-private/…`, whose requests always carry the deny, or start new threads. |
+| `session.isolation_load_failed` after a restart | The router could not read `unified-router/session-sides.json`, so every session starts without a side: until a session records one again, its OpenRouter requests may reach endpoints that collect data, and the training tier is allowed in it. Continue protected threads only on an Ultra Spark lead, `ultra-spark-private/…` or `ultra-spark/…`, whose requests always carry the deny, or start new threads. |
 | The installer or verifier reports another router process answering | A router outside the service holds port 18766, and the service's own copy keeps failing with `router.listen_failed`. Stop the process the verifier names, then rerun the installer. |
 | HTTP 401 about the router token | The client has an older configuration: rerun the installer, restart other open Codex windows, and start a new thread. |
 | OpenRouter returns HTTP 401 | Replace the stored key with `node install.mjs --change-api-key`, or `--api-key-file <path>` without a terminal. |

@@ -150,7 +150,7 @@ The rule covers models on either route, and whole agent trees:
 
 The rule follows session IDs, not content, so three cases start a new record:
 
-- **Forked sessions:** `codex fork` copies a thread's history into a new session, which starts without a side, so its OpenRouter requests no longer carry `data_collection: "deny"`. Fork a thread that used OpenAI or Claude models only onto a model outside the training tier that you pin to an endpoint that does not collect data, or start a new thread instead.
+- **Forked sessions:** `codex fork` copies a thread's history into a new session, which starts without a side, so its OpenRouter requests no longer carry `data_collection: "deny"`. Fork a thread that used OpenAI, Claude or Ultra Spark models only onto an Ultra Spark lead, whose requests always carry the deny, or onto a model you pin to an endpoint that does not collect data; or start a new thread instead.
 - **Sessions from before this router version:** Their first request after the upgrade decides their side. A thread whose Ultra Spark lead had Contributor workers keeps its training-tier record, so continuing it on Ultra Spark Ember gets HTTP 409; start a new thread.
 - **Requests without a session ID:** Such as from clients other than Codex: not tracked.
 

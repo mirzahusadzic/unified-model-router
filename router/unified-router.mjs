@@ -446,7 +446,7 @@ const server = http.createServer((request, response) => {
         'model-retired');
       return;
     }
-    // A request under the deny data policy counts as the non-training side when
+    // A request under the deny data policy counts as the private side when
     // its model has no side of its own, so its session stays off the training tier.
     const side = sessionSide(requestedModel, target.provider, upstreamModel) ?? (requestDataPolicy === 'deny' ? 'private' : null);
     if (requestDataPolicy === 'deny' && side === 'training') {
