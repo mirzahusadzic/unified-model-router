@@ -321,6 +321,8 @@ codex --profile unified-openrouter \
 | **DeepSeek V4.1 Flash 1214** | `deepseek/deepseek-v4.1-flash-1214` | 960,000 tokens | DeepSeek's newer Flash release; see [DeepSeek V4.1 Flash 1214](#deepseek-v41-flash-1214) |
 | **DeepSeek V4.1 Flash 1017 · Ultra Spark** | `ultra-spark-private/deepseek-v4.1-flash-1017` | 960,000 tokens | Delegates to Muse Spark 1.3 workers, off endpoints that train; see [Ultra Spark mode](#ultra-spark-mode) |
 | **DeepSeek V4.1 Flash 1017 · Ultra Spark Contributor** | `ultra-spark/deepseek-v4.1-flash-1017` | 960,000 tokens | Delegates to Muse Contributor workers; see [Ultra Spark Contributor](#ultra-spark-contributor) |
+| **DeepSeek V4.1 Flash 1214 · Ultra Spark** | `ultra-spark-private/deepseek-v4.1-flash-1214` | 960,000 tokens | Ultra Spark with a 1214 lead; see [Ultra Spark with DeepSeek 1214](#ultra-spark-with-deepseek-1214) |
+| **DeepSeek V4.1 Flash 1214 · Ultra Spark Contributor** | `ultra-spark/deepseek-v4.1-flash-1214` | 960,000 tokens | Ultra Spark Contributor with a 1214 lead; see [Ultra Spark with DeepSeek 1214](#ultra-spark-with-deepseek-1214) |
 | **Muse Spark 1.3** | `openrouter/meta/muse-spark-1.3` | 1,048,576 tokens | Its endpoint does not train on its inputs; see [Muse Spark 1.3](#muse-spark-13) |
 | **Muse Spark 1.3 Contributor** | `openrouter/meta/muse-spark-1.3-contributor` | 1,048,576 tokens | Meta trains on its inputs; see [Muse Spark 1.3 Contributor](#muse-spark-13-contributor) |
 | **GPT-6.2 Sol (OpenRouter)** | `openrouter/openai/gpt-6.2-sol` | 272,000 up to 872,000 tokens | Billed to OpenRouter credit, beside the native model; see [GPT-6.2 Sol](#gpt-62-sol) |
@@ -482,6 +484,18 @@ The check matches tool call IDs only, so it misses:
 - a lead that is itself a spawned agent rather than a main thread;
 - requests without both a session ID and a thread ID, which Codex 0.163 and later send as `session-id` and `thread-id`;
 - the lead's IDs that aged out of the most recent 4,096 kept per session, that belong to a session beyond the 256 most recently active Ultra Spark Contributor leads, or that were forgotten when the router restarted, until the lead's next request records them again.
+
+#### Ultra Spark with DeepSeek 1214
+
+[`catalog/deepseek/ultra-spark-private-1214.json`](../catalog/deepseek/ultra-spark-private-1214.json) and [`catalog/deepseek/ultra-spark-1214.json`](../catalog/deepseek/ultra-spark-1214.json) add both Ultra Spark modes with [DeepSeek V4.1 Flash 1214](#deepseek-v41-flash-1214) as the lead. Each keeps its 1017 counterpart's policy, workers, isolation and training tier; only the lead model differs.
+
+```sh
+codex -m ultra-spark-private/deepseek-v4.1-flash-1214
+codex -m ultra-spark/deepseek-v4.1-flash-1214
+```
+
+- **Endpoints:** the lead follows DeepSeek 1214's entry in `CODEX_ROUTER_PROVIDER_ORDER`, under the key `deepseek/deepseek-v4.1-flash-1214`.
+- **Non-training mode:** every request carries the deny, as with 1017, so your OpenRouter settings must allow an endpoint for 1214 that does not collect data.
 
 #### Add a model
 

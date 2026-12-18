@@ -21,6 +21,8 @@ The same catalog serves main threads, spawned agents, and any interface that exp
 | `deepseek/deepseek-v4.1-flash-1214` | OpenRouter | `deepseek/deepseek-v4.1-flash-1214` |
 | `ultra-spark-private/deepseek-v4.1-flash-1017` | OpenRouter | `deepseek/deepseek-v4.1-flash-1017` |
 | `ultra-spark/deepseek-v4.1-flash-1017` | OpenRouter | `deepseek/deepseek-v4.1-flash-1017` |
+| `ultra-spark-private/deepseek-v4.1-flash-1214` | OpenRouter | `deepseek/deepseek-v4.1-flash-1214` |
+| `ultra-spark/deepseek-v4.1-flash-1214` | OpenRouter | `deepseek/deepseek-v4.1-flash-1214` |
 | `openrouter/meta/muse-spark-1.3` | OpenRouter | `meta/muse-spark-1.3` |
 | `openrouter/meta/muse-spark-1.3-contributor` | OpenRouter | `meta/muse-spark-1.3-contributor` |
 | `openrouter/openai/gpt-6.2-sol` | OpenRouter | `openai/gpt-6.2-sol` |

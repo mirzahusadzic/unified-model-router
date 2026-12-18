@@ -24,6 +24,10 @@ version = 1
 #   router_instructions_suffix field, and main and persistent instructions
 #   maintained in prompts/, including the ultra-spark-private.md delegation
 #   policy.
+# - deepseek/ultra-spark-1214.json and
+#   deepseek/ultra-spark-private-1214.json, derived from the two Ultra Spark
+#   entries: Ultra Spark model identities with a DeepSeek V4.1 Flash 1214
+#   lead, and their list order.
 # - meta/muse.json, derived from the DeepSeek entry: Muse Spark 1.3
 #   Contributor model identity, OpenRouter routing, capabilities, context
 #   limits, reasoning settings, and main and persistent instructions

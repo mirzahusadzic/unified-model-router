@@ -153,6 +153,7 @@ test('installs with a key file, and fails without a key when it cannot prompt', 
   const checkSummary = (stdout, nativeShown) => {
     const summary = stdout.slice(stdout.indexOf('Start Codex'));
     for (const slug of ['deepseek/deepseek-v4.1-flash-1214', 'ultra-spark-private/deepseek-v4.1-flash-1017', 'ultra-spark/deepseek-v4.1-flash-1017',
+      'ultra-spark-private/deepseek-v4.1-flash-1214', 'ultra-spark/deepseek-v4.1-flash-1214',
       'openrouter/meta/muse-spark-1.3',
       'openrouter/meta/muse-spark-1.3-contributor',
       'openrouter/openai/gpt-6.2-sol', 'openrouter/openai/gpt-6.3-astra', 'openrouter/openai/gpt-6-luna',

@@ -36,7 +36,7 @@ test('checked-in OpenRouter entries carry the rendered maintained prompts', () =
       checked += 1;
     }
   }
-  assert.equal(checked, 14);
+  assert.equal(checked, 16);
 });
 
 test('OpenRouter prompts never mention Codex tools that OpenRouter threads lack', () => {
@@ -141,6 +141,25 @@ test('DeepSeek V4.1 Flash 1214 takes the 1017 entry\'s settings under its own na
   assert.equal(deepseek.slug, 'deepseek/deepseek-v4.1-flash-1017');
   // 1017 stays the default, so the picker lists 1214 after it.
   assert.ok(flash1214.priority > deepseek.priority, 'DeepSeek 1214 must list after 1017');
+});
+
+test('the 1214 Ultra Sparks are the 1017 Ultra Sparks with a DeepSeek 1214 lead', () => {
+  const identity = ['slug', 'display_name', 'description', 'priority'];
+  const settings = entry => Object.fromEntries(Object.entries(entry).filter(([key]) => !identity.includes(key)));
+  for (const [file, counterpart, slug, name] of [
+    ['deepseek/ultra-spark-1214.json', ultraSpark, 'ultra-spark/deepseek-v4.1-flash-1214',
+      'DeepSeek V4.1 Flash 1214 · Ultra Spark Contributor'],
+    ['deepseek/ultra-spark-private-1214.json', ultraSparkPrivate, 'ultra-spark-private/deepseek-v4.1-flash-1214',
+      'DeepSeek V4.1 Flash 1214 · Ultra Spark'],
+  ]) {
+    const entry = readEntry(file);
+    assert.equal(entry.slug, slug);
+    assert.equal(entry.display_name, name);
+    assert.equal(entry.description, counterpart.description.replace(/^DeepSeek /, 'DeepSeek 1214 '));
+    assert.deepEqual(settings(entry), settings(counterpart), file);
+    // The 1017 Ultra Sparks stay first, so the picker lists the 1214 ones after them.
+    assert.ok(entry.priority > counterpart.priority, `${file} must list after the 1017 Ultra Spark`);
+  }
 });
 
 test('GPT-6.3 Astra on OpenRouter takes Sol\'s terms under its own name', () => {
@@ -331,7 +350,7 @@ test('verify-catalog checks router entries against the repository and reports wh
   assert.equal(verify(catalogFile).status, 0, verify(catalogFile).stderr);
   const shown = verify('--report', catalogFile);
   assert.equal(shown.stdout, 'Router models: anthropic/claude-fable-5-2, anthropic/claude-opus-5-5, anthropic/claude-sonnet-5-5, '
-    + `${deepseek.slug}, deepseek/deepseek-v4.1-flash-1214, ${ultraSpark.slug}, ${ultraSparkPrivate.slug}, ${muse.slug}, ${museStandard.slug}, openrouter/openai/gpt-6.3-astra, openrouter/openai/gpt-6-luna, openrouter/openai/gpt-6.2-sol\n`
+    + `${deepseek.slug}, deepseek/deepseek-v4.1-flash-1214, ${ultraSpark.slug}, ultra-spark/deepseek-v4.1-flash-1214, ${ultraSparkPrivate.slug}, ultra-spark-private/deepseek-v4.1-flash-1214, ${muse.slug}, ${museStandard.slug}, openrouter/openai/gpt-6.3-astra, openrouter/openai/gpt-6-luna, openrouter/openai/gpt-6.2-sol\n`
     + 'Router models usable by name: openrouter/anthropic/claude-opus-5.5, openrouter/anthropic/claude-sonnet-5.5\n'
     + 'Native OpenAI models: 1 in /model (require a ChatGPT plan)\n');
   assert.equal(build('hide').status, 0);

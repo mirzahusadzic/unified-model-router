@@ -340,6 +340,9 @@ Start Codex with a model, or switch with /model:
     codex -m ultra-spark-private/deepseek-v4.1-flash-1017
   Ultra Spark Contributor: DeepSeek delegating to Muse Contributor workers
     codex -m ultra-spark/deepseek-v4.1-flash-1017
+  Ultra Spark and Ultra Spark Contributor with a DeepSeek 1214 lead
+    codex -m ultra-spark-private/deepseek-v4.1-flash-1214
+    codex -m ultra-spark/deepseek-v4.1-flash-1214
   Muse Spark 1.3
     codex -m openrouter/meta/muse-spark-1.3
   Muse Spark 1.3 Contributor

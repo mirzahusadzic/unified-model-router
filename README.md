@@ -176,6 +176,8 @@ codex
 codex -m deepseek/deepseek-v4.1-flash-1214
 codex -m ultra-spark-private/deepseek-v4.1-flash-1017
 codex -m ultra-spark/deepseek-v4.1-flash-1017
+codex -m ultra-spark-private/deepseek-v4.1-flash-1214
+codex -m ultra-spark/deepseek-v4.1-flash-1214
 codex -m openrouter/meta/muse-spark-1.3-contributor
 codex -m openrouter/openai/gpt-6.2-sol
 codex -m openrouter/openai/gpt-6.3-astra
@@ -191,6 +193,7 @@ codex -m anthropic/claude-sonnet-5-5
 | **DeepSeek V4.1 Flash 1214** | DeepSeek's newer Flash release, beside the default 1017. [Details](docs/setup.md#deepseek-v41-flash-1214) |
 | **DeepSeek · Ultra Spark** | Strong for code audits, deep reviews, and changes across many files. No endpoint in its session trains on inputs, so it fits private code. [Details](docs/setup.md#ultra-spark-mode) |
 | **DeepSeek · Ultra Spark Contributor** | The same, but Meta trains on its workers' inputs, so it fits public code only; cheaper. [Details](docs/setup.md#ultra-spark-contributor) |
+| **DeepSeek 1214 · Ultra Spark, Ultra Spark Contributor** | Both Ultra Spark modes with DeepSeek V4.1 Flash 1214 as the lead. [Details](docs/setup.md#ultra-spark-with-deepseek-1214) |
 | **Muse Spark 1.3** | Muse on private code: its endpoint does not train on inputs, at a higher price. [Details](docs/setup.md#muse-spark-13) |
 | **Muse Spark 1.3 Contributor** | Fast, inexpensive work on public code. [Details](docs/setup.md#muse-spark-13-contributor) |
 | **GPT-6.2 Sol (OpenRouter)** | Strong for text comprehension and rewriting at `xhigh`. Runs on OpenRouter credit, without a ChatGPT plan; the native model keeps its own name. [Details](docs/setup.md#gpt-62-sol) |

@@ -1782,6 +1782,8 @@ test('the model list declares each model\'s training by its weakest route, and h
     'ultra-spark/deepseek-v4.1-flash-1017': 'declared-training',
     'openrouter/vendor/trains': 'declared-training',
     'ultra-spark-private/deepseek-v4.1-flash-1017': 'provider-terms',
+    'ultra-spark/deepseek-v4.1-flash-1214': 'declared-training',
+    'ultra-spark-private/deepseek-v4.1-flash-1214': 'provider-terms',
     'gpt-6-astra': 'provider-terms',
     'deepseek/deepseek-v4.1-flash-1017': 'endpoint',
     'deepseek/deepseek-v4.1-flash-1214': 'endpoint',
@@ -3976,6 +3978,8 @@ test('upstream routing helpers keep their contracts on odd inputs', async () => 
   assert.equal(upstreamModelFor('openrouter/vendor/model', 'openrouter'), 'vendor/model');
   assert.equal(upstreamModelFor('ultra-spark/deepseek-v4.1-flash-1017', 'openrouter'), 'deepseek/deepseek-v4.1-flash-1017');
   assert.equal(upstreamModelFor('ultra-spark-private/deepseek-v4.1-flash-1017', 'openrouter'), 'deepseek/deepseek-v4.1-flash-1017');
+  assert.equal(upstreamModelFor('ultra-spark/deepseek-v4.1-flash-1214', 'openrouter'), 'deepseek/deepseek-v4.1-flash-1214');
+  assert.equal(upstreamModelFor('ultra-spark-private/deepseek-v4.1-flash-1214', 'openrouter'), 'deepseek/deepseek-v4.1-flash-1214');
   assert.equal(upstreamModelFor('deepseek/deepseek-v4.1-flash-1017', 'openrouter'), 'deepseek/deepseek-v4.1-flash-1017');
   assert.deepEqual(upstreamTrace(null), { generationId: null, providerName: null, upstreamRequestId: null, cloudflareRayId: null });
   assert.deepEqual(upstreamTrace({}), { generationId: null, providerName: null, upstreamRequestId: null, cloudflareRayId: null });

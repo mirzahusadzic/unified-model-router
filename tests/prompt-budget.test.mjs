@@ -55,6 +55,8 @@ const reviewed = {
       'openrouter/meta/muse-spark-1.3-contributor': { requestBytes: 31100, toolBytes: 18300 },
       'ultra-spark-private/deepseek-v4.1-flash-1017': { requestBytes: 33900, toolBytes: 18300 },
       'ultra-spark/deepseek-v4.1-flash-1017': { requestBytes: 33900, toolBytes: 18300 },
+      'ultra-spark-private/deepseek-v4.1-flash-1214': { requestBytes: 33900, toolBytes: 18300 },
+      'ultra-spark/deepseek-v4.1-flash-1214': { requestBytes: 33900, toolBytes: 18300 },
     },
     // Features Codex turns on under the installer's configuration.
     features: [
