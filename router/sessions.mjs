@@ -1,6 +1,6 @@
 // What the router remembers per Codex session: its provider-isolation side,
 // its Claude route, a Claude thread's effort changes, and an Ultra Spark lead's
-// tool call IDs.
+// worker model.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { anthropicApiKey, envFile, fileEnvironment, logEvent, openrouterApiKey, persistJson } from './config.mjs';
@@ -11,27 +11,27 @@ import { anthropicApiKey, envFile, fileEnvironment, logEvent, openrouterApiKey, 
 // training-tier output never reaches OpenAI. Claude models are kept apart from
 // the training tier the same way, since Anthropic's terms bar using Claude's
 // output to train competing models; Claude and OpenAI may share a session.
-// Ultra Spark counts as training because its workers run on Muse Contributor;
-// non-training Ultra Spark (`ultra-spark-private/`), and any request under the
-// deny data policy, is a protected side of its own (`private`), so its session
-// never reaches the training tier or an endpoint that collects data. The list
-// can be extended, not disabled, and only with models that have no protected
-// side: an OpenAI or Claude model, or non-training Ultra Spark, keeps its own.
-const trainingModels = new Set(['meta/muse-spark-1.3-contributor', ...String(
+// Both Ultra Sparks (`ultra-spark-private/` with Muse Spark 1.3 workers,
+// `ultra-spark/` with Muse Ember 1.1 workers), and any request under the deny
+// data policy, are a protected side of their own (`private`), so their sessions
+// never reach the training tier or an endpoint that collects data. The
+// training tier holds only the models an operator lists, and only models that
+// have no protected side: an OpenAI or Claude model, or Ultra Spark, keeps its own.
+const trainingModels = new Set(String(
   process.env.CODEX_ROUTER_TRAINING_MODELS || fileEnvironment.CODEX_ROUTER_TRAINING_MODELS || '',
-).split(',').map(model => model.trim()).filter(Boolean)]);
+).split(',').map(model => model.trim()).filter(Boolean));
 const sessionSidesFile = join(dirname(envFile), 'session-sides.json');
 const sessionSideRetentionMs = 30 * 24 * 60 * 60 * 1000;
 // Requests refresh a session's record at most daily, so active sessions never expire.
 const sessionSideRefreshMs = 24 * 60 * 60 * 1000;
 // A record older than the retention counts as absent, also in a router that has
-// run for longer than that; the next write prunes it. A non-training Ultra Spark
-// session never expires: its thread holds code that must not reach an endpoint
-// that trains, however long it sits idle.
+// run for longer than that; the next write prunes it. A private session, such
+// as an Ultra Spark one, never expires: its thread holds code that must not
+// reach an endpoint that trains, however long it sits idle.
 const lasting = entry => entry?.side === 'private';
 const current = entry => (entry && (lasting(entry) || Date.now() - entry.at < sessionSideRetentionMs) ? entry : undefined);
 const ultraSparkWorkerModels = {
-  'ultra-spark/': 'openrouter/meta/muse-spark-1.3-contributor',
+  'ultra-spark/': 'openrouter/meta/muse-ember-1.1',
   'ultra-spark-private/': 'openrouter/meta/muse-spark-1.3',
 };
 const workerModelFor = requestedModel => Object.entries(ultraSparkWorkerModels)
@@ -62,9 +62,9 @@ const sessionSides = loadSessionSides();
 export function sessionSide(requestedModel, provider, upstreamModel) {
   // OpenAI's models on OpenRouter count with the native ones.
   if (provider === 'openai' || upstreamModel.startsWith('openai/')) return 'openai';
-  if (requestedModel.startsWith('ultra-spark-private/')) return 'private';
+  if (requestedModel.startsWith('ultra-spark-private/') || requestedModel.startsWith('ultra-spark/')) return 'private';
   if (provider === 'anthropic' || upstreamModel.startsWith('anthropic/')) return 'anthropic';
-  if (requestedModel.startsWith('ultra-spark/') || trainingModels.has(upstreamModel)) return 'training';
+  if (trainingModels.has(upstreamModel)) return 'training';
   return null;
 }
 
@@ -78,7 +78,7 @@ export function trainingDeclaration(requestedModel, provider, upstreamModel, { o
   if (typeof requestedModel !== 'string' || typeof upstreamModel !== 'string') return 'unknown';
   const side = sessionSide(requestedModel, provider, upstreamModel);
   if (side === 'training') return 'declared-training';
-  // Non-training Ultra Spark's lead always carries the deny, and its workers share its session.
+  // An Ultra Spark lead always carries the deny, and its workers share its session.
   if (provider === 'openai' || side === 'private') return 'provider-terms';
   // A refusal Anthropic's API gives can move Claude to OpenRouter, without the deny when there is no session.
   if (provider === 'anthropic') return openrouterFallback ? 'endpoint' : 'provider-terms';
@@ -86,8 +86,8 @@ export function trainingDeclaration(requestedModel, provider, upstreamModel, { o
   return 'unknown';
 }
 
-// A session that used an OpenAI or Claude model, or non-training Ultra
-// Spark: its OpenRouter requests go only to endpoints that do not collect data
+// A session that used an OpenAI or Claude model, or Ultra Spark: its
+// OpenRouter requests go only to endpoints that do not collect data
 // (see adaptForUpstream).
 export function protectedSession(sessionId) {
   return ['openai', 'anthropic', 'private'].includes(sessionId ? current(sessionSides.get(sessionId))?.side : undefined);
@@ -245,61 +245,11 @@ export function claudeEffortChanges(thread, fingerprints, effort) {
   return efforts;
 }
 
-// Ultra Spark workers must start with fork_context: false, but only the prompt
-// asks for that. Codex gives a session's main thread a thread ID equal to the
-// session ID, and each spawned agent its own thread ID. The router remembers
-// the tool call IDs in Ultra Spark requests from a main thread and refuses a
-// Muse or other training-tier request from a spawned agent in the same session
-// that carries one of them: that request holds the lead's forked history. A
-// fork before the lead's first tool call carries no known ID and is not
-// detected. Records are in memory only and keep each session's most recent
-// IDs; after a restart the check resumes with the lead's next request.
-// Requests without a session or thread ID are not checked.
-const leadCallIds = new Map();
-const maxLeadSessions = 256;
-const maxLeadCallIdsPerSession = 4096;
-const maxCallIdLength = 256;
-
-// Function and custom tool calls carry a call ID; Codex keeps a router search
-// as a web_search_call whose ID is the call ID.
-const callIdTypes = new Set(['function_call', 'function_call_output', 'custom_tool_call', 'custom_tool_call_output']);
-
-function callIdsIn(input) {
-  if (!Array.isArray(input)) return [];
-  return input
-    .map(item => (callIdTypes.has(item?.type) ? item.call_id : item?.type === 'web_search_call' ? item.id : undefined))
-    .filter(id => typeof id === 'string' && id.length > 0 && id.length <= maxCallIdLength);
-}
-
-function recordLeadCallIds(sessionId, input) {
-  const ids = leadCallIds.get(sessionId) ?? new Set();
-  leadCallIds.delete(sessionId);
-  leadCallIds.set(sessionId, ids);
-  for (const id of callIdsIn(input)) {
-    ids.delete(id);
-    ids.add(id);
-  }
-  for (const id of ids) {
-    if (ids.size <= maxLeadCallIdsPerSession) break;
-    ids.delete(id);
-  }
-  for (const id of leadCallIds.keys()) {
-    if (leadCallIds.size <= maxLeadSessions) break;
-    leadCallIds.delete(id);
-  }
-}
-
-function forkedLeadCallIds(sessionId, input) {
-  const ids = leadCallIds.get(sessionId);
-  if (!ids) return 0;
-  return new Set(callIdsIn(input).filter(id => ids.has(id))).size;
-}
-
 // The session rules, checked before anything is forwarded: OpenAI and
-// Claude models never share a session with the training tier, and a spawned
-// training-tier worker may not carry an Ultra Spark lead's forked history.
+// Claude models never share a session with the training tier, and an Ultra
+// Spark lead's spawned threads run only on its worker model.
 // Returns the refusal to send, or null after recording what the request shows.
-export function sessionRefusal({ requestId, sessionId, threadId, requestedModel, side, input }) {
+export function sessionRefusal({ requestId, sessionId, threadId, requestedModel, side }) {
   const recorded = sessionId ? current(sessionSides.get(sessionId)) : undefined;
   if (side && sessionId) {
     if (recorded && (recorded.side === 'training') !== (side === 'training')) {
@@ -314,7 +264,7 @@ export function sessionRefusal({ requestId, sessionId, threadId, requestedModel,
       };
     }
     if (!recorded) recordSessionSide(sessionId, side);
-    // Non-training Ultra Spark makes a shared OpenAI or Claude session private for good.
+    // Ultra Spark makes a shared OpenAI or Claude session private for good.
     else if (side === 'private' && recorded.side !== 'private') recordSessionSide(sessionId, side);
   }
   const latest = recorded && current(sessionSides.get(sessionId));
@@ -322,10 +272,8 @@ export function sessionRefusal({ requestId, sessionId, threadId, requestedModel,
   if (sessionId && threadId) {
     const workerModel = workerModelFor(requestedModel);
     if (threadId === sessionId) {
-      if (workerModel) {
-        recordWorkerModel(sessionId, requestedModel, workerModel);
-        recordLeadCallIds(sessionId, input);
-      } else clearWorkerModel(sessionId);
+      if (workerModel) recordWorkerModel(sessionId, requestedModel, workerModel);
+      else clearWorkerModel(sessionId);
     } else {
       const active = current(sessionSides.get(sessionId));
       if (active?.workerModel && requestedModel !== active.workerModel) {
@@ -336,16 +284,6 @@ export function sessionRefusal({ requestId, sessionId, threadId, requestedModel,
           code: 'subagent_model_mismatch',
           message: `This Ultra Spark thread can only spawn ${active.workerModel} workers.`,
         };
-      }
-      if (side === 'training') {
-        const forkedCallIds = forkedLeadCallIds(sessionId, input);
-        if (forkedCallIds > 0) {
-          logEvent('error', 'session.forked_lead_context', { requestId, sessionId, model: requestedModel, forkedCallIds });
-          return {
-            code: 'forked_lead_context',
-            message: 'This worker request carries the Ultra Spark lead thread\'s history, and its provider trains on its inputs. Spawn workers with fork_context: false.',
-          };
-        }
       }
     }
   }

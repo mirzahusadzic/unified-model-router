@@ -155,14 +155,14 @@ test('installs with a key file, and fails without a key when it cannot prompt', 
     for (const slug of ['deepseek/deepseek-v4.1-flash-1214', 'ultra-spark-private/deepseek-v4.1-flash-1017', 'ultra-spark/deepseek-v4.1-flash-1017',
       'ultra-spark-private/deepseek-v4.1-flash-1214', 'ultra-spark/deepseek-v4.1-flash-1214',
       'openrouter/meta/muse-spark-1.3',
-      'openrouter/meta/muse-spark-1.3-contributor',
+      'openrouter/meta/muse-ember-1.1',
       'openrouter/openai/gpt-6.2-sol', 'openrouter/openai/gpt-6.3-astra', 'openrouter/openai/gpt-6-luna',
       'anthropic/claude-fable-5-2', 'anthropic/claude-opus-5-5', 'anthropic/claude-sonnet-5-5']) {
       assert.match(summary, new RegExp(`^ {4}codex -m ${slug.replaceAll('.', '\\.')}\\r?$`, 'm'));
     }
     assert.equal(/^ {4}codex -m gpt-6\.3-astra\r?$/m.test(summary), nativeShown);
     assert.equal(/^Native OpenAI models are hidden from \/model/m.test(summary), !nativeShown);
-    assert.match(summary, /^Tracked Codex sessions never mix OpenAI, Claude, or non-training\r?\nUltra Spark models with Muse Spark 1\.3 Contributor or Ultra Spark\r?\nContributor\.\r?$/m);
+    assert.match(summary, /^Tracked Codex sessions that used OpenAI, Claude, or Ultra Spark reach only\r?\nOpenRouter endpoints that do not collect data\.\r?$/m);
     for (const line of summary.split(/\r?\n/)) assert.ok(line.length <= 80, line);
   };
   checkSummary(installed.stdout, false);

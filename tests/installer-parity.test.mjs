@@ -149,18 +149,19 @@ test('verifiers require the same files, config markers, and checks', () => {
 test('installers print the same default-model and isolation text', () => {
   const slugs = ['deepseek/deepseek-v4.1-flash-1214', 'ultra-spark-private/deepseek-v4.1-flash-1017', 'ultra-spark/deepseek-v4.1-flash-1017',
     'ultra-spark-private/deepseek-v4.1-flash-1214', 'ultra-spark/deepseek-v4.1-flash-1214',
-    'openrouter/meta/muse-spark-1.3', 'openrouter/meta/muse-spark-1.3-contributor',
+    'openrouter/meta/muse-spark-1.3', 'openrouter/meta/muse-ember-1.1',
     'openrouter/openai/gpt-6.2-sol', 'openrouter/openai/gpt-6.3-astra', 'openrouter/openai/gpt-6-luna', 'anthropic/claude-fable-5-2',
     'anthropic/claude-opus-5-5', 'anthropic/claude-sonnet-5-5', 'gpt-6.3-astra'];
   expectBoth(unixInstall, winInstall, slugs, 'closing model list');
   expectBoth(unixInstall, winInstall,
-    ['Meta trains on everything sent to Muse Spark 1.3 Contributor',
-      "Ultra Spark Contributor's workers, so use them for share-safe code only."],
-    'training notice');
+    ['Ultra Spark Ember: DeepSeek delegating to Muse Ember 1.1 workers',
+      'Ultra Spark and Ultra Spark Ember with a DeepSeek 1214 lead'],
+    'Ultra Spark lines');
   expectBoth(unixInstall, winInstall,
-    ['Tracked Codex sessions never mix OpenAI, Claude, or non-training',
-      'Ultra Spark models with Muse Spark 1.3 Contributor'],
+    ['Tracked Codex sessions that used OpenAI, Claude, or Ultra Spark reach only',
+      'OpenRouter endpoints that do not collect data.'],
     'isolation notice');
+  for (const installer of [unixInstall, winInstall]) assert.doesNotMatch(installer, /Contributor/);
   expectBoth(unixInstall, winInstall,
     ['Native OpenAI models are hidden from /model', 'requires a ChatGPT plan',
       'Restart Codex windows opened before this install'],

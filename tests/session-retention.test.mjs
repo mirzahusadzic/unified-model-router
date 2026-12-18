@@ -17,10 +17,15 @@ mock.method(Date, 'now', () => now);
 const home = mkdtempSync(join(tmpdir(), 'session-retention-'));
 writeFileSync(join(home, 'session-sides.json'), JSON.stringify({
   'idle-side': { side: 'openai', at: now },
-  // A non-training Ultra Spark side survives startup however old it is.
+  // A private side, such as Ultra Spark's, survives startup however old it is.
   'idle-private': { side: 'private', at: now - 400 * day },
   'persisted-policy': {
-    side: 'training', at: now, leadModel: 'ultra-spark/deepseek-v4.1-flash-1017',
+    side: 'private', at: now, leadModel: 'ultra-spark/deepseek-v4.1-flash-1017',
+    workerModel: 'openrouter/meta/muse-ember-1.1',
+  },
+  // A pin recorded for a worker model the lead no longer uses.
+  'stale-pin': {
+    side: 'private', at: now, leadModel: 'ultra-spark/deepseek-v4.1-flash-1017',
     workerModel: 'openrouter/meta/muse-spark-1.3-contributor',
   },
 }));
@@ -33,7 +38,7 @@ Object.assign(process.env, {
   ANTHROPIC_API_KEY: 'test-anthropic-key',
 });
 delete process.env.CODEX_ROUTER_PROVIDER_ORDER;
-delete process.env.CODEX_ROUTER_TRAINING_MODELS;
+process.env.CODEX_ROUTER_TRAINING_MODELS = 'vendor/trains';
 
 let handleRequest;
 const forwarded = [];
@@ -93,12 +98,28 @@ test('a persisted Ultra Spark worker policy survives a router restart', async ()
   const count = forwarded.length;
   assert.equal(await post('openrouter/meta/muse-spark-1.3', 'persisted-policy', 'persisted-worker'), 409);
   assert.equal(forwarded.length, count);
-  assert.equal(await post('openrouter/meta/muse-spark-1.3-contributor', 'persisted-policy', 'persisted-worker'), 200);
+  assert.equal(await post('openrouter/meta/muse-ember-1.1', 'persisted-policy', 'persisted-worker'), 200);
+});
+
+test('an Ultra Spark lead replaces a stale worker pin, keeps a fresh one, and refreshes it daily', async () => {
+  const stored = () => JSON.parse(readFileSync(join(home, 'session-sides.json'), 'utf8'))['stale-pin'];
+  assert.equal(await post('ultra-spark/deepseek-v4.1-flash-1017', 'stale-pin'), 200);
+  assert.equal(stored().workerModel, 'openrouter/meta/muse-ember-1.1');
+  assert.equal(await post('openrouter/meta/muse-ember-1.1', 'stale-pin', 'stale-pin-worker'), 200);
+  // The same lead within a day leaves the record as it is.
+  const pinnedAt = stored().at;
+  now += 60 * 60 * 1000;
+  assert.equal(await post('ultra-spark/deepseek-v4.1-flash-1017', 'stale-pin'), 200);
+  assert.equal(stored().at, pinnedAt);
+  // A day later the lead's request refreshes it.
+  now += day;
+  assert.equal(await post('ultra-spark/deepseek-v4.1-flash-1017', 'stale-pin'), 200);
+  assert.equal(stored().at, now);
 });
 
 test('a session side older than 30 days no longer refuses the other side', async () => {
   now += 31 * day;
-  assert.equal(await post('openrouter/meta/muse-spark-1.3-contributor', 'idle-side'), 200);
+  assert.equal(await post('openrouter/vendor/trains', 'idle-side'), 200);
 });
 
 test('a non-training Ultra Spark side never expires: its session keeps deny and refuses the training tier', async () => {
@@ -106,10 +127,10 @@ test('a non-training Ultra Spark side never expires: its session keeps deny and 
   assert.equal(await post('deepseek/deepseek-v4.1-flash-1017', 'idle-private'), 200);
   assert.equal(forwarded.at(-1).body.provider.data_collection, 'deny');
   const count = forwarded.length;
-  assert.equal(await post('openrouter/meta/muse-spark-1.3-contributor', 'idle-private'), 409);
+  assert.equal(await post('openrouter/vendor/trains', 'idle-private'), 409);
   assert.equal(forwarded.length, count);
   // Recording another session prunes expired records, but not this one.
-  await post('openrouter/meta/muse-spark-1.3-contributor', 'fresh-training');
+  await post('openrouter/vendor/trains', 'fresh-training');
   const stored = JSON.parse(readFileSync(join(home, 'session-sides.json'), 'utf8'));
   assert.equal(stored['idle-private'].side, 'private');
   assert.equal(stored['fresh-training'].side, 'training');
@@ -132,7 +153,7 @@ test('an OpenAI or Claude session that switches to non-training Ultra Spark beco
   now += 31 * day;
   for (const session of ['openai-then-private', 'claude-then-private']) {
     const count = forwarded.length;
-    assert.equal(await post('openrouter/meta/muse-spark-1.3-contributor', session), 409, session);
+    assert.equal(await post('openrouter/vendor/trains', session), 409, session);
     assert.equal(forwarded.length, count);
   }
 });

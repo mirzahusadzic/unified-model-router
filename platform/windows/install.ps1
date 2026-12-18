@@ -336,17 +336,17 @@ Start Codex with a model, or switch with /model:
     codex
   DeepSeek V4.1 Flash 1214
     codex -m deepseek/deepseek-v4.1-flash-1214
-  Ultra Spark: DeepSeek delegating to non-training Muse workers
+  Ultra Spark: DeepSeek delegating to Muse Spark 1.3 workers
     codex -m ultra-spark-private/deepseek-v4.1-flash-1017
-  Ultra Spark Contributor: DeepSeek delegating to Muse Contributor workers
+  Ultra Spark Ember: DeepSeek delegating to Muse Ember 1.1 workers
     codex -m ultra-spark/deepseek-v4.1-flash-1017
-  Ultra Spark and Ultra Spark Contributor with a DeepSeek 1214 lead
+  Ultra Spark and Ultra Spark Ember with a DeepSeek 1214 lead
     codex -m ultra-spark-private/deepseek-v4.1-flash-1214
     codex -m ultra-spark/deepseek-v4.1-flash-1214
   Muse Spark 1.3
     codex -m openrouter/meta/muse-spark-1.3
-  Muse Spark 1.3 Contributor
-    codex -m openrouter/meta/muse-spark-1.3-contributor
+  Muse Ember 1.1
+    codex -m openrouter/meta/muse-ember-1.1
   GPT-6.2 Sol (OpenRouter)
     codex -m openrouter/openai/gpt-6.2-sol
   GPT-6.3 Astra (OpenRouter)
@@ -363,18 +363,13 @@ Start Codex with a model, or switch with /model:
 if ($NativeModels -eq 'show') {
     Write-Host "  GPT-6.3 Astra (requires a ChatGPT plan)`n    codex -m gpt-6.3-astra"
 }
-Write-Host @'
-
-Meta trains on everything sent to Muse Spark 1.3 Contributor, including
-Ultra Spark Contributor's workers, so use them for share-safe code only.
-'@
+Write-Host ''
 if ($NativeModels -eq 'hide') {
     Write-Host "Native OpenAI models are hidden from /model ($NativeReason)."
 }
 # Hidden native models stay usable by name, so the warning covers them too.
 Write-Host @'
-Tracked Codex sessions never mix OpenAI, Claude, or non-training
-Ultra Spark models with Muse Spark 1.3 Contributor or Ultra Spark
-Contributor.
+Tracked Codex sessions that used OpenAI, Claude, or Ultra Spark reach only
+OpenRouter endpoints that do not collect data.
 '@
 Write-Host 'Restart Codex windows opened before this install to pick up the changes.'

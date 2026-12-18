@@ -282,7 +282,7 @@ test('structured output on other OpenRouter models and DeepSeek JSON mode pass t
   const schemaFormat = { type: 'json_schema', name: 'result', schema: { type: 'object' } };
   for (const [model, format] of [
     ['openrouter/vendor/model', schemaFormat],
-    ['openrouter/meta/muse-spark-1.3-contributor', schemaFormat],
+    ['openrouter/meta/muse-ember-1.1', schemaFormat],
     ['deepseek/deepseek-v4.1-flash-1017', { type: 'json_object' }],
   ]) {
     for (const headers of [{}, { 'x-codex-routing-policy': 'preserve-model-v1' }]) {
@@ -404,8 +404,8 @@ test('only DeepSeek reasoning efforts are remapped; other OpenRouter models keep
       const upstream = await send({ model, input: 'Hello', reasoning: { effort: requested } });
       assert.deepEqual(upstream.body.reasoning, { effort: deepseek });
     }
-    const muse = await send({ model: 'openrouter/meta/muse-spark-1.3-contributor', input: 'Hello', reasoning: { effort: requested } });
-    assert.equal(muse.body.model, 'meta/muse-spark-1.3-contributor');
+    const muse = await send({ model: 'openrouter/meta/muse-ember-1.1', input: 'Hello', reasoning: { effort: requested } });
+    assert.equal(muse.body.model, 'meta/muse-ember-1.1');
     assert.deepEqual(muse.body.reasoning, { effort: requested });
   }
 });
@@ -425,7 +425,7 @@ test('Claude requests through OpenRouter get automatic prompt caching; other mod
   const explicit = await send({ model: 'openrouter/anthropic/claude-sonnet-5.5', input: 'Hello',
     cache_control: { type: 'ephemeral', ttl: '1h' } });
   assert.deepEqual(explicit.body.cache_control, { type: 'ephemeral', ttl: '1h' });
-  for (const model of ['deepseek/deepseek-v4.1-flash-1017', 'openrouter/meta/muse-spark-1.3-contributor']) {
+  for (const model of ['deepseek/deepseek-v4.1-flash-1017', 'openrouter/meta/muse-ember-1.1']) {
     const upstream = await send({ model, input: 'Hello' });
     assert.equal(upstream.body.cache_control, undefined, model);
   }
@@ -457,15 +457,12 @@ test('native OpenAI and training-tier models never share a session, including it
     assert.equal(forwarded.length, count);
   };
   await send({ model: 'gpt-6-astra', input: 'Hello' }, inSession('isolation-openai'));
-  for (const model of ['openrouter/meta/muse-spark-1.3-contributor', 'ultra-spark/deepseek-v4.1-flash-1017',
-    'openrouter/vendor/trains']) {
-    await refused(model, 'isolation-openai');
-  }
+  await refused('openrouter/vendor/trains', 'isolation-openai');
   await send({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello' }, inSession('isolation-openai'));
 
-  // Ultra Spark and its Muse workers share one session and one side.
-  await send({ model: 'ultra-spark/deepseek-v4.1-flash-1017', input: 'Hello' }, inSession('isolation-training'));
-  await send({ model: 'openrouter/meta/muse-spark-1.3-contributor', input: 'Hello' }, inSession('isolation-training'));
+  // A listed training model and its spawned agents share one session and one side.
+  await send({ model: 'openrouter/vendor/trains', input: 'Hello' }, inSession('isolation-training'));
+  await send({ model: 'openrouter/vendor/trains', input: 'Hello' }, { 'session-id': 'isolation-training', 'thread-id': 'isolation-worker' });
   await refused('gpt-6-astra', 'isolation-training');
 
   // Earlier Codex versions sent session_id; it identifies the same session.
@@ -475,7 +472,7 @@ test('native OpenAI and training-tier models never share a session, including it
 
   // Without a session ID there is nothing to isolate.
   await send({ model: 'gpt-6-astra', input: 'Hello' });
-  await send({ model: 'openrouter/meta/muse-spark-1.3-contributor', input: 'Hello' });
+  await send({ model: 'openrouter/vendor/trains', input: 'Hello' });
 
   const sidesFile = join(routerHome, 'session-sides.json');
   const sides = JSON.parse(readFileSync(sidesFile, 'utf8'));
@@ -497,25 +494,22 @@ test('Claude and training-tier models never share a session; Claude may share on
     assert.equal(forwarded.length, count);
   };
   await send({ model: claude, input: 'Hello' }, inSession('isolation-claude'));
-  for (const model of ['openrouter/meta/muse-spark-1.3-contributor', 'ultra-spark/deepseek-v4.1-flash-1017',
-    'openrouter/vendor/trains']) {
-    await refused(model, 'isolation-claude', /already used a Claude model/);
-  }
+  await refused('openrouter/vendor/trains', 'isolation-claude', /already used a Claude model/);
   await send({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello' }, inSession('isolation-claude'));
-  // Muse Spark 1.3 outside the contributor tier is not a training-tier model.
+  // Muse Spark 1.3 is not a training-tier model.
   const museStandard = await send({ model: 'openrouter/meta/muse-spark-1.3', input: 'Hello' }, inSession('isolation-claude'));
   assert.equal(museStandard.body.model, 'meta/muse-spark-1.3');
   assert.equal(museStandard.body.provider.data_collection, 'deny');
   await send({ model: 'gpt-6-astra', input: 'Hello' }, inSession('isolation-claude'));
   await send({ model: 'openrouter/anthropic/claude-opus-5.5', input: 'Hello' }, inSession('isolation-claude'));
 
-  await send({ model: 'openrouter/meta/muse-spark-1.3-contributor', input: 'Hello' }, inSession('isolation-muse'));
-  await refused(claude, 'isolation-muse', /Start a new thread to use a Claude model/);
+  await send({ model: 'openrouter/vendor/trains', input: 'Hello' }, inSession('isolation-trains'));
+  await refused(claude, 'isolation-trains', /Start a new thread to use a Claude model/);
 
-  // A session that began on OpenAI may add Claude and still refuses Muse.
+  // A session that began on OpenAI may add Claude and still refuses the training tier.
   await send({ model: 'gpt-6-astra', input: 'Hello' }, inSession('isolation-openai-claude'));
   await send({ model: claude, input: 'Hello' }, inSession('isolation-openai-claude'));
-  await refused('openrouter/meta/muse-spark-1.3-contributor', 'isolation-openai-claude', /an OpenAI model/);
+  await refused('openrouter/vendor/trains', 'isolation-openai-claude', /an OpenAI model/);
 
   const sides = JSON.parse(readFileSync(join(routerHome, 'session-sides.json'), 'utf8'));
   assert.equal(sides['isolation-claude'].side, 'anthropic');
@@ -543,10 +537,8 @@ test('OpenAI models on OpenRouter stay apart from the training tier, as the nati
     const native = await send({ model: name, input: 'Hello' }, inSession(session));
     assert.equal(native.hostname, 'chatgpt.com');
     assert.equal(native.body.model, name);
-    for (const training of ['openrouter/meta/muse-spark-1.3-contributor', 'ultra-spark/deepseek-v4.1-flash-1017']) {
-      await refused(training, session, /already used an OpenAI model/);
-    }
-    await send({ model: 'ultra-spark/deepseek-v4.1-flash-1017', input: 'Hello' }, inSession(`${session}-training`));
+    await refused('openrouter/vendor/trains', session, /already used an OpenAI model/);
+    await send({ model: 'openrouter/vendor/trains', input: 'Hello' }, inSession(`${session}-training`));
     await refused(model, `${session}-training`, /Start a new thread to use an OpenAI model/);
   }
 });
@@ -565,16 +557,14 @@ test('non-training Ultra Spark keeps its whole session off collecting endpoints 
     assert.equal(upstream.body.provider.data_collection, 'deny', model);
   }
   await send({ model: 'anthropic/claude-sonnet-5-5', input: 'Hello' }, inSession('private-lead'));
-  for (const model of ['openrouter/meta/muse-spark-1.3-contributor', 'ultra-spark/deepseek-v4.1-flash-1017']) {
-    const count = forwarded.length;
-    const result = await exchange(JSON.stringify({ model, input: 'Hello' }), inSession('private-lead'));
-    assert.equal(result.status, 409, model);
-    assert.match(result.body.error.message, /already used the non-training tier/);
-    assert.equal(forwarded.length, count);
-  }
+  const count = forwarded.length;
+  const training = await exchange(JSON.stringify({ model: 'openrouter/vendor/trains', input: 'Hello' }), inSession('private-lead'));
+  assert.equal(training.status, 409);
+  assert.match(training.body.error.message, /already used the non-training tier/);
+  assert.equal(forwarded.length, count);
   // A training-tier session cannot switch to it either.
-  await send({ model: 'ultra-spark/deepseek-v4.1-flash-1017', input: 'Hello' }, inSession('contributor-lead'));
-  const refused = await exchange(JSON.stringify({ model: lead, input: 'Hello' }), inSession('contributor-lead'));
+  await send({ model: 'openrouter/vendor/trains', input: 'Hello' }, inSession('training-lead'));
+  const refused = await exchange(JSON.stringify({ model: lead, input: 'Hello' }), inSession('training-lead'));
   assert.equal(refused.status, 409);
   assert.match(refused.body.error.message, /Start a new thread to use the non-training tier/);
   const sides = JSON.parse(readFileSync(join(routerHome, 'session-sides.json'), 'utf8'));
@@ -591,16 +581,14 @@ test('the deny data policy keeps a request off collecting endpoints and the trai
   assert.equal(parsedLogEntries().slice(before).find(entry => entry.event === 'request.forwarded').requestDataPolicy, 'deny');
   const claude = await send({ model: 'openrouter/anthropic/claude-sonnet-5.5', input: 'Hello' }, deny);
   assert.equal(claude.body.provider.data_collection, 'deny');
-  for (const model of ['openrouter/meta/muse-spark-1.3-contributor', 'ultra-spark/deepseek-v4.1-flash-1017']) {
-    const count = forwarded.length;
-    const result = await exchange(JSON.stringify({ model, input: 'Hello' }), deny);
-    assert.equal(result.status, 409, model);
-    assert.equal(result.body.error.code, 'data_policy');
-    assert.equal(forwarded.length, count);
-  }
+  const count = forwarded.length;
+  const training = await exchange(JSON.stringify({ model: 'openrouter/vendor/trains', input: 'Hello' }), deny);
+  assert.equal(training.status, 409);
+  assert.equal(training.body.error.code, 'data_policy');
+  assert.equal(forwarded.length, count);
   // A session with no side yet becomes non-training, for its later requests too.
   await send({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello' }, { ...deny, 'session-id': 'deny-policy' });
-  const later = await exchange(JSON.stringify({ model: 'openrouter/meta/muse-spark-1.3-contributor', input: 'Hello' }),
+  const later = await exchange(JSON.stringify({ model: 'openrouter/vendor/trains', input: 'Hello' }),
     { 'session-id': 'deny-policy' });
   assert.equal(later.status, 409);
   assert.equal(later.body.error.code, 'provider_isolation');
@@ -644,121 +632,108 @@ test('X-Codex-Router-Endpoints pins OpenRouter endpoints in its order, with no f
   assert.equal(health.body.capabilities.endpointPins, true);
 });
 
-test('a training-tier worker that carries the Ultra Spark lead history is refused before forwarding', async () => {
-  // Codex gives the main thread a thread ID equal to the session ID.
-  const lead = { 'session-id': 'fork-guard', 'thread-id': 'fork-guard' };
-  const worker = threadId => ({ 'session-id': 'fork-guard', 'thread-id': threadId });
-  const ultraSpark = 'ultra-spark/deepseek-v4.1-flash-1017';
-  const muse = 'openrouter/meta/muse-spark-1.3-contributor';
-  const calls = (id, count = 1) => Array.from({ length: count }, (_, index) => [
-    { type: 'function_call', call_id: `${id}_${index}`, name: 'shell', arguments: '{}' },
-    { type: 'function_call_output', call_id: `${id}_${index}`, output: 'ok' },
-  ]).flat();
-  const leadHistory = [{ type: 'message', role: 'user', content: 'Review the router' }, ...calls('lead_call')];
-  const workerHistory = [{ type: 'message', role: 'user', content: 'Search for TODOs' }, ...calls('worker_call')];
-  const refused = async (body, headers) => {
-    const forwardedBefore = forwarded.length;
-    const result = await exchange(JSON.stringify(body), headers);
-    assert.equal(result.status, 409);
-    assert.equal(result.body.error.code, 'forked_lead_context');
-    assert.equal(forwarded.length, forwardedBefore);
-  };
-  const wrongWorker = async (body, headers) => {
-    const forwardedBefore = forwarded.length;
-    const result = await exchange(JSON.stringify(body), headers);
-    assert.equal(result.status, 409);
-    assert.equal(result.body.error.code, 'subagent_model_mismatch');
-    assert.equal(forwarded.length, forwardedBefore);
-  };
-
-  // A forked worker that arrives before the lead's first request after a
-  // restart claims nothing: only the main thread's requests are recorded.
-  await send({ model: ultraSpark, input: leadHistory }, worker('fork-early-worker'));
-  await send({ model: ultraSpark, input: leadHistory }, lead);
-
-  // A worker spawned with fork_context: false has only its own call IDs.
-  await send({ model: muse, input: workerHistory }, worker('fork-clean-worker'));
-
-  // A forked worker replays the lead's calls; nothing leaves the machine.
-  await refused({ model: muse, input: [...leadHistory, ...workerHistory] }, worker('fork-forked-worker'));
-  const logged = parsedLogEntries().findLast(entry => entry.event === 'session.forked_lead_context');
-  assert.equal(logged.forkedCallIds, 1);
-  assert.equal(JSON.stringify(logged).includes('Review the router'), false);
-  await refused({ model: muse, input: leadHistory }, worker('fork-early-worker'));
-
-  // A worker that inherited the Ultra Spark model gains no exemption from its
-  // own Ultra Spark requests, and cannot evict the lead's calls by flooding.
-  await wrongWorker({ model: ultraSpark, input: [...leadHistory, ...calls('flood_call', 4097)] }, worker('fork-inherited-worker'));
-  await refused({ model: muse, input: leadHistory }, worker('fork-inherited-worker'));
-  await send({ model: muse, input: calls('flood_call') }, worker('fork-inherited-worker'));
-
-  // Call IDs longer than 256 characters are not remembered.
-  const longCall = calls('x'.repeat(256));
-  await send({ model: ultraSpark, input: [...leadHistory, ...longCall] }, lead);
-  await send({ model: muse, input: longCall }, worker('fork-long-id-worker'));
-
-  // The lead thread itself may switch to Muse with /model.
-  await send({ model: muse, input: leadHistory }, lead);
-  // The legacy conversation_id header identifies threads too.
-  await refused({ model: muse, input: leadHistory }, { 'session-id': 'fork-guard', conversation_id: 'fork-legacy-worker' });
-  // Requests without a session or thread ID are not checked.
-  await send({ model: muse, input: leadHistory }, { 'session-id': 'fork-guard' });
-  await send({ model: muse, input: leadHistory }, { 'thread-id': 'fork-sessionless-worker' });
-});
-
-test('a forked worker is refused when the lead history holds only searches or custom tool calls', async () => {
-  const ultraSpark = 'ultra-spark/deepseek-v4.1-flash-1017';
-  const muse = 'openrouter/meta/muse-spark-1.3-contributor';
-  const user = { type: 'message', role: 'user', content: 'Review the router' };
-  const histories = {
-    search: [user, { type: 'web_search_call', id: 'ws_lead', status: 'completed', action: { type: 'search', query: 'router' } }],
-    custom: [user, { type: 'custom_tool_call', call_id: 'ctc_lead', name: 'apply_patch', input: '*** Begin Patch' },
-      { type: 'custom_tool_call_output', call_id: 'ctc_lead', output: 'Done' }],
-  };
-  for (const [kind, history] of Object.entries(histories)) {
-    const session = `fork-kind-${kind}`;
-    await send({ model: ultraSpark, input: history }, { 'session-id': session, 'thread-id': session });
-    const forwardedBefore = forwarded.length;
-    const result = await exchange(JSON.stringify({ model: muse, input: history }),
-      { 'session-id': session, 'thread-id': `${session}-worker` });
-    assert.equal(result.status, 409, kind);
-    assert.equal(result.body.error.code, 'forked_lead_context', kind);
-    assert.equal(forwarded.length, forwardedBefore, kind);
-  }
-});
-
-test('an Ultra Spark lead pins spawned workers to its matching Muse tier', async () => {
+test('Ultra Spark Ember pins its workers to Muse Ember 1.1, and non-training Ultra Spark to Muse Spark 1.3', async () => {
   const lead = id => ({ 'session-id': id, 'thread-id': id });
   const worker = (id, thread) => ({ 'session-id': id, 'thread-id': thread });
-  const contributorLead = 'policy-contributor';
-  const privateLead = 'policy-private';
-  const contributor = 'openrouter/meta/muse-spark-1.3-contributor';
+  const ember = 'openrouter/meta/muse-ember-1.1';
   const standard = 'openrouter/meta/muse-spark-1.3';
+  for (const version of ['1017', '1214']) {
+    const emberLead = `policy-ember-${version}`;
+    const privateLead = `policy-private-${version}`;
+    await send({ model: `ultra-spark/deepseek-v4.1-flash-${version}`, input: 'Lead Ember.' }, lead(emberLead));
+    const emberWorker = await send({ model: ember, input: 'Ember worker.' }, worker(emberLead, `${emberLead}-worker`));
+    assert.equal(emberWorker.body.model, 'meta/muse-ember-1.1');
+    const wrongEmber = await exchange(JSON.stringify({ model: standard, input: 'Wrong worker.' }), worker(emberLead, `${emberLead}-wrong`));
+    assert.equal(wrongEmber.status, 409);
+    assert.equal(wrongEmber.body.error.code, 'subagent_model_mismatch');
+    assert.match(wrongEmber.body.error.message, /muse-ember-1\.1/);
 
-  await send({ model: 'ultra-spark/deepseek-v4.1-flash-1017', input: 'Lead Contributor.' }, lead(contributorLead));
-  await send({ model: contributor, input: 'Contributor worker.' }, worker(contributorLead, 'policy-contributor-worker'));
+    await send({ model: `ultra-spark-private/deepseek-v4.1-flash-${version}`, input: 'Lead private.' }, lead(privateLead));
+    await send({ model: standard, input: 'Private worker.' }, worker(privateLead, `${privateLead}-worker`));
+    const wrongPrivate = await exchange(JSON.stringify({ model: ember, input: 'Wrong worker.' }), worker(privateLead, `${privateLead}-wrong`));
+    assert.equal(wrongPrivate.status, 409);
+    assert.equal(wrongPrivate.body.error.code, 'subagent_model_mismatch');
+    assert.match(wrongPrivate.body.error.message, /muse-spark-1\.3 workers/);
 
-  const wrongContributor = await exchange(JSON.stringify({ model: standard, input: 'Wrong worker.' }),
-    worker(contributorLead, 'policy-contributor-wrong'));
-  assert.equal(wrongContributor.status, 409);
-  assert.equal(wrongContributor.body.error.code, 'subagent_model_mismatch');
-  assert.match(wrongContributor.body.error.message, /muse-spark-1\.3-contributor/);
-
-  await send({ model: 'ultra-spark-private/deepseek-v4.1-flash-1017', input: 'Lead private.' }, lead(privateLead));
-  await send({ model: standard, input: 'Private worker.' }, worker(privateLead, 'policy-private-worker'));
-  const wrongPrivate = await exchange(JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Wrong worker.' }),
-    worker(privateLead, 'policy-private-wrong'));
-  assert.equal(wrongPrivate.status, 409);
-  assert.equal(wrongPrivate.body.error.code, 'subagent_model_mismatch');
-  assert.match(wrongPrivate.body.error.message, /muse-spark-1\.3/);
-
-  const sides = JSON.parse(readFileSync(join(routerHome, 'session-sides.json'), 'utf8'));
-  assert.deepEqual(sides[contributorLead].workerModel, contributor);
-  assert.deepEqual(sides[privateLead].workerModel, standard);
+    const sides = JSON.parse(readFileSync(join(routerHome, 'session-sides.json'), 'utf8'));
+    assert.equal(sides[emberLead].workerModel, ember);
+    assert.equal(sides[privateLead].workerModel, standard);
+  }
 
   // A normal Muse thread outside Ultra Spark is not pinned by this policy.
   const direct = await send({ model: standard, input: 'Direct thread.' }, { 'session-id': 'policy-direct' });
   assert.equal(direct.body.model, 'meta/muse-spark-1.3');
+});
+
+test('Ultra Spark Ember sessions carry the deny on the lead\'s and the workers\' requests, and refuse the training tier', async () => {
+  for (const version of ['1017', '1214']) {
+    const leadModel = `ultra-spark/deepseek-v4.1-flash-${version}`;
+    const session = `ember-deny-${version}`;
+    // Even without a session ID, the lead reaches only endpoints that do not collect data.
+    const bare = await send({ model: leadModel, input: 'Hello' });
+    assert.equal(bare.body.model, `deepseek/deepseek-v4.1-flash-${version}`);
+    assert.equal(bare.body.provider.data_collection, 'deny');
+    const lead = await send({ model: leadModel, input: 'Hello' }, { 'session-id': session, 'thread-id': session });
+    assert.equal(lead.body.provider.data_collection, 'deny');
+    const worker = await send({ model: 'openrouter/meta/muse-ember-1.1', input: 'Chore.' },
+      { 'session-id': session, 'thread-id': `${session}-worker` });
+    assert.equal(worker.body.provider.data_collection, 'deny');
+    const count = forwarded.length;
+    const training = await exchange(JSON.stringify({ model: 'openrouter/vendor/trains', input: 'Hello' }), { 'session-id': session });
+    assert.equal(training.status, 409);
+    assert.equal(training.body.error.code, 'provider_isolation');
+    assert.equal(forwarded.length, count);
+    assert.equal(JSON.parse(readFileSync(join(routerHome, 'session-sides.json'), 'utf8'))[session].side, 'private');
+  }
+});
+
+test('Ultra Spark Ember shares a session with OpenAI and Claude models', async () => {
+  const session = { 'session-id': 'ember-shared' };
+  await send({ model: 'gpt-6-astra', input: 'Hello' }, session);
+  await send({ model: 'ultra-spark/deepseek-v4.1-flash-1214', input: 'Hello' }, session);
+  await send({ model: 'openrouter/anthropic/claude-sonnet-5.5', input: 'Hello' }, session);
+  const native = await send({ model: 'gpt-6-astra', input: 'Hello' }, session);
+  assert.equal(native.hostname, 'chatgpt.com');
+  // Ultra Spark makes the shared session private for good.
+  assert.equal(JSON.parse(readFileSync(join(routerHome, 'session-sides.json'), 'utf8'))['ember-shared'].side, 'private');
+});
+
+test('the 1214 Ultra Spark leads route and pin like the 1017 ones, also when a lead switches between them', async () => {
+  const session = 'mixed-leads';
+  const lead = { 'session-id': session, 'thread-id': session };
+  const worker = thread => ({ 'session-id': session, 'thread-id': thread });
+  const upstream = await send({ model: 'ultra-spark/deepseek-v4.1-flash-1214', input: 'Lead on 1214.' }, lead);
+  assert.equal(upstream.body.model, 'deepseek/deepseek-v4.1-flash-1214');
+  assert.match(upstream.body.instructions ?? JSON.stringify(upstream.body.input), /./);
+  await send({ model: 'openrouter/meta/muse-ember-1.1', input: 'Ember worker.' }, worker('mixed-ember'));
+  // The main thread moves to non-training Ultra Spark on 1017: its pin follows.
+  await send({ model: 'ultra-spark-private/deepseek-v4.1-flash-1017', input: 'Lead on 1017.' }, lead);
+  const stale = await exchange(JSON.stringify({ model: 'openrouter/meta/muse-ember-1.1', input: 'Ember worker.' }), worker('mixed-ember-again'));
+  assert.equal(stale.status, 409);
+  assert.equal(stale.body.error.code, 'subagent_model_mismatch');
+  await send({ model: 'openrouter/meta/muse-spark-1.3', input: 'Standard worker.' }, worker('mixed-standard'));
+  // A worker on the lead model itself is not the pinned worker model.
+  const asLead = await exchange(JSON.stringify({ model: 'ultra-spark/deepseek-v4.1-flash-1214', input: 'Inherited.' }), worker('mixed-inherited'));
+  assert.equal(asLead.status, 409);
+  const sides = JSON.parse(readFileSync(join(routerHome, 'session-sides.json'), 'utf8'));
+  assert.equal(sides[session].leadModel, 'ultra-spark-private/deepseek-v4.1-flash-1017');
+  assert.equal(sides[session].workerModel, 'openrouter/meta/muse-spark-1.3');
+});
+
+test('a retired Contributor model gets a diagnostic naming Muse Ember 1.1, and nothing is forwarded', async () => {
+  for (const model of ['openrouter/meta/muse-spark-1.3-contributor', 'openrouter/meta/muse-spark-1.2-contributor']) {
+    const count = forwarded.length;
+    const result = await exchangeRaw(JSON.stringify({ model, input: 'Hello', stream: true }), { 'session-id': 'retired' });
+    assert.equal(result.status, 200, model);
+    assert.equal(result.headers['x-codex-router-diagnostic'], 'model-retired');
+    assert.match(result.rawBody, /\[router diagnostic\] openrouter\/meta\/muse-spark-1\.[23]-contributor was retired by its provider/);
+    assert.match(result.rawBody, /openrouter\/meta\/muse-ember-1\.1/);
+    assert.match(result.rawBody, /response\.completed/);
+    assert.equal(forwarded.length, count, model);
+  }
+  assert.equal(parsedLogEntries().findLast(entry => entry.event === 'model.retired').model, 'openrouter/meta/muse-spark-1.2-contributor');
+  // The retired slug claims no side, so the session stays open to every model.
+  await send({ model: 'gpt-6-astra', input: 'Hello' }, { 'session-id': 'retired' });
 });
 
 test('the worker pin follows the main thread\'s model when it leaves Ultra Spark and returns', async () => {
@@ -780,7 +755,7 @@ test('the worker pin follows the main thread\'s model when it leaves Ultra Spark
 });
 
 test('isolation records survive restarts, refresh on use, and expire after 30 idle days', async () => {
-  const muse = { model: 'openrouter/meta/muse-spark-1.3-contributor', input: 'Hello' };
+  const muse = { model: 'openrouter/vendor/trains', input: 'Hello' };
   // A record loaded from disk is enforced, and a neutral request refreshes it.
   await send({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello' }, { 'session-id': 'isolation-stale' });
   const refreshed = JSON.parse(readFileSync(join(routerHome, 'session-sides.json'), 'utf8'))['isolation-stale'];
@@ -1762,7 +1737,7 @@ for (const phase of ['before headers', 'after headers', 'during streaming', 'aft
 }
 
 test('the training list never moves an OpenAI or Claude model into the training tier', async () => {
-  const muse = 'openrouter/meta/muse-spark-1.3-contributor';
+  const muse = 'openrouter/vendor/trains';
   for (const model of ['openrouter/openai/gpt-6.2-sol', 'openrouter/anthropic/claude-sonnet-5.5', 'gpt-6-astra']) {
     const session = { 'session-id': `listed-${model}`, 'thread-id': `listed-${model}` };
     await send({ model, input: 'Hello' }, session);
@@ -1778,11 +1753,10 @@ test('the training list never moves an OpenAI or Claude model into the training 
 
 test('the model list declares each model\'s training by its weakest route, and health names the values', async () => {
   const expected = {
-    'openrouter/meta/muse-spark-1.3-contributor': 'declared-training',
-    'ultra-spark/deepseek-v4.1-flash-1017': 'declared-training',
     'openrouter/vendor/trains': 'declared-training',
+    'ultra-spark/deepseek-v4.1-flash-1017': 'provider-terms',
     'ultra-spark-private/deepseek-v4.1-flash-1017': 'provider-terms',
-    'ultra-spark/deepseek-v4.1-flash-1214': 'declared-training',
+    'ultra-spark/deepseek-v4.1-flash-1214': 'provider-terms',
     'ultra-spark-private/deepseek-v4.1-flash-1214': 'provider-terms',
     'gpt-6-astra': 'provider-terms',
     'deepseek/deepseek-v4.1-flash-1017': 'endpoint',
@@ -3156,7 +3130,7 @@ test('a session keeps its Claude route, and Claude stays apart from the training
   assert.equal(continued.body.model, 'anthropic/claude-sonnet-5.5');
   assert.deepEqual(continued.body.cache_control, { type: 'ephemeral' });
   await send({ model: 'anthropic/claude-opus-5-5', input: 'Hello' }, inClaudeSession('claude-isolated'));
-  const refusal = await exchange(JSON.stringify({ model: 'openrouter/meta/muse-spark-1.3-contributor', input: 'Hello' }),
+  const refusal = await exchange(JSON.stringify({ model: 'openrouter/vendor/trains', input: 'Hello' }),
     inClaudeSession('claude-isolated'));
   assert.equal(refusal.status, 409);
   assert.match(refusal.body.error.message, /already used a Claude model/);

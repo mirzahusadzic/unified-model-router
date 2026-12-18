@@ -52,7 +52,7 @@ const reviewed = {
       'openrouter/openai/gpt-6.2-sol': { requestBytes: 31100, toolBytes: 18300 },
       'openrouter/openai/gpt-6.3-astra': { requestBytes: 31100, toolBytes: 18300 },
       'openrouter/openai/gpt-6-luna': { requestBytes: 31100, toolBytes: 18300 },
-      'openrouter/meta/muse-spark-1.3-contributor': { requestBytes: 31100, toolBytes: 18300 },
+      'openrouter/meta/muse-ember-1.1': { requestBytes: 31100, toolBytes: 18300 },
       'ultra-spark-private/deepseek-v4.1-flash-1017': { requestBytes: 33900, toolBytes: 18300 },
       'ultra-spark/deepseek-v4.1-flash-1017': { requestBytes: 33900, toolBytes: 18300 },
       'ultra-spark-private/deepseek-v4.1-flash-1214': { requestBytes: 33900, toolBytes: 18300 },

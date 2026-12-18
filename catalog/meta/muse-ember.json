@@ -1,7 +1,7 @@
 {
-  "slug": "openrouter/meta/muse-spark-1.3-contributor",
-  "display_name": "Muse Spark 1.3 Contributor",
-  "description": "Meta Muse Spark 1.3 Contributor through OpenRouter; Meta may train on prompts and completions",
+  "slug": "openrouter/meta/muse-ember-1.1",
+  "display_name": "Muse Ember 1.1",
+  "description": "Meta Muse Ember 1.1 through OpenRouter, a lightweight model for coding subtasks and agent chores, on an endpoint that does not train on prompts or completions",
   "default_reasoning_level": "medium",
   "supported_reasoning_levels": [
     {

@@ -1086,19 +1086,20 @@ test('served-by drops expired generations when remembering new ones', async () =
   await collectStream(invalidStream, [`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id: uniqueId('resp-invalid'), output: [] } })}\n\n`]);
 });
 
-// --- sessions: sides, caps, effort records, lead IDs ---
+// --- sessions: sides, routes, effort records ---
 
 test('sessions classify sides and training declarations', () => {
   assert.equal(sessions.sessionSide('anything', 'openai', 'gpt-5'), 'openai');
   assert.equal(sessions.sessionSide('ultra-spark-private/x', 'openrouter', 'deepseek/x'), 'private');
-  assert.equal(sessions.sessionSide('ultra-spark/x', 'openrouter', 'deepseek/x'), 'training');
-  assert.equal(sessions.sessionSide('other', 'openrouter', 'meta/muse-spark-1.3-contributor'), 'training');
+  assert.equal(sessions.sessionSide('ultra-spark/x', 'openrouter', 'deepseek/x'), 'private');
+  // Meta retired its contributor tier, so no model trains unless an operator lists it.
+  assert.equal(sessions.sessionSide('other', 'openrouter', 'meta/muse-spark-1.3-contributor'), null);
   assert.equal(sessions.sessionSide('anthropic/x', 'anthropic', 'claude-x'), 'anthropic');
   assert.equal(sessions.sessionSide('anthropic/x', 'openrouter', 'anthropic/claude-x'), 'anthropic');
   assert.equal(sessions.sessionSide('other', 'openrouter', 'openai/gpt-4'), 'openai');
   assert.equal(sessions.sessionSide('other', 'openrouter', 'deepseek/x'), null);
   assert.deepEqual(sessions.trainingDeclarations, ['declared-training', 'endpoint', 'provider-terms', 'unknown']);
-  assert.equal(sessions.trainingDeclaration('ultra-spark/x', 'openrouter', 'deepseek/x'), 'declared-training');
+  assert.equal(sessions.trainingDeclaration('ultra-spark/x', 'openrouter', 'deepseek/x'), 'provider-terms');
   assert.equal(sessions.trainingDeclaration('ultra-spark-private/x', 'openrouter', 'deepseek/x'), 'provider-terms');
   assert.equal(sessions.trainingDeclaration('other', 'openai', 'gpt-5'), 'provider-terms');
   assert.equal(sessions.trainingDeclaration('anthropic/x', 'anthropic', 'claude-x', { openrouterFallback: true }), 'endpoint');
@@ -1175,62 +1176,6 @@ test('sessions track Claude effort changes across fingerprints', async () => {
   sessions.claudeEffortChanges(mismatchThread, fpChain(['alpha']), 'low');
   const mismatch = sessions.claudeEffortChanges(mismatchThread, fpChain(['different', 'more']), 'high');
   assert.ok(Array.isArray(mismatch) && mismatch.length >= 1);
-});
-
-test('sessions refuse training workers that carry the Ultra Spark lead history', () => {
-  const session = uniqueId('ultra-lead');
-  const leadInput = [
-    { type: 'function_call', call_id: 'lead-call-1', name: 'tool_a', arguments: '{}' },
-    { type: 'function_call_output', call_id: 'lead-call-1', output: 'result' },
-    { type: 'function_call', call_id: 'x'.repeat(300), name: 'tool_b', arguments: '{}' },
-    { type: 'function_call', call_id: '', name: 'bad', arguments: '{}' },
-    { type: 'message', role: 'user', content: [] },
-  ];
-  assert.equal(sessions.sessionRefusal({ requestId: 'lead', sessionId: session, threadId: session, requestedModel: 'ultra-spark/worker', side: 'training', input: leadInput }), null);
-  const forked = sessions.sessionRefusal({
-    requestId: 'worker', sessionId: session, threadId: `${session}-worker`, requestedModel: 'openrouter/meta/muse-spark-1.3-contributor', side: 'training',
-    input: [{ type: 'function_call', call_id: 'lead-call-1', name: 'tool_a', arguments: '{}' }],
-  });
-  assert.equal(forked.code, 'forked_lead_context');
-  const clean = sessions.sessionRefusal({
-    requestId: 'worker2', sessionId: session, threadId: `${session}-worker`, requestedModel: 'openrouter/meta/muse-spark-1.3-contributor', side: 'training',
-    input: [{ type: 'function_call', call_id: 'unrelated', name: 'tool_a', arguments: '{}' }],
-  });
-  assert.equal(clean, null);
-  const nonTrainingWorker = sessions.sessionRefusal({
-    requestId: 'worker3', sessionId: session, threadId: `${session}-worker`, requestedModel: 'openrouter/meta/muse-spark-1.3-contributor', side: null,
-    input: [{ type: 'function_call', call_id: 'lead-call-1', name: 'tool_a', arguments: '{}' }],
-  });
-  assert.equal(nonTrainingWorker, null);
-  assert.equal(sessions.sessionRefusal({ requestId: 'n', sessionId: null, threadId: null, requestedModel: 'ultra-spark/x', side: 'training', input: leadInput }), null);
-});
-
-test('sessions cap lead call IDs per session and across sessions', () => {
-  const session = uniqueId('cap-session');
-  const many = Array.from({ length: 4100 }, (_, index) => ({ type: 'function_call', call_id: `cap-${index}`, name: 't', arguments: '{}' }));
-  assert.equal(sessions.sessionRefusal({ requestId: 'cap-lead', sessionId: session, threadId: session, requestedModel: 'ultra-spark/x', side: 'training', input: many }), null);
-  const evicted = sessions.sessionRefusal({
-    requestId: 'cap-worker', sessionId: session, threadId: `${session}-w`, requestedModel: 'openrouter/meta/muse-spark-1.3-contributor', side: 'training',
-    input: [{ type: 'function_call', call_id: 'cap-0', name: 't', arguments: '{}' }],
-  });
-  assert.equal(evicted, null);
-  const retained = sessions.sessionRefusal({
-    requestId: 'cap-worker2', sessionId: session, threadId: `${session}-w`, requestedModel: 'openrouter/meta/muse-spark-1.3-contributor', side: 'training',
-    input: [{ type: 'function_call', call_id: 'cap-4099', name: 't', arguments: '{}' }],
-  });
-  assert.equal(retained.code, 'forked_lead_context');
-
-  const firstSession = uniqueId('first-evict');
-  sessions.sessionRefusal({ requestId: 'e1', sessionId: firstSession, threadId: firstSession, requestedModel: 'ultra-spark/x', side: 'training', input: [{ type: 'function_call', call_id: 'first-id', name: 't', arguments: '{}' }] });
-  for (let index = 0; index < 260; index += 1) {
-    const id = uniqueId(`fill-${index}`);
-    sessions.sessionRefusal({ requestId: `fill-${index}`, sessionId: id, threadId: id, requestedModel: 'ultra-spark/x', side: 'training', input: [{ type: 'function_call', call_id: `fill-call-${index}`, name: 't', arguments: '{}' }] });
-  }
-  const afterEviction = sessions.sessionRefusal({
-    requestId: 'evicted-check', sessionId: firstSession, threadId: `${firstSession}-w`, requestedModel: 'openrouter/meta/muse-spark-1.3-contributor', side: 'training',
-    input: [{ type: 'function_call', call_id: 'first-id', name: 't', arguments: '{}' }],
-  });
-  assert.equal(afterEviction, null);
 });
 
 // --- web-search: expiry, prune, errors, and stream branches ---
@@ -2188,18 +2133,6 @@ test('sessions reject histories older than their first effort and prune expired 
   now += 31 * 24 * 60 * 60 * 1000;
   const fresh = sessions.claudeEffortChanges(freshThread, fpChain(['fresh']), 'high');
   assert.equal(fresh.length, 1);
-});
-
-test('sessions accept a lead request without an input array', () => {
-  const session = uniqueId('lead-no-input');
-  assert.equal(sessions.sessionRefusal({
-    requestId: 'lead-no-input',
-    sessionId: session,
-    threadId: session,
-    requestedModel: 'ultra-spark/x',
-    side: 'training',
-    input: undefined,
-  }), null);
 });
 
 test('web-search results and search errors cover array and citation fallbacks', async t => {

@@ -9,7 +9,7 @@ import { isObject, routerRevision as sourceRevision } from './common.mjs';
 import { envFile, host, logEvent, modelCatalogFile, port, rejectedRequestDir, routerToken } from './config.mjs';
 import { claudeRoute, holdAnthropicRoute, protectedSession, recordClaudeRoute, sessionRefusal, sessionSide, trainingDeclaration, trainingDeclarations } from './sessions.mjs';
 import { generationReport, reportValues, servedByStream } from './served-by.mjs';
-import { contextOverflowMessage, effectiveAnthropicKey, effectiveOpenrouterKey, openUpstream, openrouterTarget, parseUpstreamError, readUpstreamBody, routeFor, upstreamHeaders, upstreamModelFor, upstreamTrace, usageLogging, usageTap } from './upstream.mjs';
+import { contextOverflowMessage, effectiveAnthropicKey, effectiveOpenrouterKey, openUpstream, openrouterTarget, parseUpstreamError, readUpstreamBody, retiredModels, routeFor, upstreamHeaders, upstreamModelFor, upstreamTrace, usageLogging, usageTap } from './upstream.mjs';
 import { openRouterStream, runWebSearch, webSearchEffort } from './web-search.mjs';
 import { adaptForUpstream, prepareOpenRouterRecovery } from './adapt.mjs';
 
@@ -42,7 +42,7 @@ const thinkingBudgetPattern = /^[1-9][0-9]{3,5}$/;
 const openrouterRejectedDiagnostic = '[router diagnostic] OpenRouter rejected this step. The thread is intact; retry or start a new thread.';
 const anthropicRejectedDiagnostic = '[router diagnostic] Anthropic rejected this step. The thread is intact; retry or start a new thread.';
 const openrouterRefusedDiagnostic = status => `[router diagnostic] OpenRouter refused this request (HTTP ${status}). Check OPENROUTER_API_KEY, your OpenRouter credits, and your OpenRouter settings for this model.`;
-const openrouterDataPolicyDiagnostic = '[router diagnostic] This session used an OpenAI or Claude model or non-training Ultra Spark, or this request asked for the deny data policy, so its OpenRouter requests go only to endpoints that do not collect data, and your OpenRouter settings allow none for this model. Pin it to such an endpoint (CODEX_ROUTER_PROVIDER_ORDER and your OpenRouter guardrails), or start a new thread.';
+const openrouterDataPolicyDiagnostic = '[router diagnostic] This session used an OpenAI or Claude model or Ultra Spark, or this request asked for the deny data policy, so its OpenRouter requests go only to endpoints that do not collect data, and your OpenRouter settings allow none for this model. Pin it to such an endpoint (CODEX_ROUTER_PROVIDER_ORDER and your OpenRouter guardrails), or start a new thread.';
 const anthropicRefusedError = reason => ({ code: 'anthropic_refused', reason,
   message: `Anthropic's API refused this request (${reason}), and X-Codex-Router-Fallback: none keeps it off OpenRouter. Check ANTHROPIC_API_KEY and its organization's credits and limits.` });
 const anthropicRefusedDiagnostic = reason => `[router diagnostic] Anthropic's API refused this request (${reason}), and no OpenRouter key is configured to fall back to. Check ANTHROPIC_API_KEY and its organization's credits and limits.`;
@@ -438,6 +438,14 @@ const server = http.createServer((request, response) => {
     }
 
     let upstreamModel = upstreamModelFor(model, target.provider);
+    const replacement = target.provider === 'openrouter' ? retiredModels.get(upstreamModel) : undefined;
+    if (replacement) {
+      logEvent('error', 'model.retired', { requestId, sessionId: requestInfo.sessionId, model: requestedModel });
+      sendResponsesDiagnostic(response, requestId,
+        `[router diagnostic] ${requestedModel} was retired by its provider, and requests to it fail. Use ${replacement}.`,
+        'model-retired');
+      return;
+    }
     // A request under the deny data policy counts as the non-training side when
     // its model has no side of its own, so its session stays off the training tier.
     const side = sessionSide(requestedModel, target.provider, upstreamModel) ?? (requestDataPolicy === 'deny' ? 'private' : null);
@@ -446,15 +454,14 @@ const server = http.createServer((request, response) => {
       sendJson(response, 409, { error: { code: 'data_policy', message: 'This request asks for endpoints that do not train on inputs, and this model\'s provider trains on them. Choose a model outside the training tier.' } });
       return;
     }
-    const refusal = sessionRefusal({ requestId, sessionId: requestInfo.sessionId, threadId, requestedModel,
-      side, input: parsed.input });
+    const refusal = sessionRefusal({ requestId, sessionId: requestInfo.sessionId, threadId, requestedModel, side });
     if (refusal) {
       sendJson(response, 409, { error: refusal });
       return;
     }
     if (side === 'anthropic') recordClaudeRoute(requestInfo.sessionId, target.provider);
-    // Non-training Ultra Spark and the deny data policy stay off collecting
-    // endpoints even without a session ID.
+    // Ultra Spark and the deny data policy stay off collecting endpoints even
+    // without a session ID.
     const sessionProtected = protectedSession(requestInfo.sessionId) || side === 'private' || requestDataPolicy === 'deny';
     let {
       stateReset, providerOrder, toolHistoryRepairs, structuredOutputInstruction, promptCachingAdded, webSearch, effortUpdates,

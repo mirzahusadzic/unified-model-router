@@ -227,7 +227,7 @@ For one session, `codex --enable apps` or `codex --disable apps` overrides the c
 
 Codex 0.163.0 checks some agent actions, such as writes outside the workspace, with a hidden guardian thread on `codex-auto-review`, a native OpenAI model, even when `approvals_reviewer` is `user`. It sends that model the agent transcript, tool calls and results included.
 
-- **Why it is off:** in a session that used Muse Spark 1.3 Contributor or Ultra Spark Contributor, provider isolation refuses those requests, so the action stalls; in other sessions, the transcript goes to OpenAI and needs a ChatGPT plan.
+- **Why it is off:** in a session that used a training-tier model, provider isolation refuses those requests, so the action stalls; in other sessions, the transcript goes to OpenAI and needs a ChatGPT plan.
 - **Default:** `guardian_approval = false` in `[features]`, so approval requests go to you as configured.
 To keep the guardian, for example for `approvals_reviewer = "auto_review"`, which runs on it, install with:
 
@@ -302,7 +302,7 @@ codex --profile unified-openrouter \
 codex --profile unified-openrouter \
   --model ultra-spark/deepseek-v4.1-flash-1017
 codex --profile unified-openrouter \
-  --model openrouter/meta/muse-spark-1.3-contributor
+  --model openrouter/meta/muse-ember-1.1
 codex --profile unified-openrouter \
   --model anthropic/claude-sonnet-5-5
 ```
@@ -320,11 +320,11 @@ codex --profile unified-openrouter \
 | **DeepSeek V4.1 Flash 1017** (default) | `deepseek/deepseek-v4.1-flash-1017` | 960,000 tokens | DeepSeek's own endpoint may train on its inputs; see [DeepSeek context window](#deepseek-context-window) |
 | **DeepSeek V4.1 Flash 1214** | `deepseek/deepseek-v4.1-flash-1214` | 960,000 tokens | DeepSeek's newer Flash release; see [DeepSeek V4.1 Flash 1214](#deepseek-v41-flash-1214) |
 | **DeepSeek V4.1 Flash 1017 · Ultra Spark** | `ultra-spark-private/deepseek-v4.1-flash-1017` | 960,000 tokens | Delegates to Muse Spark 1.3 workers, off endpoints that train; see [Ultra Spark mode](#ultra-spark-mode) |
-| **DeepSeek V4.1 Flash 1017 · Ultra Spark Contributor** | `ultra-spark/deepseek-v4.1-flash-1017` | 960,000 tokens | Delegates to Muse Contributor workers; see [Ultra Spark Contributor](#ultra-spark-contributor) |
+| **DeepSeek V4.1 Flash 1017 · Ultra Spark Ember** | `ultra-spark/deepseek-v4.1-flash-1017` | 960,000 tokens | Delegates to Muse Ember 1.1 workers, off endpoints that train; see [Ultra Spark Ember](#ultra-spark-ember) |
 | **DeepSeek V4.1 Flash 1214 · Ultra Spark** | `ultra-spark-private/deepseek-v4.1-flash-1214` | 960,000 tokens | Ultra Spark with a 1214 lead; see [Ultra Spark with DeepSeek 1214](#ultra-spark-with-deepseek-1214) |
-| **DeepSeek V4.1 Flash 1214 · Ultra Spark Contributor** | `ultra-spark/deepseek-v4.1-flash-1214` | 960,000 tokens | Ultra Spark Contributor with a 1214 lead; see [Ultra Spark with DeepSeek 1214](#ultra-spark-with-deepseek-1214) |
+| **DeepSeek V4.1 Flash 1214 · Ultra Spark Ember** | `ultra-spark/deepseek-v4.1-flash-1214` | 960,000 tokens | Ultra Spark Ember with a 1214 lead; see [Ultra Spark with DeepSeek 1214](#ultra-spark-with-deepseek-1214) |
 | **Muse Spark 1.3** | `openrouter/meta/muse-spark-1.3` | 1,048,576 tokens | Its endpoint does not train on its inputs; see [Muse Spark 1.3](#muse-spark-13) |
-| **Muse Spark 1.3 Contributor** | `openrouter/meta/muse-spark-1.3-contributor` | 1,048,576 tokens | Meta trains on its inputs; see [Muse Spark 1.3 Contributor](#muse-spark-13-contributor) |
+| **Muse Ember 1.1** | `openrouter/meta/muse-ember-1.1` | 1,048,576 tokens | A lightweight Muse; its endpoint does not train on its inputs; see [Muse Ember 1.1](#muse-ember-11) |
 | **GPT-6.2 Sol (OpenRouter)** | `openrouter/openai/gpt-6.2-sol` | 272,000 up to 872,000 tokens | Billed to OpenRouter credit, beside the native model; see [GPT-6.2 Sol](#gpt-62-sol) |
 | **GPT-6.3 Astra (OpenRouter)** | `openrouter/openai/gpt-6.3-astra` | 272,000 up to 872,000 tokens | Billed to OpenRouter credit, beside the native model; see [GPT-6.3 Astra](#gpt-63-astra) |
 | **GPT-6 Luna (OpenRouter)** | `openrouter/openai/gpt-6-luna` | 272,000 up to 872,000 tokens | Billed to OpenRouter credit, beside the native model; see [GPT-6 Luna](#gpt-6-luna) |
@@ -369,24 +369,22 @@ codex -m deepseek/deepseek-v4.1-flash-1214
 
 #### Muse Spark 1.3
 
-[`catalog/meta/muse-standard.json`](../catalog/meta/muse-standard.json) adds `openrouter/meta/muse-spark-1.3`, the same model and settings as the Contributor entry below, outside Meta's contributor tier. OpenRouter lists its endpoint as one that does not train on inputs, so it also runs in sessions that used a native OpenAI or Claude model; it costs more than the Contributor tier.
+[`catalog/meta/muse-standard.json`](../catalog/meta/muse-standard.json) adds `openrouter/meta/muse-spark-1.3`, Meta's larger Muse, with the settings of the Muse Ember 1.1 entry below. OpenRouter lists its endpoint as one that does not train on inputs, so it also runs in sessions that used a native OpenAI or Claude model; it costs more than Muse Ember 1.1.
 
 ```sh
 codex -m openrouter/meta/muse-spark-1.3
 ```
 
-#### Muse Spark 1.3 Contributor
+#### Muse Ember 1.1
 
-[`catalog/meta/muse.json`](../catalog/meta/muse.json) adds `openrouter/meta/muse-spark-1.3-contributor` with OpenRouter's published **1,048,576-token** context and a 95% effective budget. Reasoning is mandatory upstream, so the entry offers `low` through `max` (default `medium`) and no `none`; it declares no parallel tool calls.
+[`catalog/meta/muse-ember.json`](../catalog/meta/muse-ember.json) adds `openrouter/meta/muse-ember-1.1`, Meta's lightweight Muse for coding subtasks and agent chores, with OpenRouter's published **1,048,576-token** context and a 95% effective budget. The entry offers `low` through `max` (default `medium`) and declares no parallel tool calls.
 
 ```sh
-codex -m openrouter/meta/muse-spark-1.3-contributor
+codex -m openrouter/meta/muse-ember-1.1
 ```
 
-> [!WARNING]
-> This is Meta's contributor tier, cheaper because Meta uses prompts and completions to improve its products, and Codex sends file contents and command output with each step. Use it only for code you are willing to share, such as public repositories.
-
-OpenRouter routes to it only after you allow endpoints that may train on inputs in your OpenRouter privacy settings.
+- **Endpoints:** OpenRouter serves it through Meta's own endpoint, which takes the deny data policy, and Google Vertex.
+- **The retired Contributor model:** it replaces `openrouter/meta/muse-spark-1.3-contributor`, which Meta retired. A request for that slug gets a router diagnostic naming Muse Ember 1.1, and nothing is sent upstream.
 
 #### GPT-6.2 Sol
 
@@ -432,7 +430,7 @@ codex -m anthropic/claude-sonnet-5-5
 - **Reasoning effort:** `codex -m` keeps your configured effort, `xhigh` from the installer; to spend less, pick a lower one with `/model` or `-c model_reasoning_effort=medium`. On Anthropic's API, `none` and `minimal` become `low`, except that `none` turns thinking off on Claude Sonnet 5.5.
 - **API key only:** use an Anthropic API key from [platform.claude.com](https://platform.claude.com/); it bills its organization's API credits. Anthropic does not allow Claude sign-in tokens (`sk-ant-oat…`) in other tools, so the router ignores one and logs `anthropic.sign_in_token_ignored`, and the verifier fails.
 - **Older threads:** `openrouter/anthropic/claude-sonnet-5.5` and `openrouter/anthropic/claude-opus-5.5` are hidden from `/model` but still work by name, for threads that started on them.
-- **Isolation:** Claude never shares a session with Muse Spark 1.3 Contributor, Ultra Spark Contributor, or other training-tier models, on either route.
+- **Isolation:** Claude never shares a session with a training-tier model, on either route.
 
 ##### Claude Fable 5.2
 
@@ -458,36 +456,24 @@ codex -m ultra-spark-private/deepseek-v4.1-flash-1017
 - **Worker model:** the router records the lead tier and refuses a spawned thread on any other model with HTTP 409: `provider_isolation` for a training-tier model, `subagent_model_mismatch` for the rest. While the main thread stays on this Ultra Spark, it can spawn only Muse Spark 1.3, and the check survives restarts. Direct Muse threads outside its session are unaffected.
 - **The lead:** design decisions, final edits, and verification stay in the DeepSeek thread; the default reasoning effort is `max`.
 - **No training:** from its first request, with or without a session ID, every OpenRouter request in its session, the router's searches included, carries `provider.data_collection: "deny"`. DeepSeek then runs on an endpoint that does not collect data instead of DeepSeek's own, so your OpenRouter settings must allow one, such as Fireworks.
-- **Isolation:** the router refuses the training tier in its session, so a worker spawned on Muse Spark 1.3 Contributor gets HTTP 409. It may share a session with OpenAI and Claude models.
-- **Cost:** Muse Spark 1.3 workers cost more than Contributor workers.
+- **Isolation:** the router refuses the training tier in its session, so a worker spawned on a training-tier model gets HTTP 409. It may share a session with OpenAI and Claude models.
+- **Cost:** Muse Spark 1.3 workers cost more than Muse Ember 1.1 workers.
 
-#### Ultra Spark Contributor
+#### Ultra Spark Ember
 
-**DeepSeek V4.1 Flash 1017 · Ultra Spark Contributor** (`ultra-spark/deepseek-v4.1-flash-1017`) runs the same policy, [`prompts/ultra-spark.md`](../prompts/ultra-spark.md), with Muse Spark 1.3 Contributor workers, which cost less because Meta trains on their inputs. The router counts it as training-tier, so it refuses it in a session that already used a native OpenAI or Claude model.
+**DeepSeek V4.1 Flash 1017 · Ultra Spark Ember** (`ultra-spark/deepseek-v4.1-flash-1017`) runs the same policy, [`prompts/ultra-spark.md`](../prompts/ultra-spark.md), with [Muse Ember 1.1](#muse-ember-11) workers, which cost less and suit lighter chores. Its session is non-training like Ultra Spark's: every OpenRouter request carries the deny, and it may share a session with OpenAI and Claude models.
 
 ```sh
 codex -m ultra-spark/deepseek-v4.1-flash-1017
 ```
 
-> [!WARNING]
-> Workers inherit Muse's contributor terms, so use the mode only for code you are willing to share.
+While the main thread stays on Ultra Spark Ember, the router pins spawned threads in this session to Muse Ember 1.1. Any other worker model gets HTTP 409 before forwarding: `provider_isolation` for a training-tier model, and `subagent_model_mismatch` for the rest, including Muse Spark 1.3. Direct Muse threads outside the Ultra Spark session are unaffected.
 
-While the main thread stays on Ultra Spark Contributor, the router pins spawned threads in this session to Muse Spark 1.3 Contributor. Any other worker model gets HTTP 409 before forwarding: `provider_isolation` for an OpenAI or Claude model, which never shares a session with the training tier, and `subagent_model_mismatch` for the rest, including a non-Contributor Muse override. Direct Muse threads outside the Ultra Spark session are unaffected.
-
-##### Forked-context backstop
-
-After the worker-model check passes, the router also catches workers forked with the lead's history by their tool call IDs, its searches' included. It remembers, in memory, the tool call IDs in Ultra Spark Contributor requests from a main thread, whose thread ID Codex sets equal to the session ID; a spawned Muse Contributor agent in the same session that sends one of them gets HTTP 409 (`forked_lead_context`), and nothing is sent upstream. Switching the lead thread itself to Muse with `/model` is still allowed.
-
-The check matches tool call IDs only, so it misses:
-
-- a fork made before the lead's first tool call or search;
-- a lead that is itself a spawned agent rather than a main thread;
-- requests without both a session ID and a thread ID, which Codex 0.163 and later send as `session-id` and `thread-id`;
-- the lead's IDs that aged out of the most recent 4,096 kept per session, that belong to a session beyond the 256 most recently active Ultra Spark Contributor leads, or that were forgotten when the router restarted, until the lead's next request records them again.
+- **Earlier threads:** a thread that ran this slug with Contributor workers keeps its training-tier record, so continuing it here gets HTTP 409; start a new thread.
 
 #### Ultra Spark with DeepSeek 1214
 
-[`catalog/deepseek/ultra-spark-private-1214.json`](../catalog/deepseek/ultra-spark-private-1214.json) and [`catalog/deepseek/ultra-spark-1214.json`](../catalog/deepseek/ultra-spark-1214.json) add both Ultra Spark modes with [DeepSeek V4.1 Flash 1214](#deepseek-v41-flash-1214) as the lead. Each keeps its 1017 counterpart's policy, workers, isolation and training tier; only the lead model differs.
+[`catalog/deepseek/ultra-spark-private-1214.json`](../catalog/deepseek/ultra-spark-private-1214.json) and [`catalog/deepseek/ultra-spark-1214.json`](../catalog/deepseek/ultra-spark-1214.json) add both Ultra Spark modes with [DeepSeek V4.1 Flash 1214](#deepseek-v41-flash-1214) as the lead. Each keeps its 1017 counterpart's policy, workers and isolation; only the lead model differs.
 
 ```sh
 codex -m ultra-spark-private/deepseek-v4.1-flash-1214
@@ -495,7 +481,7 @@ codex -m ultra-spark/deepseek-v4.1-flash-1214
 ```
 
 - **Endpoints:** the lead follows DeepSeek 1214's entry in `CODEX_ROUTER_PROVIDER_ORDER`, under the key `deepseek/deepseek-v4.1-flash-1214`.
-- **Non-training mode:** every request carries the deny, as with 1017, so your OpenRouter settings must allow an endpoint for 1214 that does not collect data.
+- **Data policy:** every request in both modes carries the deny, as with 1017, so your OpenRouter settings must allow an endpoint for 1214 that does not collect data.
 
 #### Add a model
 
@@ -524,4 +510,4 @@ This project is licensed under [Apache-2.0](../LICENSE), and [NOTICE](../NOTICE)
 - **Catalog templates:** the DeepSeek entry includes model-message templates that match the bundled catalog of `@openai/codex` **0.179.0**, whose package metadata declares Apache-2.0; `REUSE.toml` identifies those sections and records each entry's modifications. The other entries derive from the same template, as it records.
 - **Redistributing:** keep the licenses and applicable notices with an entry or a modified copy, and record your own changes.
 - **Prompts:** the main and persistent instructions in `prompts/` are maintained separately and are not verbatim copies of the corresponding instructions in the installed Codex catalog; this comparison does not establish originality against other sources. Native model entries are read from the user's installed Codex during installation.
-- **Service terms:** the software license does not grant access to models or hosted services. Access to OpenAI, OpenRouter, and each model provider, including Meta's contributor tier, remains subject to their respective service terms.
+- **Service terms:** the software license does not grant access to models or hosted services. Access to OpenAI, OpenRouter, and each model provider remains subject to their respective service terms.

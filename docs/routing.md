@@ -24,7 +24,7 @@ The same catalog serves main threads, spawned agents, and any interface that exp
 | `ultra-spark-private/deepseek-v4.1-flash-1214` | OpenRouter | `deepseek/deepseek-v4.1-flash-1214` |
 | `ultra-spark/deepseek-v4.1-flash-1214` | OpenRouter | `deepseek/deepseek-v4.1-flash-1214` |
 | `openrouter/meta/muse-spark-1.3` | OpenRouter | `meta/muse-spark-1.3` |
-| `openrouter/meta/muse-spark-1.3-contributor` | OpenRouter | `meta/muse-spark-1.3-contributor` |
+| `openrouter/meta/muse-ember-1.1` | OpenRouter | `meta/muse-ember-1.1` |
 | `openrouter/openai/gpt-6.2-sol` | OpenRouter | `openai/gpt-6.2-sol` |
 | `openrouter/openai/gpt-6.3-astra` | OpenRouter | `openai/gpt-6.3-astra` |
 | `openrouter/openai/gpt-6-luna` | OpenRouter | `openai/gpt-6-luna` |
@@ -44,6 +44,7 @@ On the way, the router adapts each request to its upstream:
 - **Response state:** OpenRouter keeps none, so the router removes `previous_response_id` and turns off `store: true`; Codex sends the full history in `input` anyway.
 - **Rejected steps:** A pre-stream 400 never reaches Codex as HTTP 400. An overflow, or a request too large for the upstream (HTTP 413) or the router's 64 MiB limit, ends with `context_length_exceeded`, so Codex compacts; other 400s get one trimmed retry, then a completed `[router diagnostic]`. See [Rejected steps](operations.md#rejected-steps).
 - **OpenRouter 401, 402, 403, 404:** End with a `[router diagnostic]`: Codex would answer a 401 by refreshing its ChatGPT sign-in, and retry the others unchanged.
+- **Retired models:** A request for a model its provider retired, such as `openrouter/meta/muse-spark-1.3-contributor`, is not forwarded. It ends with a `[router diagnostic]` naming the replacement, `openrouter/meta/muse-ember-1.1`, and `model.retired` logs it.
 - **Structured output:** Stays on the selected model; see [Routing policy](#routing-policy).
 - **Streaming:** Responses pass through as they arrive, and a client disconnect cancels the unfinished upstream request.
 
@@ -125,33 +126,32 @@ How a search runs, from the call to later turns:
 
 ### Provider isolation
 
-OpenAI models, Claude models, and Ultra Spark never share a tracked Codex session with the training tier, a list the router declares: the Contributor models, whose terms let Meta train on their inputs, and any added with `CODEX_ROUTER_TRAINING_MODELS`. They may share one with each other. Anthropic's terms bar using Claude's output to train competing models, so Claude is kept from the training tier as OpenAI is. Once a tracked session uses one side, the router refuses the other:
+OpenAI models, Claude models, and Ultra Spark never share a tracked Codex session with the training tier: the models an operator lists in `CODEX_ROUTER_TRAINING_MODELS`, none by default since Meta retired its Contributor models. They may share one with each other. Anthropic's terms bar using Claude's output to train competing models, so Claude is kept from the training tier as OpenAI is. Once a tracked session uses one side, the router refuses the other:
 
 > [!IMPORTANT]
 > A refused request gets HTTP 409 (`provider_isolation`) and a message to start a new thread; nothing is sent upstream.
 
 | A session that has used | Cannot use |
 | --- | --- |
-| An OpenAI model, a Claude model, or Ultra Spark | Muse Spark 1.3 Contributor, Ultra Spark Contributor, or another training-tier model |
-| Muse Spark 1.3 Contributor or Ultra Spark Contributor | An OpenAI model, a Claude model, or Ultra Spark |
+| An OpenAI model, a Claude model, or Ultra Spark | A training-tier model |
+| A training-tier model | An OpenAI model, a Claude model, or Ultra Spark |
 
 The rule covers models on either route, and whole agent trees:
 
 - **OpenAI:** Counts on either route, `openrouter/openai/…` slugs included.
 - **Claude:** Counts on either route, `openrouter/anthropic/…` slugs included.
-- **Ultra Spark Contributor:** Counts as training-tier, because its workers run on Muse Spark 1.3 Contributor.
-- **Ultra Spark:** Counts with OpenAI and Claude, and its lead's requests stay off collecting endpoints even without a session ID.
+- **Ultra Spark:** Both modes, Ultra Spark and Ultra Spark Ember, count with OpenAI and Claude, and their leads' requests stay off collecting endpoints even without a session ID.
 - **The deny data policy:** A request with `X-Codex-Router-Data-Policy: deny` counts with them too, with or without a session ID; see Routing policy.
-- **Spawned agents:** Share their parent's session, so the rule covers whole agent trees: a Muse worker spawned by an OpenAI thread is refused. An Ultra Spark lead pins spawned threads to its matching Muse tier (`ultra-spark/` to `openrouter/meta/muse-spark-1.3-contributor`, `ultra-spark-private/` to `openrouter/meta/muse-spark-1.3`), and another worker model gets HTTP 409 before forwarding: `provider_isolation` when isolation already refuses it, as for an OpenAI worker under Ultra Spark Contributor, and `subagent_model_mismatch` otherwise. The pin follows the main thread's model: switching it off Ultra Spark lifts the pin, and switching back sets it again.
+- **Spawned agents:** Share their parent's session, so the rule covers whole agent trees: a training-tier worker spawned by an OpenAI thread is refused. An Ultra Spark lead pins spawned threads to its worker model (`ultra-spark/` to `openrouter/meta/muse-ember-1.1`, `ultra-spark-private/` to `openrouter/meta/muse-spark-1.3`), and another worker model gets HTTP 409 before forwarding: `provider_isolation` when isolation already refuses it, as for a training-tier worker, and `subagent_model_mismatch` otherwise. The pin follows the main thread's model: switching it off Ultra Spark lifts the pin, and switching back sets it again.
 - **DeepSeek and other OpenRouter models:** Work with either side. After an OpenAI or Claude model or Ultra Spark, a session's OpenRouter requests, the router's own searches included, carry `provider.data_collection: "deny"`, so they reach only the endpoints OpenRouter's own records count as not collecting data, whatever the router's list says; today that leaves out DeepSeek's own endpoint.
 - **No such endpoint:** Codex receives a `[router diagnostic]` instead of OpenRouter's HTTP 404: pin the model to another endpoint or start a new thread. `request.forwarded` logs `dataCollection`.
-- **Records:** Each session's side, without content, in `unified-router/session-sides.json` for 30 days after its last request, so the rule survives restarts. A `private` session's record never expires, so its thread stays off the training tier however long it sits idle: one that used non-training Ultra Spark, or whose first request asked for the deny data policy.
+- **Records:** Each session's side, without content, in `unified-router/session-sides.json` for 30 days after its last request, so the rule survives restarts. A `private` session's record never expires, so its thread stays off the training tier however long it sits idle: one that used Ultra Spark, or whose first request asked for the deny data policy.
 - **Opt-out:** None; `CODEX_ROUTER_TRAINING_MODELS` can only add models to the training tier, and never moves an OpenAI or Claude model or Ultra Spark into it.
 
 The rule follows session IDs, not content, so three cases start a new record:
 
 - **Forked sessions:** `codex fork` copies a thread's history into a new session, which starts without a side, so its OpenRouter requests no longer carry `data_collection: "deny"`. Fork a thread that used OpenAI or Claude models only onto a model outside the training tier that you pin to an endpoint that does not collect data, or start a new thread instead.
-- **Sessions from before this router version:** Their first request after the upgrade decides their side.
+- **Sessions from before this router version:** Their first request after the upgrade decides their side. A thread whose Ultra Spark lead had Contributor workers keeps its training-tier record, so continuing it on Ultra Spark Ember gets HTTP 409; start a new thread.
 - **Requests without a session ID:** Such as from clients other than Codex: not tracked.
 
 ---
@@ -236,9 +236,9 @@ X-Codex-Router-Revision: <lowercase-sha256-from-health>
 
 | `training` | Meaning | Models |
 | --- | --- | --- |
-| `declared-training` | The router counts it as training-tier. | Muse Spark 1.3 Contributor, Ultra Spark Contributor, and each `CODEX_ROUTER_TRAINING_MODELS` entry other than an OpenAI or Claude model or Ultra Spark |
-| `endpoint` | OpenRouter picks the endpoint, and the router does not restrict it to endpoints that do not collect data; `X-Codex-Router-Report` names the provider afterwards. | DeepSeek, Muse Spark 1.3, other OpenRouter models, Claude through OpenRouter, and `anthropic/` models whenever an OpenRouter key is set, since a refusal can move them there |
-| `provider-terms` | One provider, or endpoints restricted to those that do not collect data, so that provider's terms decide. | Native OpenAI models, non-training Ultra Spark, and `anthropic/` models without an OpenRouter key |
+| `declared-training` | The router counts it as training-tier. | Each `CODEX_ROUTER_TRAINING_MODELS` entry other than an OpenAI or Claude model or Ultra Spark; none in the shipped catalog |
+| `endpoint` | OpenRouter picks the endpoint, and the router does not restrict it to endpoints that do not collect data; `X-Codex-Router-Report` names the provider afterwards. | DeepSeek, Muse Spark 1.3, Muse Ember 1.1, other OpenRouter models, Claude through OpenRouter, and `anthropic/` models whenever an OpenRouter key is set, since a refusal can move them there |
+| `provider-terms` | One provider, or endpoints restricted to those that do not collect data, so that provider's terms decide. | Native OpenAI models, both Ultra Spark modes, and `anthropic/` models without an OpenRouter key |
 | `unknown` | A route the router does not classify. | None in the shipped catalog |
 
 The listing follows the router's configuration: its training-tier list and its keys. Headers only make a request stricter: `X-Codex-Router-Data-Policy: deny` restricts OpenRouter requests to endpoints that do not collect data, and `X-Codex-Router-Fallback: none` keeps Claude on Anthropic's API.

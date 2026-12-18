@@ -24,7 +24,7 @@ const maxCapturedUpstreamErrorBytes = 256 * 1024;
 
 // OpenRouter slugs: `deepseek/` and `openrouter/<vendor>/<model>`, plus the
 // `ultra-spark/` and `ultra-spark-private/` aliases, which select DeepSeek with
-// a delegation policy: to Contributor workers, or to non-training ones.
+// a delegation policy: to Muse Ember 1.1 workers, or to Muse Spark 1.3 ones.
 const openrouterPrefixes = ['deepseek/', 'openrouter/', 'ultra-spark/', 'ultra-spark-private/'];
 // `anthropic/<model ID>` selects Claude on its route: Anthropic's API, or
 // OpenRouter's copy of the same model (see claudeRoute).
@@ -35,6 +35,13 @@ const anthropicTarget = {
   path: '/v1/messages',
   protocol: https,
 };
+
+// Upstream models their provider retired, with what replaces them. The router
+// answers a request for one with a diagnostic instead of forwarding it.
+export const retiredModels = new Map([
+  ['meta/muse-spark-1.3-contributor', 'openrouter/meta/muse-ember-1.1, or openrouter/meta/muse-spark-1.3'],
+  ['meta/muse-spark-1.2-contributor', 'openrouter/meta/muse-ember-1.1, or openrouter/meta/muse-spark-1.2'],
+]);
 
 export function routeFor(model) {
   if (typeof model === 'string' && model.startsWith(anthropicPrefix)) return anthropicTarget;

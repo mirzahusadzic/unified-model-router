@@ -13,7 +13,7 @@ const readEntry = name => JSON.parse(readFileSync(join(root, 'catalog', name), '
 const prompts = readPrompts(join(root, 'prompts', 'openrouter-instructions.md'),
   join(root, 'prompts', 'openrouter-persistent.md'));
 const normalize = value => value.replace(/\r\n/g, '\n');
-const muse = readEntry('meta/muse.json');
+const muse = readEntry('meta/muse-ember.json');
 const museStandard = readEntry('meta/muse-standard.json');
 const deepseek = readEntry('deepseek/deepseek.json');
 const ultraSpark = readEntry('deepseek/ultra-spark.json');
@@ -52,8 +52,9 @@ test('OpenRouter prompts never mention Codex tools that OpenRouter threads lack'
   }
 });
 
-test('Muse Spark 1.3 Contributor catalog entry matches the OpenRouter model capabilities', () => {
-  assert.equal(muse.slug, 'openrouter/meta/muse-spark-1.3-contributor');
+test('Muse Ember 1.1 catalog entry matches the OpenRouter model capabilities', () => {
+  assert.equal(muse.slug, 'openrouter/meta/muse-ember-1.1');
+  assert.equal(muse.display_name, 'Muse Ember 1.1');
   assert.equal(muse.context_window, 1048576);
   assert.equal(muse.max_context_window, 1048576);
   assert.equal(muse.effective_context_window_percent, 95);
@@ -61,15 +62,15 @@ test('Muse Spark 1.3 Contributor catalog entry matches the OpenRouter model capa
   assert.deepEqual(muse.supported_reasoning_levels.map(level => level.effort), ['low', 'medium', 'high', 'xhigh', 'max']);
   assert.equal(muse.default_reasoning_level, 'medium');
   assert.equal(muse.supports_parallel_tool_calls, false);
-  assert.match(muse.description, /Meta may train on prompts and completions/);
+  assert.equal(muse.description, 'Meta Muse Ember 1.1 through OpenRouter, a lightweight model for coding subtasks and agent chores, on an endpoint that does not train on prompts or completions');
   assert.match(deepseek.description, /DeepSeek's own endpoint may train on prompts and completions/);
 });
 
-test('Muse Spark 1.3 is the Contributor entry on the endpoint that does not train', () => {
+test('Muse Spark 1.3 takes every setting of the Muse Ember 1.1 entry under its own name', () => {
   assert.equal(museStandard.slug, 'openrouter/meta/muse-spark-1.3');
   assert.equal(museStandard.display_name, 'Muse Spark 1.3');
   assert.match(museStandard.description, /does not train on prompts or completions/);
-  // Everything but the model's identity matches the Contributor entry.
+  // Everything but the model's identity matches the Ember entry.
   const identity = ({ slug, display_name, description, ...rest }) => rest;
   assert.deepEqual(identity(museStandard), identity(muse));
 });
@@ -148,7 +149,7 @@ test('the 1214 Ultra Sparks are the 1017 Ultra Sparks with a DeepSeek 1214 lead'
   const settings = entry => Object.fromEntries(Object.entries(entry).filter(([key]) => !identity.includes(key)));
   for (const [file, counterpart, slug, name] of [
     ['deepseek/ultra-spark-1214.json', ultraSpark, 'ultra-spark/deepseek-v4.1-flash-1214',
-      'DeepSeek V4.1 Flash 1214 · Ultra Spark Contributor'],
+      'DeepSeek V4.1 Flash 1214 · Ultra Spark Ember'],
     ['deepseek/ultra-spark-private-1214.json', ultraSparkPrivate, 'ultra-spark-private/deepseek-v4.1-flash-1214',
       'DeepSeek V4.1 Flash 1214 · Ultra Spark'],
   ]) {
@@ -203,7 +204,7 @@ test('Ultra Spark is DeepSeek with a delegation policy that keeps thread history
     'base_instructions', 'model_messages'];
   const capabilities = entry => Object.fromEntries(Object.entries(entry).filter(([key]) => !identity.includes(key)));
   assert.equal(ultraSpark.slug, 'ultra-spark/deepseek-v4.1-flash-1017');
-  assert.equal(ultraSpark.display_name, 'DeepSeek V4.1 Flash 1017 · Ultra Spark Contributor');
+  assert.equal(ultraSpark.display_name, 'DeepSeek V4.1 Flash 1017 · Ultra Spark Ember');
   assert.deepEqual(capabilities(ultraSpark), capabilities(deepseek));
   assert.equal(ultraSpark[suffixField], 'ultra-spark.md');
   assert.equal(ultraSpark.default_reasoning_level, 'max');
@@ -364,12 +365,12 @@ test('verify-catalog checks router entries against the repository and reports wh
     + `but the repository sets ${deepseek.context_window}; rerun the installer.\n`);
   assert.equal(build('hide').status, 0);
   edit(models => { models.get(muse.slug).model_messages.persistent_instructions += 'x'; });
-  assert.match(verify(catalogFile).stderr, /^The prompts for openrouter\/meta\/muse-spark-1\.3-contributor differ/);
+  assert.match(verify(catalogFile).stderr, /^The prompts for openrouter\/meta\/muse-ember-1\.1 differ/);
   assert.equal(build('show').status, 0);
   edit(models => { models.get(muse.slug).supported_reasoning_levels[0].effort = 'none'; });
   result = verify(catalogFile);
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /^openrouter\/meta\/muse-spark-1\.3-contributor differs from the repository in supported_reasoning_levels;/);
+  assert.match(result.stderr, /^openrouter\/meta\/muse-ember-1\.1 differs from the repository in supported_reasoning_levels;/);
   assert.equal(build('show').status, 0);
   edit(models => { models.get(deepseek.slug)[suffixField] = 'ultra-spark.md'; });
   result = verify(catalogFile);
