@@ -318,7 +318,7 @@ codex --profile unified-openrouter \
 | Model | Slug | Context | Notes |
 | --- | --- | --- | --- |
 | **DeepSeek V4.1 Flash 1017** (default) | `deepseek/deepseek-v4.1-flash-1017` | 960,000 tokens | DeepSeek's own endpoint may train on its inputs; see [DeepSeek context window](#deepseek-context-window) |
-| **DeepSeek V4.1 Flash 1214** | `deepseek/deepseek-v4.1-flash-1214` | 960,000 tokens | Costs more than 1017; see [DeepSeek V4.1 Flash 1214](#deepseek-v41-flash-1214) |
+| **DeepSeek V4.1 Flash 1214** | `deepseek/deepseek-v4.1-flash-1214` | 960,000 tokens | DeepSeek's newer Flash release; see [DeepSeek V4.1 Flash 1214](#deepseek-v41-flash-1214) |
 | **DeepSeek V4.1 Flash 1017 · Ultra Spark** | `ultra-spark-private/deepseek-v4.1-flash-1017` | 960,000 tokens | Delegates to Muse Spark 1.3 workers, off endpoints that train; see [Ultra Spark mode](#ultra-spark-mode) |
 | **DeepSeek V4.1 Flash 1017 · Ultra Spark Contributor** | `ultra-spark/deepseek-v4.1-flash-1017` | 960,000 tokens | Delegates to Muse Contributor workers; see [Ultra Spark Contributor](#ultra-spark-contributor) |
 | **Muse Spark 1.3** | `openrouter/meta/muse-spark-1.3` | 1,048,576 tokens | Its endpoint does not train on its inputs; see [Muse Spark 1.3](#muse-spark-13) |
@@ -362,8 +362,7 @@ codex -m deepseek/deepseek-v4.1-flash-1017
 codex -m deepseek/deepseek-v4.1-flash-1214
 ```
 
-- **Price:** OpenRouter bills it at several times 1017's rate, and at twice its own base rate in two weekday windows.
-- **Endpoints:** OpenRouter serves it through Relace, Cloudflare and DeepSeek's own endpoint, which may train on prompts and completions, as for 1017.
+- **Endpoints:** OpenRouter serves it through many endpoints, each at its own price, as for 1017. DeepSeek's own endpoint among them may train on prompts and completions; pin the ones you want with `CODEX_ROUTER_PROVIDER_ORDER`.
 - **After an OpenAI or Claude model:** as for 1017, it runs only on an endpoint that does not collect data and that your OpenRouter settings allow; with none allowed, the router answers with its diagnostic.
 
 #### Muse Spark 1.3
