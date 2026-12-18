@@ -231,7 +231,7 @@ test('Ultra Spark is DeepSeek with a delegation policy that keeps thread history
   assert.match(policy, /Never fork this thread's history into a worker/);
 });
 
-test('non-training Ultra Spark is the same entry and policy with Muse Spark 1.3 workers', () => {
+test('Ultra Spark is the Ultra Spark Ember entry and policy with Muse Spark 1.3 workers', () => {
   const identity = ['slug', 'display_name', 'description', suffixField, 'base_instructions', 'model_messages'];
   const settings = entry => Object.fromEntries(Object.entries(entry).filter(([key]) => !identity.includes(key)));
   assert.equal(ultraSparkPrivate.slug, 'ultra-spark-private/deepseek-v4.1-flash-1017');
@@ -239,18 +239,14 @@ test('non-training Ultra Spark is the same entry and policy with Muse Spark 1.3 
   assert.match(ultraSparkPrivate.description, /do not train on inputs/);
   assert.deepEqual(settings(ultraSparkPrivate), settings(ultraSpark));
   assert.equal(ultraSparkPrivate[suffixField], 'ultra-spark-private.md');
-  // The two policies differ only in the worker model and what workers may be given.
-  const read = name => readFileSync(join(root, 'prompts', name), 'utf8').split('\n');
-  const contributor = read('ultra-spark.md');
-  const nonTraining = read('ultra-spark-private.md');
-  assert.equal(nonTraining.length, contributor.length);
-  const changed = contributor.flatMap((line, index) => (line === nonTraining[index] ? [] : [index]));
-  for (const index of changed) {
-    const swapped = contributor[index].replaceAll(muse.slug, museStandard.slug);
-    if (swapped !== nonTraining[index]) assert.match(contributor[index], /^- Never give workers secrets/);
-  }
-  assert.ok(!nonTraining.join('\n').includes(muse.slug));
-  assert.match(nonTraining.join('\n'), new RegExp(`model: "${museStandard.slug.replaceAll('.', '\\.')}"`));
+  // The two policies differ only in the worker model.
+  const read = name => readFileSync(join(root, 'prompts', name), 'utf8');
+  const ember = read('ultra-spark.md');
+  const standard = read('ultra-spark-private.md');
+  assert.equal(standard, ember.replaceAll(muse.slug, museStandard.slug));
+  assert.doesNotMatch(standard, /Contributor/);
+  assert.ok(!standard.includes(muse.slug));
+  assert.match(standard, new RegExp(`model: "${museStandard.slug.replaceAll('.', '\\.')}"`));
 });
 
 test('catalog builds append an entry suffix and omit the router-only field from Codex', t => {
