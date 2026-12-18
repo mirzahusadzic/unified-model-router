@@ -137,6 +137,9 @@ test('DeepSeek V4.1 Flash 1214 takes the 1017 entry\'s settings under its own na
   const settings = entry => Object.fromEntries(Object.entries(entry).filter(([key]) => !identity.includes(key)));
   assert.equal(flash1214.slug, 'deepseek/deepseek-v4.1-flash-1214');
   assert.equal(flash1214.display_name, 'DeepSeek V4.1 Flash 1214');
+  // The picker shows the description, so it names this release, not 1017.
+  assert.equal(flash1214.description, deepseek.description.replace('Flash 1017', 'Flash 1214'));
+  assert.match(flash1214.description, /^DeepSeek V4\.1 Flash 1214 through OpenRouter;/);
   assert.equal(flash1214.visibility, 'list');
   assert.deepEqual(settings(flash1214), settings(deepseek));
   assert.equal(deepseek.slug, 'deepseek/deepseek-v4.1-flash-1017');
@@ -167,6 +170,7 @@ test('GPT-6.3 Astra on OpenRouter takes Sol\'s terms under its own name', () => 
   const astra = readEntry('openai/gpt-astra-openrouter.json');
   assert.equal(astra.slug, 'openrouter/openai/gpt-6.3-astra');
   assert.equal(astra.display_name, 'GPT-6.3 Astra (OpenRouter)');
+  assert.equal(astra.description, 'OpenAI GPT-6.3 Astra through OpenRouter, billed to OpenRouter credit, separate from the native gpt-6.3-astra');
   assert.equal(astra.visibility, 'list');
   assert.equal(astra.context_window, 272000);
   assert.deepEqual(astra.supported_reasoning_levels.map(level => level.effort), ['low', 'medium', 'high', 'xhigh', 'max']);
