@@ -156,7 +156,7 @@ test('installs with a key file, and fails without a key when it cannot prompt', 
       'ultra-spark-private/deepseek-v4.1-flash-1214', 'ultra-spark/deepseek-v4.1-flash-1214',
       'openrouter/meta/muse-spark-1.3',
       'openrouter/meta/muse-ember-1.1',
-      'openrouter/openai/gpt-6.2-sol', 'openrouter/openai/gpt-6.3-astra', 'openrouter/openai/gpt-6-luna',
+      'openrouter/openai/gpt-6.2-sol', 'openrouter/openai/gpt-6.3-astra', 'openrouter/openai/gpt-6.1-terra', 'openrouter/openai/gpt-6-luna',
       'anthropic/claude-fable-5-2', 'anthropic/claude-opus-5-5', 'anthropic/claude-sonnet-5-5']) {
       assert.match(summary, new RegExp(`^ {4}codex -m ${slug.replaceAll('.', '\\.')}\\r?$`, 'm'));
     }

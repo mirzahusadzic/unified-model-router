@@ -36,7 +36,7 @@ test('checked-in OpenRouter entries carry the rendered maintained prompts', () =
       checked += 1;
     }
   }
-  assert.equal(checked, 16);
+  assert.equal(checked, 17);
 });
 
 test('OpenRouter prompts never mention Codex tools that OpenRouter threads lack', () => {
@@ -204,6 +204,23 @@ test('GPT-6.3 Astra on OpenRouter takes Sol\'s terms under its own name', () => 
   assert.equal(astra.default_reasoning_level, 'low');
   assert.equal(astra.supports_search_tool, false);
   assert.equal(astra.supports_parallel_tool_calls, false);
+});
+
+test('GPT-6.1 Terra on OpenRouter keeps its own name, and can turn its reasoning off', () => {
+  const terra = readEntry('openai/gpt-terra-openrouter.json');
+  assert.equal(terra.slug, 'openrouter/openai/gpt-6.1-terra');
+  assert.equal(terra.display_name, 'GPT-6.1 Terra (OpenRouter)');
+  assert.equal(terra.description, 'OpenAI GPT-6.1 Terra through OpenRouter, billed to OpenRouter credit, separate from the native gpt-6.1-terra');
+  assert.equal(terra.visibility, 'list');
+  assert.equal(terra.context_window, 272000);
+  assert.equal(terra.max_context_window, 872000);
+  // OpenRouter lists `none` for it, with reasoning optional.
+  assert.deepEqual(terra.supported_reasoning_levels.map(level => level.effort), ['none', 'low', 'medium', 'high', 'xhigh', 'max']);
+  // The native model's default.
+  assert.equal(terra.default_reasoning_level, 'low');
+  assert.equal(terra.supports_search_tool, false);
+  // OpenRouter lists no parallel_tool_calls parameter for it.
+  assert.equal(terra.supports_parallel_tool_calls, false);
 });
 
 test('GPT-6 Luna on OpenRouter keeps its own name, and can turn its reasoning off', () => {
@@ -378,7 +395,7 @@ test('verify-catalog checks router entries against the repository and reports wh
   assert.equal(verify(catalogFile).status, 0, verify(catalogFile).stderr);
   const shown = verify('--report', catalogFile);
   assert.equal(shown.stdout, 'Router models: anthropic/claude-fable-5-2, anthropic/claude-opus-5-5, anthropic/claude-sonnet-5-5, '
-    + `${deepseek.slug}, deepseek/deepseek-v4.1-flash-1214, ${ultraSpark.slug}, ultra-spark/deepseek-v4.1-flash-1214, ${ultraSparkPrivate.slug}, ultra-spark-private/deepseek-v4.1-flash-1214, ${muse.slug}, ${museStandard.slug}, openrouter/openai/gpt-6.3-astra, openrouter/openai/gpt-6-luna, openrouter/openai/gpt-6.2-sol\n`
+    + `${deepseek.slug}, deepseek/deepseek-v4.1-flash-1214, ${ultraSpark.slug}, ultra-spark/deepseek-v4.1-flash-1214, ${ultraSparkPrivate.slug}, ultra-spark-private/deepseek-v4.1-flash-1214, ${muse.slug}, ${museStandard.slug}, openrouter/openai/gpt-6.3-astra, openrouter/openai/gpt-6-luna, openrouter/openai/gpt-6.2-sol, openrouter/openai/gpt-6.1-terra\n`
     + 'Router models usable by name: openrouter/anthropic/claude-opus-5.5, openrouter/anthropic/claude-sonnet-5.5\n'
     + 'Native OpenAI models: 1 in /model (require a ChatGPT plan)\n');
   assert.equal(build('hide').status, 0);

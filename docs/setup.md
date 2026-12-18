@@ -327,6 +327,7 @@ codex --profile unified-openrouter \
 | **Muse Ember 1.1** | `openrouter/meta/muse-ember-1.1` | 1,048,576 tokens | A lightweight Muse; its endpoint does not train on its inputs; see [Muse Ember 1.1](#muse-ember-11) |
 | **GPT-6.2 Sol (OpenRouter)** | `openrouter/openai/gpt-6.2-sol` | 272,000 up to 872,000 tokens | Billed to OpenRouter credit, beside the native model; see [GPT-6.2 Sol](#gpt-62-sol) |
 | **GPT-6.3 Astra (OpenRouter)** | `openrouter/openai/gpt-6.3-astra` | 272,000 up to 872,000 tokens | Billed to OpenRouter credit, beside the native model; see [GPT-6.3 Astra](#gpt-63-astra) |
+| **GPT-6.1 Terra (OpenRouter)** | `openrouter/openai/gpt-6.1-terra` | 272,000 up to 872,000 tokens | Billed to OpenRouter credit, beside the native model; see [GPT-6.1 Terra](#gpt-61-terra) |
 | **GPT-6 Luna (OpenRouter)** | `openrouter/openai/gpt-6-luna` | 272,000 up to 872,000 tokens | Billed to OpenRouter credit, beside the native model; see [GPT-6 Luna](#gpt-6-luna) |
 | **Claude Fable 5.2** | `anthropic/claude-fable-5-2` | 1,000,000 tokens | Anthropic's API or OpenRouter, as for Sonnet; see [Claude Fable 5.2](#claude-fable-52) |
 | **Claude Opus 5.5** | `anthropic/claude-opus-5-5` | 1,000,000 tokens | Anthropic's API or OpenRouter, as for Sonnet |
@@ -402,6 +403,16 @@ A session that uses it counts as an OpenAI session: it stays off the training ti
 
 ```sh
 codex -m openrouter/openai/gpt-6.3-astra
+```
+
+Its sessions count as OpenAI sessions, as Sol's do, and the same guardrails apply.
+
+#### GPT-6.1 Terra
+
+[`catalog/openai/gpt-terra-openrouter.json`](../catalog/openai/gpt-terra-openrouter.json) adds `openrouter/openai/gpt-6.1-terra`, separate from the native `gpt-6.1-terra`, on the same terms as GPT-6.2 Sol: OpenRouter credit, 272,000 tokens of context up to 872,000, and no parallel tool calls. It offers `none` through `max` (default `low`, as the native model); at `none` it spends no reasoning tokens.
+
+```sh
+codex -m openrouter/openai/gpt-6.1-terra
 ```
 
 Its sessions count as OpenAI sessions, as Sol's do, and the same guardrails apply.

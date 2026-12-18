@@ -351,6 +351,8 @@ Start Codex with a model, or switch with /model:
     codex -m openrouter/openai/gpt-6.2-sol
   GPT-6.3 Astra (OpenRouter)
     codex -m openrouter/openai/gpt-6.3-astra
+  GPT-6.1 Terra (OpenRouter)
+    codex -m openrouter/openai/gpt-6.1-terra
   GPT-6 Luna (OpenRouter)
     codex -m openrouter/openai/gpt-6-luna
   Claude Fable 5.2
