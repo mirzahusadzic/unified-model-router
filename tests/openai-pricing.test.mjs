@@ -11,7 +11,11 @@ process.env.CODEX_ROUTER_ENV_FILE = join(tmpdir(), 'openai-pricing-test-missing.
 process.env.CODEX_ROUTER_TOKEN = 'c'.repeat(64);
 process.env.CODEX_ROUTER_LOG_LEVEL = 'error';
 const logged = [];
-mock.method(console, 'error', line => logged.push(JSON.parse(line)));
+// Only the router's own log lines: Node 20 and 22 also print an experimental
+// warning for MockTimers through console.error.
+mock.method(console, 'error', line => {
+  if (String(line).startsWith('{')) logged.push(JSON.parse(line));
+});
 const { costStream, openaiPrices, parsePrices, responseCost } = await import('../router/openai-pricing.mjs');
 
 const luna = { id: 'openai/gpt-6-luna', pricing: { prompt: '0.0000001', completion: '0.0000005', input_cache_read: '0.00000001',
