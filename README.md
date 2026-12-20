@@ -15,7 +15,7 @@ A loopback-only Responses API router: local programs get one endpoint for OpenAI
 - **Privacy boundaries:** After an OpenAI, Claude, or Ultra Spark model, a session reaches only the OpenRouter endpoints that OpenRouter's records count as not collecting data, and a model an operator lists as training-tier cannot join it.
 - **Provider compatibility:** Repairs reasoning and tool history, handles DeepSeek JSON-mode structured output, normalizes problematic tool arguments, and never silently substitutes models.
 - **Resilient streaming:** Bounded recovery for OpenRouter and Anthropic, context-overflow signaling for Codex compaction, router diagnostics, and disconnect cancellation.
-- **Router-run web search:** Every model except native OpenAI ones searches through OpenRouter, and the results stay in the thread for later turns.
+- **Router-run web search:** Models on OpenRouter and Claude search through OpenRouter, and the results stay in the thread for later turns; native OpenAI models and requests on OpenAI's API keep OpenAI's own search.
 - **Local operations:** Loopback binding, token authentication, private credential storage, launchd/systemd/Windows startup, backups, verifiers, and daemon version pinning.
 - **Minimal footprint:** Node.js 20+, zero npm runtime dependencies.
 
@@ -60,17 +60,13 @@ config:
         --fill: color-mix(in srgb, var(--ring) 30%, var(--knock));
         background: var(--fill) !important; border-radius: 4px;
         box-shadow: 0 0 0 5px var(--fill), 0 0 0 7px var(--ring); }
-        .label[data-id^="L_CX_RT_"] .labelBkg {
-        --ring: #2e9e5b; }
         .label[data-id^="L_TOP_ORB_"] .labelBkg {
         --ring: #4d6bfe; }
         .label[data-id^="L_TOP_AN_"] .labelBkg {
         --ring: #d97757; }
-        .label[data-id^="L_TOP_OA_"] .labelBkg {
+        .label[data-id^="L_TOP_OA_"] .labelBkg,
+        .label[data-id^="L_TOP_OAPI_"] .labelBkg {
         --ring: #b5bcc6; }
-        .label[data-id^="L_TOP_NO_"] .labelBkg,
-        .label[data-id^="L_OR_CD_"] .labelBkg {
-        --ring: #c94a4a; }
         .edgeLabel p, .edgeLabel span, .edgeLabel text {
         --halo: var(--fill, var(--vscode-editor-background,
         var(--bgColor-default,
@@ -86,22 +82,26 @@ flowchart TB
         direction LR
         CX["<b>Codex and local callers</b><br/>one Responses API endpoint"]
         RT["<b>Unified Model Router</b><br/>127.0.0.1, local token<br/>names what served, on request"]
+        NO["<b>HTTP 409, nothing sent</b><br/>refused by isolation: a model the<br/>router declares training-tier, in a<br/>protected session or under deny"]
     end
     OA["<b>ChatGPT Codex backend</b><br/>native models"]
+    OAPI["<b>OpenAI API</b><br/>OpenAI's models, with an API key,<br/>for callers other than Codex"]
     AN["<b>Anthropic API</b><br/>Claude, with an API key"]
-    NO["<b>HTTP 409, nothing sent</b><br/>a model the router declares<br/>training-tier, in a protected<br/>session or under deny"]
+    FB("Claude or an OpenAI model<br/>when its API refuses the key,<br/>credits or a limit; never<br/>with Fallback:#160;none")
     subgraph ORB["OpenRouter and its endpoints, each with its recorded data policy"]
         direction LR
         OR["<b>OpenRouter</b><br/>under <code>data_collection: deny</code>,<br/>only endpoints recorded as<br/>not collecting data"]
-        CD["<b>Recorded as collecting data</b><br/>excluded by OpenRouter's<br/>records, never by name"]
+        CD["<b>Recorded as collecting data</b><br/>reached only without deny;<br/>excluded by OpenRouter's<br/>records, never by name"]
     end
-    CX -->|"Responses API"| RT
+    CX --> RT
     TOP -->|"native models"| OA
+    TOP -->|"openrouter/openai/ with an OpenAI key, except Codex"| OAPI
     TOP -->|"anthropic/ with an Anthropic key"| AN
-    TOP -->|"Astra, Sol, Terra, Luna, DeepSeek, Ultra Spark, Muse and other models, web search, and Claude when the router has no Anthropic key; protected requests carry the deny policy"| ORB
-    TOP -.->|"Claude when Anthropic refuses the key, credits or a limit; never with Fallback:#160;none"| ORB
-    TOP --x|"refused by isolation"| NO
-    OR -.->|"only without deny"| CD
+    TOP -->|"Astra, Sol, Terra, Luna for Codex or without an OpenAI key, DeepSeek, Ultra Spark, Muse and other models, web search, and Claude when the router has no Anthropic key; protected requests carry the deny policy"| ORB
+    TOP -.- FB
+    FB -.-> ORB
+    RT --x NO
+    OR -.-> CD
     AN ~~~ ORB
 
     classDef default fill:#8a96a82e,stroke:#8a96a8,stroke-width:1px
@@ -111,17 +111,19 @@ flowchart TB
     classDef endpoints fill:#e3a0080d,stroke:#e3a008,stroke-width:1px
     classDef openai fill:#b5bcc633,stroke:#b5bcc6,stroke-width:2px
     classDef anthropic fill:#d977574d,stroke:#d97757,stroke-width:2px
+    classDef fallback fill:#4d6bfe4d,stroke:#4d6bfe,stroke-width:2px
     classDef refused fill:#c94a4a4d,stroke:#c94a4a,stroke-width:2px
     classDef excluded fill:#c94a4a14,stroke:#c94a4a,stroke-width:2px,stroke-dasharray:6 4
     class TOP row
     class RT router
     class OR openrouter
     class ORB endpoints
-    class CX,OA openai
+    class CX,OA,OAPI openai
     class AN anthropic
+    class FB fallback
     class NO refused
     class CD excluded
-    linkStyle 5 stroke:#c94a4a,stroke-width:2px
+    linkStyle 7 stroke:#c94a4a,stroke-width:2px
 ```
 
 <p align="center"><em>All requests go through the router; labels show the route. A dotted line is a path taken only on that condition, and a line ending in a cross is a refusal that sends nothing on.</em></p>
@@ -146,7 +148,7 @@ node install.mjs --verify
 
 | Key | Serves |
 | --- | --- |
-| OpenRouter (required) | DeepSeek, Ultra Spark, Muse, and other OpenRouter models; Claude without an Anthropic key, or as its fallback; web search for every model except native OpenAI ones |
+| OpenRouter (required) | DeepSeek, Ultra Spark, Muse, and other OpenRouter models; Claude without an Anthropic key, or as its fallback; web search for models on OpenRouter and for Claude |
 | Anthropic (optional) | Claude on Anthropic's API first; a thread keeps the route it started on ([which key when](docs/routing.md#claudes-two-routes)) |
 | OpenAI API (optional) | OpenAI's models on OpenAI's API for programs other than Codex, which stays on OpenRouter |
 | ChatGPT login | Native OpenAI models |

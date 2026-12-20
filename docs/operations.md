@@ -219,7 +219,7 @@ logs | jq -c 'select(.event == "anthropic.refused")
 | To find out | Look for |
 | --- | --- |
 | Why was a request refused with HTTP 409? | `session.provider_isolation`: the recorded and requested sides; `data_policy.refused`: a training-tier model under the deny data policy; `session.subagent_model_mismatch`: an Ultra Spark lead's spawned thread asked for a model other than its worker model |
-| Were session records lost? | `session.isolation_persist_failed`, `session.isolation_load_failed`: sides not saved, or not read at startup, so sessions start without one, Ultra Spark sessions included (see Troubleshooting); `claude.routes_persist_failed`, `claude.routes_load_failed`: the same for Claude routes, so sessions pick their route again; `claude.efforts_persist_failed`, `claude.efforts_load_failed`: the same for Claude effort records, so a thread's next effort change restarts its cache |
+| Were session records lost? | `session.isolation_persist_failed`, `session.isolation_load_failed`: sides not saved, or not read at startup, so sessions start without one, Ultra Spark sessions included (see Troubleshooting); `claude.routes_persist_failed`, `claude.routes_load_failed`, `openai.routes_persist_failed`, `openai.routes_load_failed`: the same for Claude's routes and those of OpenAI's models, so sessions pick their route again; `claude.efforts_persist_failed`, `claude.efforts_load_failed`: the same for Claude effort records, so a thread's next effort change restarts its cache |
 
 ```sh
 logs | jq -c 'select(.event == "session.provider_isolation")

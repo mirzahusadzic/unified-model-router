@@ -124,8 +124,9 @@ OPENAI_API_KEY=<OpenAI API key>
 | A new thread from another program | OpenAI's API with `OPENAI_API_KEY`, otherwise OpenRouter |
 | A request from Codex, which sends an `originator` header | OpenRouter |
 | A request that pins OpenRouter endpoints or sends OpenRouter's `provider` preferences | OpenRouter |
-| A thread that already ran | The same route |
-| OpenAI refuses the key, the credits, or the model | OpenRouter, for that thread from then on and for every such request in the next hour |
+| A thread that already ran | The same route; adding the key does not move a thread off OpenRouter |
+| A request from Codex, a pin or `provider` in a thread on OpenAI's API | OpenRouter, for that thread from then on |
+| OpenAI refuses the key, the credits, or the model | OpenRouter, for that thread from then on and for every such request in the next hour, or until the router restarts |
 | OpenAI rate-limits | OpenAI's API; the 429 passes through with its `retry-after` |
 
 The request is already in OpenAI's format, so little changes on the way:
@@ -133,7 +134,7 @@ The request is already in OpenAI's format, so little changes on the way:
 - **Why threads stay put:** Prompt caches and OpenAI's encrypted reasoning belong to the route that made them. Each session's route, without content, stays in `unified-router/openai-routes.json` for 30 days after its last request.
 - **The request:** It goes as sent, apart from what native models also lose: Claude's thinking and plaintext reasoning. `store` is `false` unless the caller sets it, so OpenAI keeps no stored response, and OpenAI's own `web_search` tool runs there, at OpenAI's price.
 - **Fallback:** A refusal no retry fixes sends the same request to OpenRouter, and `openai.refused` logs it. With `X-Codex-Router-Fallback: none`, or without an OpenRouter key, it ends in HTTP 502 with `error.code` `openai_refused` instead; other errors pass through as OpenAI sent them.
-- **Cost:** OpenAI's API names no cost, so the router adds `usage.cost`, in US dollars, to a streamed response's final event, as OpenRouter's responses carry. OpenRouter lists OpenAI's models at OpenAI's own prices, and the router reads that public list, without a key, once a day. Cached input, cache writes, web searches and the higher rates for long prompts are priced; a response on another service tier, or one that used another hosted tool, gets no cost.
+- **Cost:** OpenAI's API names no cost, so the router adds `usage.cost`, in US dollars, to a streamed response's final event, as OpenRouter's responses carry. OpenRouter lists OpenAI's models at OpenAI's own prices, and the router reads that public list, without a key, once a day: the first use waits up to 15 seconds for it, and a later refresh runs while the held prices keep answering. Cached input, cache writes, web searches and the higher rates for long prompts are priced; a response on another service tier, or one that used another hosted tool, gets no cost.
 - **Training:** OpenAI does not train on API inputs unless the organization opts in to sharing them. A session that uses an OpenAI model counts as an OpenAI session on either route, and the deny data policy adds nothing on OpenAI's API.
 - **Codex's header:** The `originator` header is Codex's own declaration, so it keeps Codex off the key by default; it does not stop a program that leaves it out.
 
@@ -141,7 +142,7 @@ The request is already in OpenAI's format, so little changes on the way:
 
 ### Web search
 
-Native OpenAI models keep Codex's hosted search. For OpenRouter models and Claude, on either route, the router runs search itself through OpenRouter, so it needs the OpenRouter key; a search costs about one to two cents, depending on the model.
+Native OpenAI models keep Codex's hosted search, and requests on OpenAI's API run OpenAI's own `web_search`. For models on OpenRouter and for Claude, on either route, the router runs search itself through OpenRouter, so it needs the OpenRouter key; a search costs about one to two cents, depending on the model.
 
 How a search runs, from the call to later turns:
 
