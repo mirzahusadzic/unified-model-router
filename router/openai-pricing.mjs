@@ -9,7 +9,9 @@ import { isObject, sseEvents } from './common.mjs';
 import { logEvent } from './config.mjs';
 import { finalEvent, withEventData } from './served-by.mjs';
 
+// A socket idle for 10 seconds ends the fetch, and so does the deadline.
 const listTimeoutMs = 10000;
+const listDeadlineMs = 15000;
 const maxListBytes = 16 * 1024 * 1024;
 const refreshMs = 24 * 60 * 60 * 1000;
 // After a failed fetch, the prices already held stay in use, and the list is
@@ -50,62 +52,82 @@ export function parsePrices(list) {
   return prices;
 }
 
+// One fetch, settled once: by the list, or by null on a failure, after the
+// size bound, or at the deadline, which holds even while bytes keep arriving.
 function fetchPrices() {
   return new Promise(resolve => {
-    const request = https.request({
-      hostname: 'openrouter.ai',
-      path: '/api/v1/models',
-      method: 'GET',
-      headers: { accept: 'application/json' },
-      timeout: listTimeoutMs,
-    }, response => {
-      const chunks = [];
-      let bytes = 0;
-      response.on('data', chunk => {
-        const data = Buffer.from(chunk);
-        bytes += data.length;
-        if (bytes <= maxListBytes) chunks.push(data);
+    let request;
+    let deadline;
+    const settle = value => {
+      clearTimeout(deadline);
+      resolve(value);
+    };
+    try {
+      request = https.request({
+        hostname: 'openrouter.ai',
+        path: '/api/v1/models',
+        method: 'GET',
+        headers: { accept: 'application/json' },
+        timeout: listTimeoutMs,
+      }, response => {
+        const chunks = [];
+        let bytes = 0;
+        response.on('data', chunk => {
+          const data = Buffer.from(chunk);
+          bytes += data.length;
+          if (bytes <= maxListBytes) {
+            chunks.push(data);
+            return;
+          }
+          request.destroy();
+          settle(null);
+        });
+        response.on('end', () => {
+          if (response.statusCode !== 200 || bytes > maxListBytes) {
+            settle(null);
+            return;
+          }
+          try {
+            const prices = parsePrices(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+            settle(prices.size > 0 ? prices : null);
+          } catch {
+            settle(null);
+          }
+        });
+        response.on('error', () => settle(null));
+        response.on('close', () => settle(null));
       });
-      response.on('end', () => {
-        if (response.statusCode !== 200 || bytes > maxListBytes) {
-          resolve(null);
-          return;
-        }
-        try {
-          const prices = parsePrices(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-          resolve(prices.size > 0 ? prices : null);
-        } catch {
-          resolve(null);
-        }
-      });
-      response.on('error', () => resolve(null));
-    });
+    } catch {
+      settle(null);
+      return;
+    }
+    deadline = setTimeout(() => request.destroy(new Error('Price list request timed out')), listDeadlineMs);
     request.on('timeout', () => request.destroy(new Error('Price list request timed out')));
-    request.on('error', () => resolve(null));
+    request.on('error', () => settle(null));
     request.end();
   });
 }
 
-// The prices, fetched on first use and again after a day; null until a fetch
-// succeeds. Concurrent callers share one fetch.
+// The prices: fetched on first use, which waits for them, and refreshed after
+// a day in the background while the held prices keep answering; null until a
+// fetch succeeds. Concurrent callers share one fetch.
 export function openaiPrices() {
   const now = Date.now();
-  if (priced.loading) return priced.loading;
-  if ((priced.prices && now - priced.loadedAt < refreshMs) || now - priced.failedAt < retryMs) {
-    return Promise.resolve(priced.prices);
+  const fresh = priced.prices && now - priced.loadedAt < refreshMs;
+  if (!fresh && !priced.loading && now - priced.failedAt >= retryMs) {
+    priced.loading = fetchPrices().then(prices => {
+      if (prices) {
+        priced.prices = prices;
+        priced.loadedAt = Date.now();
+      } else {
+        priced.failedAt = Date.now();
+        logEvent('error', 'openai.prices_unavailable', { held: Boolean(priced.prices) });
+      }
+      priced.loading = null;
+      return priced.prices;
+    });
   }
-  priced.loading = fetchPrices().then(prices => {
-    if (prices) {
-      priced.prices = prices;
-      priced.loadedAt = Date.now();
-    } else {
-      priced.failedAt = Date.now();
-      logEvent('error', 'openai.prices_unavailable', { held: Boolean(priced.prices) });
-    }
-    priced.loading = null;
-    return priced.prices;
-  });
-  return priced.loading;
+  return priced.prices ? Promise.resolve(priced.prices) : priced.loading ?? Promise.resolve(null);
 }
 
 // The cost of a final response at the model's rates, or null when the

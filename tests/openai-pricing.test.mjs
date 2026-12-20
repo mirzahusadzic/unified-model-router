@@ -70,10 +70,16 @@ test('a response is priced from its usage: cached reads, cache writes, searches,
 function fakeOpenRouter(t, behaviors) {
   const requests = [];
   t.mock.method(https, 'request', (options, onResponse) => {
+    const behavior = behaviors.shift();
+    if (behavior === 'throw') throw new Error('bad options');
     const request = new EventEmitter();
-    requests.push(options);
-    request.destroy = error => queueMicrotask(() => request.emit('error', error));
-    request.end = () => queueMicrotask(() => behaviors.shift()(request, onResponse));
+    requests.push({ options, destroyed: false });
+    const record = requests.at(-1);
+    request.destroy = error => {
+      record.destroyed = true;
+      queueMicrotask(() => request.emit('error', error ?? new Error('destroyed')));
+    };
+    request.end = () => queueMicrotask(() => behavior(request, onResponse));
     return request;
   });
   return requests;
@@ -84,15 +90,32 @@ const respond = (status, body) => (_request, onResponse) => {
   onResponse(response);
   response.end(body);
 };
+// A response that keeps a byte arriving every few seconds and never ends.
+let trickling;
+const trickle = (_request, onResponse) => {
+  trickling = new PassThrough();
+  trickling.statusCode = 200;
+  onResponse(trickling);
+};
+const settled = async (done, ticks = 50) => {
+  for (let tick = 0; tick < ticks && !done(); tick += 1) await new Promise(resolve => setImmediate(resolve));
+  assert.ok(done());
+};
 
-test('the price list is fetched once a day, shared while in flight, retried ten minutes after a failure, and kept when a refresh fails', async t => {
-  let now = Date.parse('2026-12-20T20:00:00Z');
-  t.mock.method(Date, 'now', () => now);
+test('the price list is fetched on first use, refreshed daily behind the held prices, and bounded in time and size', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.parse('2026-12-20T20:00:00Z') });
+  const minutes = count => t.mock.timers.tick(count * 60 * 1000);
   const list = JSON.stringify({ data: [luna] });
   const requests = fakeOpenRouter(t, [
     respond(500, 'unavailable'),
     respond(200, list),
-    respond(200, 'x'.repeat(16 * 1024 * 1024 + 1)),
+    trickle,
+    (_request, onResponse) => {
+      const response = new PassThrough();
+      response.statusCode = 200;
+      onResponse(response);
+      for (let mib = 0; mib < 17; mib += 1) response.write(Buffer.alloc(1024 * 1024));
+    },
     respond(200, '{"data":'),
     respond(200, JSON.stringify({ data: [] })),
     (_request, onResponse) => {
@@ -101,14 +124,22 @@ test('the price list is fetched once a day, shared while in flight, retried ten 
       onResponse(response);
       response.emit('error', new Error('reset'));
     },
+    (_request, onResponse) => {
+      const response = new PassThrough();
+      response.statusCode = 200;
+      onResponse(response);
+      response.destroy();
+    },
     request => request.emit('timeout'),
     request => request.emit('error', new Error('refused')),
+    'throw',
   ]);
-  const minutes = count => { now += count * 60 * 1000; };
+  const failures = () => logged.filter(entry => entry.event === 'openai.prices_unavailable').length;
+  // The first use waits for its fetch; a failure answers null, and the next fetch waits ten minutes.
   assert.equal(await openaiPrices(), null);
-  assert.deepEqual(requests[0], { hostname: 'openrouter.ai', path: '/api/v1/models', method: 'GET',
+  assert.deepEqual(requests[0].options, { hostname: 'openrouter.ai', path: '/api/v1/models', method: 'GET',
     headers: { accept: 'application/json' }, timeout: 10000 });
-  assert.deepEqual(logged.at(-1), { ...logged.at(-1), event: 'openai.prices_unavailable', held: false });
+  assert.equal(logged.at(-1).held, false);
   minutes(5);
   assert.equal(await openaiPrices(), null);
   assert.equal(requests.length, 1);
@@ -120,13 +151,31 @@ test('the price list is fetched once a day, shared while in flight, retried ten 
   minutes(23 * 60);
   assert.equal(await openaiPrices(), first);
   assert.equal(requests.length, 2);
-  // Each failed refresh keeps the prices held, and the next waits ten minutes.
-  for (let failure = 0; failure < 6; failure += 1) {
-    minutes(failure === 0 ? 61 : 11);
-    assert.equal(await openaiPrices(), first);
-    assert.equal(logged.at(-1).held, true);
+  // After a day, the held prices answer at once while one refresh runs, and
+  // the deadline ends a refresh whose bytes keep arriving.
+  minutes(61);
+  const atOnce = () => Promise.race([openaiPrices(), new Promise(resolve => setImmediate(() => resolve('waiting')))]);
+  assert.equal(await atOnce(), first);
+  assert.equal(await atOnce(), first);
+  assert.equal(requests.length, 3);
+  for (let second = 0; second < 14; second += 1) {
+    trickling.write('x');
+    t.mock.timers.tick(1000);
   }
-  assert.equal(requests.length, 8);
+  assert.equal(requests[2].destroyed, false);
+  t.mock.timers.tick(1000);
+  assert.equal(requests[2].destroyed, true);
+  await settled(() => failures() === 2);
+  assert.equal(logged.at(-1).held, true);
+  // A body past the size bound ends the fetch at once; so do the other failures. The held prices stay.
+  for (let failure = 3; failure <= 10; failure += 1) {
+    minutes(11);
+    assert.equal(await openaiPrices(), first);
+    await settled(() => failures() === failure);
+  }
+  assert.equal(requests[3].destroyed, true);
+  assert.equal(requests.length, 10);
+  assert.equal(await openaiPrices(), first);
 });
 
 async function streamed(stream, chunks) {
