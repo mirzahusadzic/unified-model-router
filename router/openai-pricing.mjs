@@ -5,7 +5,7 @@
 import https from 'node:https';
 import { Transform } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
-import { isObject, sseEvents } from './common.mjs';
+import { isObject, maxEventLineChars, sseEvents } from './common.mjs';
 import { logEvent } from './config.mjs';
 import { finalEvent, withEventData } from './served-by.mjs';
 
@@ -159,8 +159,16 @@ export function responseCost(model, response) {
 export function costStream(upstreamModel, prices = openaiPrices) {
   const decoder = new StringDecoder('utf8');
   const buffered = { pending: '' };
+  let passThrough = false;
   const pass = async (stream, text) => {
-    for (const block of sseEvents(buffered, text)) {
+    // An event larger than the bound switches the stream to plain pass-through, without a cost.
+    if (passThrough) {
+      if (text) stream.push(text);
+      return;
+    }
+    const blocks = sseEvents(buffered, text);
+    passThrough = buffered.pending.length > maxEventLineChars;
+    for (const block of blocks) {
       const event = finalEvent(block);
       const cost = event ? responseCost((await prices())?.get(`openai/${upstreamModel}`), event.response) : null;
       if (cost === null) {
@@ -169,6 +177,10 @@ export function costStream(upstreamModel, prices = openaiPrices) {
       }
       event.response.usage.cost = cost;
       stream.push(withEventData(block, event));
+    }
+    if (passThrough) {
+      stream.push(buffered.pending);
+      buffered.pending = '';
     }
   };
   return new Transform({

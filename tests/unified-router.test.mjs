@@ -3725,15 +3725,19 @@ async function scannedWhile(run) {
   const split = String.prototype.split;
   const test = RegExp.prototype.test;
   const indexOf = String.prototype.indexOf;
+  const slice = String.prototype.slice;
   String.prototype.split = function counted(...args) { scanned += this.length; return split.apply(this, args); };
   RegExp.prototype.test = function counted(text) { scanned += String(text).length; return test.call(this, text); };
   String.prototype.indexOf = function counted(...args) { scanned += this.length; return indexOf.apply(this, args); };
+  // A slice of a string built up chunk by chunk first copies the whole of it.
+  String.prototype.slice = function counted(...args) { scanned += this.length; return slice.apply(this, args); };
   try {
     await run();
   } finally {
     String.prototype.split = split;
     RegExp.prototype.test = test;
     String.prototype.indexOf = indexOf;
+    String.prototype.slice = slice;
   }
   return scanned;
 }

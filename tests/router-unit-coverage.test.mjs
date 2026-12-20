@@ -884,6 +884,23 @@ test('served-by marks router-written finals unknown and skips lookup', async () 
   assert.equal(await servedBy.generationReport('resp-router-written'), null);
 });
 
+test('served-by passes an event past the size bound through unchanged, with what follows it', async () => {
+  const { maxEventLineChars } = await import('../router/common.mjs');
+  const oversized = `data: ${'x'.repeat(maxEventLineChars)}`;
+  const final = `data: ${JSON.stringify({ type: 'response.completed', response: { id: 'resp_after', status: 'completed' } })}\n\n`;
+  const stream = servedBy.servedByStream({ provider: 'OpenAI', route: 'openai', source: {} });
+  const out = [];
+  stream.on('data', chunk => out.push(chunk.toString()));
+  const ended = new Promise(resolve => stream.on('end', resolve));
+  // The oversized event goes out as soon as it passes the bound, not held for its end.
+  stream.write(oversized);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(out.join(''), oversized);
+  stream.end(final);
+  await ended;
+  assert.equal(out.join(''), oversized + final);
+});
+
 test('served-by ignores malformed final blocks and keeps other lines', async () => {
   const stream = servedBy.servedByStream({ provider: 'OpenAI', route: 'openai', source: {} });
   const raw = await collectStream(stream, [

@@ -8,7 +8,7 @@
 import https from 'node:https';
 import { Transform } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
-import { sseEvents } from './common.mjs';
+import { maxEventLineChars, sseEvents } from './common.mjs';
 import { openrouterApiKey } from './config.mjs';
 import { finalEventTypes } from './upstream.mjs';
 
@@ -135,8 +135,16 @@ export function withEventData(block, event) {
 export function servedByStream({ provider = null, route = null, endpoint = null, thinking = null, source = {} } = {}) {
   const decoder = new StringDecoder('utf8');
   const buffered = { pending: '' };
+  let passThrough = false;
   const pass = (stream, text) => {
-    for (const block of sseEvents(buffered, text)) {
+    // An event larger than the bound switches the stream to plain pass-through.
+    if (passThrough) {
+      if (text) stream.push(text);
+      return;
+    }
+    const blocks = sseEvents(buffered, text);
+    passThrough = buffered.pending.length > maxEventLineChars;
+    for (const block of blocks) {
       const event = finalEvent(block);
       if (!event) {
         stream.push(`${block}\n\n`);
@@ -149,6 +157,10 @@ export function servedByStream({ provider = null, route = null, endpoint = null,
       if (endpoint && source.upstreamFinal !== false) event.response.endpoint = endpoint;
       if (!provider && source.upstreamFinal !== false) rememberGeneration(event.response.id, source.generationId ?? event.response.id);
       stream.push(withEventData(block, event));
+    }
+    if (passThrough) {
+      stream.push(buffered.pending);
+      buffered.pending = '';
     }
   };
   return new Transform({

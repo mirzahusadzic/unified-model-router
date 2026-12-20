@@ -203,3 +203,45 @@ test('the cost step adds usage.cost to the final event and passes every other ev
   assert.equal(await streamed(costStream('gpt-6-luna', prices), [delta, final.trimEnd()]), delta + final.trimEnd());
   await assert.rejects(streamed(costStream('gpt-6-luna', async () => { throw new Error('broken'); }), [final]), /broken/);
 });
+
+test('the cost step reads a large event that arrives in many chunks once, and passes one past the bound through', async () => {
+  const prices = async () => parsePrices({ data: [luna] });
+  const final = text => event({ type: 'response.completed', response: { id: 'resp_big', status: 'completed',
+    output: [{ type: 'message', content: [{ type: 'output_text', text }] }], usage: usage(1000, 100) } });
+  // Work counts, not times: characters of the strings sliced or split while the event streams in 1 KiB chunks.
+  const work = async bytes => {
+    const body = final('x'.repeat(bytes));
+    const chunks = Array.from({ length: Math.ceil(body.length / 1024) }, (_, index) => body.slice(index * 1024, (index + 1) * 1024));
+    const slice = String.prototype.slice;
+    const split = String.prototype.split;
+    let scanned = 0;
+    String.prototype.slice = function counted(...args) { scanned += this.length; return slice.apply(this, args); };
+    String.prototype.split = function counted(...args) { scanned += this.length; return split.apply(this, args); };
+    try {
+      const output = await streamed(costStream('gpt-6-luna', prices), chunks);
+      assert.match(output, /"cost":0\.00015/);
+    } finally {
+      String.prototype.slice = slice;
+      String.prototype.split = split;
+    }
+    return scanned;
+  };
+  const small = await work(128 * 1024);
+  const large = await work(256 * 1024);
+  assert.ok(large < small * 3, `doubling the event took ${small} to ${large} scanned characters`);
+  // An unfinished event past the bound, and what follows it, pass through unchanged, without a cost.
+  const { maxEventLineChars } = await import('../router/common.mjs');
+  const oversized = `data: ${'x'.repeat(maxEventLineChars)}`;
+  const after = final('ok');
+  const stream = costStream('gpt-6-luna', prices);
+  const out = [];
+  stream.on('data', chunk => out.push(chunk.toString()));
+  const ended = new Promise(resolve => stream.on('end', resolve));
+  // The oversized event goes out as soon as it passes the bound, not held for its end.
+  stream.write(oversized);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(out.join(''), oversized);
+  stream.end(after);
+  await ended;
+  assert.equal(out.join(''), oversized + after);
+});

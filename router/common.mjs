@@ -23,14 +23,19 @@ export function routerRevision(entryFile) {
 }
 
 // Takes the complete events out of buffered SSE text. Only the text that
-// arrived since the last call is searched for the blank line that ends an
-// event, so an event that arrives in many chunks is scanned once, not once
-// per chunk.
+// arrived since the last call, after the last three characters before it, is
+// searched for the blank line that ends an event, and the buffer is read
+// whole only once one has, so an event that arrives in many chunks is
+// scanned and copied once, not once per chunk.
 export function sseEvents(buffered, text) {
-  const from = Math.max(0, buffered.pending.length - 3);
+  const probe = (buffered.tail ?? '') + text;
   buffered.pending += text;
-  if (!/\r?\n\r?\n/.test(buffered.pending.slice(from))) return [];
+  if (!/\r?\n\r?\n/.test(probe)) {
+    buffered.tail = probe.slice(-3);
+    return [];
+  }
   const events = buffered.pending.split(/\r?\n\r?\n/);
   buffered.pending = events.pop();
+  buffered.tail = buffered.pending.slice(-3);
   return events;
 }
