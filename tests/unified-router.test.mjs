@@ -3950,7 +3950,10 @@ test('upstreamHeaders reports missing keys and missing Codex auth without leakin
 });
 
 test('upstream routing helpers keep their contracts on odd inputs', async () => {
-  const { routeFor, upstreamModelFor, upstreamTrace, parseUpstreamError } = await import('../router/upstream.mjs');
+  const { routeFor, upstreamModelFor, upstreamTrace, parseUpstreamError, openaiRefusal } = await import('../router/upstream.mjs');
+  // An empty error code names nothing: the refusal takes its status, so it still falls back.
+  assert.equal(openaiRefusal(401, Buffer.from(JSON.stringify({ error: { code: '', type: '' } }))), 'http_401');
+  assert.equal(openaiRefusal(403, Buffer.from(JSON.stringify({ error: { code: '', type: 'invalid_request_error' } }))), 'invalid_request_error');
   assert.equal(routeFor(null).provider, 'openai');
   assert.equal(routeFor(undefined).provider, 'openai');
   assert.equal(routeFor('gpt-6-astra').provider, 'openai');

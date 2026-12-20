@@ -23,17 +23,28 @@ const rateNames = ['prompt', 'completion', 'input_cache_read', 'input_cache_writ
 const unpricedTools = new Set(['file_search_call', 'code_interpreter_call', 'image_generation_call', 'computer_call']);
 const priced = { prices: null, loadedAt: 0, failedAt: -Infinity, loading: null };
 
+// A rate is a finite number from zero up, sent as a number or, as OpenRouter
+// does, as a numeric string; anything else is not a price.
+function amount(value) {
+  if (typeof value !== 'number' && (typeof value !== 'string' || value.trim() === '')) return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
 function rates(value) {
   if (!isObject(value)) return null;
   const parsed = {};
   for (const name of rateNames) {
     if (value[name] === undefined) continue;
-    const rate = Number(value[name]);
-    if (!Number.isFinite(rate) || rate < 0) return null;
+    const rate = amount(value[name]);
+    if (rate === null) return null;
     parsed[name] = rate;
   }
   return parsed;
 }
+
+// A token count is a whole number from zero up; an absent detail counts none.
+const tokens = value => (Number.isInteger(value) && value >= 0 ? value : null);
 
 // OpenAI's entries, `openai/<model ID>`, with each rate as a number of dollars
 // per token or per search. `overrides` hold the rates from a prompt size up.
@@ -44,8 +55,8 @@ export function parsePrices(list) {
     const base = rates(model.pricing);
     if (!base || base.prompt === undefined || base.completion === undefined) continue;
     const overrides = (Array.isArray(model.pricing.overrides) ? model.pricing.overrides : [])
-      .map(override => ({ from: Number(override?.min_prompt_tokens), rates: rates(override) }))
-      .filter(override => Number.isFinite(override.from) && override.rates)
+      .map(override => ({ from: amount(override?.min_prompt_tokens), rates: rates(override) }))
+      .filter(override => Number.isInteger(override.from) && override.rates)
       .sort((a, b) => a.from - b.from);
     prices.set(model.id, { ...base, overrides });
   }
@@ -136,20 +147,23 @@ export function openaiPrices() {
 // rates, and the overrides apply from their prompt size up.
 export function responseCost(model, response) {
   const usage = response?.usage;
-  if (!model || !isObject(usage) || !Number.isFinite(usage.input_tokens) || !Number.isFinite(usage.output_tokens)) return null;
+  if (!model || !isObject(usage)) return null;
+  const input = tokens(usage.input_tokens);
+  const outputTokens = tokens(usage.output_tokens);
+  const cached = tokens(usage.input_tokens_details?.cached_tokens ?? 0);
+  const written = tokens(usage.input_tokens_details?.cache_write_tokens ?? 0);
+  if ([input, outputTokens, cached, written].includes(null) || cached + written > input) return null;
   if (![undefined, null, 'default', 'auto'].includes(response.service_tier)) return null;
   const output = Array.isArray(response.output) ? response.output : [];
   if (output.some(item => unpricedTools.has(item?.type))) return null;
+  const rate = { ...model, ...model.overrides.findLast(override => input >= override.from)?.rates };
   const searches = output.filter(item => item?.type === 'web_search_call').length;
-  if (searches > 0 && model.web_search === undefined) return null;
-  const rate = { ...model, ...model.overrides.findLast(override => usage.input_tokens >= override.from)?.rates };
-  const cached = Number(usage.input_tokens_details?.cached_tokens) || 0;
-  const written = Number(usage.input_tokens_details?.cache_write_tokens) || 0;
-  const cost = (usage.input_tokens - cached - written) * rate.prompt
+  if (searches > 0 && rate.web_search === undefined) return null;
+  const cost = (input - cached - written) * rate.prompt
     + cached * (rate.input_cache_read ?? rate.prompt)
     + written * (rate.input_cache_write ?? rate.prompt)
-    + usage.output_tokens * rate.completion
-    + searches * (model.web_search ?? 0);
+    + outputTokens * rate.completion
+    + searches * (rate.web_search ?? 0);
   return Math.round(cost * 1e12) / 1e12;
 }
 

@@ -107,7 +107,7 @@ export function openaiRefusal(status, body) {
   } catch {
     // Judged by the status alone.
   }
-  const code = [error?.code, error?.type].find(value => typeof value === 'string') ?? null;
+  const code = [error?.code, error?.type].find(value => typeof value === 'string' && value !== '') ?? null;
   if ([401, 403, 404].includes(status)) return code ?? `http_${status}`;
   if (status === 429 && [error?.code, error?.type].includes('insufficient_quota')) return 'insufficient_quota';
   return null;

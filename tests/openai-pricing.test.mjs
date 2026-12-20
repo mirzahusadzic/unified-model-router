@@ -67,6 +67,28 @@ test('a response is priced from its usage: cached reads, cache writes, searches,
   assert.equal(responseCost(model, { usage: usage(1, 1), output: 'none' }), 6e-7);
 });
 
+test('prices and token counts that are not plain numbers give no price and no cost', () => {
+  const prices = parsePrices({ data: [
+    { id: 'openai/null-rate', pricing: { prompt: null, completion: '0.000001' } },
+    { id: 'openai/blank-rate', pricing: { prompt: ' ', completion: '0.000001' } },
+    { id: 'openai/true-rate', pricing: { prompt: true, completion: '0.000001' } },
+    { id: 'openai/number-rate', pricing: { prompt: 0.000001, completion: 0.000002, overrides: [
+      { min_prompt_tokens: 1.5, prompt: 1 }, { min_prompt_tokens: null, prompt: 1 },
+      { min_prompt_tokens: '1000', prompt: 0.000002, web_search: 0.02 }] } },
+  ] });
+  assert.deepEqual([...prices.keys()], ['openai/number-rate']);
+  const model = prices.get('openai/number-rate');
+  assert.deepEqual(model.overrides.map(override => override.from), [1000]);
+  // An override's search rate applies from its prompt size up.
+  assert.equal(responseCost(model, { usage: usage(1000, 0), output: [{ type: 'web_search_call' }] }), 0.022);
+  assert.equal(responseCost(model, { usage: usage(999, 0), output: [{ type: 'web_search_call' }] }), null);
+  for (const counts of [usage(-1, 1), usage(1.5, 1), usage(10, -1), usage(10, 1, { cached_tokens: -1 }),
+    usage(10, 1, { cache_write_tokens: 0.5 }), usage(10, 1, { cached_tokens: 6, cache_write_tokens: 5 })]) {
+    assert.equal(responseCost(model, { usage: counts }), null, JSON.stringify(counts));
+  }
+  assert.equal(responseCost(model, { usage: usage(10, 1, { cached_tokens: null }) }), 0.000012);
+});
+
 function fakeOpenRouter(t, behaviors) {
   const requests = [];
   t.mock.method(https, 'request', (options, onResponse) => {
