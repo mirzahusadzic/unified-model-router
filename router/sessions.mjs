@@ -161,7 +161,9 @@ function routeRecords(name, direct, file) {
     },
     // The session's route while it can still be used; otherwise the API when
     // it has a key and has not refused recently, and OpenRouter after that.
-    // Without the fallback, the API unless the session already moved.
+    // Without the fallback, the API unless the session moved and OpenRouter
+    // can still take it; without an OpenRouter key, a moved session returns
+    // to the API either way.
     route(sessionId, { fallback, directKey, openrouterKey }) {
       const recorded = sessionId ? current(routes.get(sessionId))?.route : undefined;
       if (recorded === 'openrouter' && openrouterKey) return 'openrouter';
@@ -188,7 +190,8 @@ export function claudeRoute(sessionId, { fallback = true } = {}) {
 }
 
 // OpenAI's API: only for requests that may take it (openaiApiCandidate) while
-// the router has the key, so the key is the caller's to pass.
+// the router has the key. Every request for an OpenAI model on OpenRouter
+// records where it ran, so a session that ran on OpenRouter stays there.
 export function holdOpenaiRoute() {
   openaiRoutes.hold();
 }

@@ -10,7 +10,7 @@ import { envFile, host, logEvent, modelCatalogFile, port, rejectedRequestDir, ro
 import { claudeRoute, holdAnthropicRoute, holdOpenaiRoute, openaiRoute, protectedSession, recordClaudeRoute, recordOpenaiRoute, sessionRefusal, sessionSide, trainingDeclaration, trainingDeclarations } from './sessions.mjs';
 import { costStream } from './openai-pricing.mjs';
 import { generationReport, reportValues, servedByStream } from './served-by.mjs';
-import { contextOverflowMessage, effectiveAnthropicKey, effectiveOpenaiKey, effectiveOpenrouterKey, openaiApiCandidate, openaiApiTarget, openaiRefusal, openUpstream, openrouterTarget, parseUpstreamError, readUpstreamBody, retiredModels, routeFor, upstreamHeaders, upstreamModelFor, upstreamTrace, usageLogging, usageTap } from './upstream.mjs';
+import { contextOverflowMessage, effectiveAnthropicKey, effectiveOpenaiKey, effectiveOpenrouterKey, openaiApiCandidate, openaiApiTarget, openaiOnOpenrouter, openaiRefusal, openUpstream, openrouterTarget, parseUpstreamError, readUpstreamBody, retiredModels, routeFor, upstreamHeaders, upstreamModelFor, upstreamTrace, usageLogging, usageTap } from './upstream.mjs';
 import { openRouterStream, runWebSearch, webSearchEffort } from './web-search.mjs';
 import { adaptForUpstream, prepareOpenRouterRecovery } from './adapt.mjs';
 
@@ -478,7 +478,9 @@ const server = http.createServer((request, response) => {
       return;
     }
     if (side === 'anthropic') recordClaudeRoute(requestInfo.sessionId, target.provider);
-    if (openaiCandidate) recordOpenaiRoute(requestInfo.sessionId, target.provider);
+    // A session keeps the route its OpenAI model ran on, whichever request
+    // chose it: a request that must stay on OpenRouter moves the session there.
+    if (openaiOnOpenrouter(model)) recordOpenaiRoute(requestInfo.sessionId, target.provider);
     // Ultra Spark and the deny data policy stay off collecting endpoints even
     // without a session ID.
     const sessionProtected = protectedSession(requestInfo.sessionId) || side === 'private' || requestDataPolicy === 'deny';

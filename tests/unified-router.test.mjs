@@ -5224,3 +5224,34 @@ test('a client that leaves while OpenAI\'s refusal is read gets nothing more, an
   assert.equal(requests, 1);
   assert.equal(response.headersSent, false);
 });
+
+test('an OpenAI session keeps the route it ran on, and a request that must stay on OpenRouter moves it there', async t => {
+  // The tests before this one held new sessions on OpenRouter until nine hours on.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 10 * 60 * 60 * 1000 });
+  const keys = await withOpenaiKey(t);
+  mockUpstreamSequence(t, Array.from({ length: 9 }, (_, index) => openaiAnswered(`resp_kept_${index}`)));
+  const session = id => ({ 'session-id': id, 'thread-id': id });
+  const hostOf = async (body, headers) => {
+    assert.equal((await exchange(body, headers)).status, 200);
+    return forwarded.at(-1).hostname;
+  };
+  // A session that Codex or OpenRouter's provider preferences started on OpenRouter stays there.
+  for (const [id, body, headers] of [
+    ['kept-codex', openaiApiRequest(), { originator: 'codex_exec' }],
+    ['kept-provider', openaiApiRequest('Judge.', { provider: { sort: 'price' } }), {}],
+  ]) {
+    assert.equal(await hostOf(body, { ...session(id), ...headers }), 'openrouter.ai');
+    assert.equal(await hostOf(openaiApiRequest(), session(id)), 'openrouter.ai');
+  }
+  // So does one that started before the key was added.
+  delete keys.openaiApiKey;
+  assert.equal(await hostOf(openaiApiRequest(), session('kept-keyless')), 'openrouter.ai');
+  keys.openaiApiKey = 'test-openai-key';
+  assert.equal(await hostOf(openaiApiRequest(), session('kept-keyless')), 'openrouter.ai');
+  // A pinned request moves a session on OpenAI's API to OpenRouter, where it then stays.
+  assert.equal(await hostOf(openaiApiRequest(), session('moved-by-pin')), 'api.openai.com');
+  assert.equal(await hostOf(openaiApiRequest(), { ...session('moved-by-pin'), 'x-codex-router-endpoints': 'openai' }), 'openrouter.ai');
+  assert.equal(await hostOf(openaiApiRequest(), session('moved-by-pin')), 'openrouter.ai');
+  const routes = JSON.parse(readFileSync(join(routerHome, 'openai-routes.json'), 'utf8'));
+  for (const id of ['kept-codex', 'kept-provider', 'kept-keyless', 'moved-by-pin']) assert.equal(routes[id].route, 'openrouter');
+});

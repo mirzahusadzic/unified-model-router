@@ -51,9 +51,12 @@ export const openaiApiTarget = {
   protocol: https,
 };
 
+export function openaiOnOpenrouter(model) {
+  return typeof model === 'string' && model.startsWith(openaiPrefix);
+}
+
 export function openaiApiCandidate(model, headers, body, endpoints) {
-  return typeof model === 'string' && model.startsWith(openaiPrefix)
-    && headers.originator === undefined && !endpoints && body.provider === undefined;
+  return openaiOnOpenrouter(model) && headers.originator === undefined && !endpoints && body.provider === undefined;
 }
 
 // Catalog models their provider retired, with the catalog models that replace
