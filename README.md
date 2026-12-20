@@ -10,6 +10,7 @@
 A loopback-only Responses API router: local programs get one endpoint for OpenAI, DeepSeek, Claude, Muse Spark and other OpenRouter models, with each session's history and privacy boundaries kept across model switches. Codex is its first client: the installer sets Codex up to switch models from its own picker within one thread, and Codex's requests are what the tests replay.
 
 - **Claude on Anthropic's API:** With `ANTHROPIC_API_KEY`, Claude runs on the Messages API with prompt caching and signed thinking, and moves to OpenRouter if the key, credits or spend limit fail, unless the caller keeps it on Anthropic's API with `X-Codex-Router-Fallback: none` ([details](docs/routing.md#routing-policy)); without the key it runs on OpenRouter.
+- **OpenAI's models on OpenAI's API:** With `OPENAI_API_KEY`, programs other than Codex reach the `openrouter/openai/` models on OpenAI's own API, and move to OpenRouter if the key, credits or model access fail; Codex's own requests stay on OpenRouter ([details](docs/routing.md#openais-two-routes)).
 - **Agent orchestration:** Ultra Spark lets DeepSeek coordinate up to 10 Muse workers with `fork_context: false`, on endpoints that do not train: Muse Spark 1.3, or the cheaper Muse Ember 1.1 as Ultra Spark Ember. The router pins each lead's worker model.
 - **Privacy boundaries:** After an OpenAI, Claude, or Ultra Spark model, a session reaches only the OpenRouter endpoints that OpenRouter's records count as not collecting data, and a model an operator lists as training-tier cannot join it.
 - **Provider compatibility:** Repairs reasoning and tool history, handles DeepSeek JSON-mode structured output, normalizes problematic tool arguments, and never silently substitutes models.
@@ -147,9 +148,10 @@ node install.mjs --verify
 | --- | --- |
 | OpenRouter (required) | DeepSeek, Ultra Spark, Muse, and other OpenRouter models; Claude without an Anthropic key, or as its fallback; web search for every model except native OpenAI ones |
 | Anthropic (optional) | Claude on Anthropic's API first; a thread keeps the route it started on ([which key when](docs/routing.md#claudes-two-routes)) |
+| OpenAI API (optional) | OpenAI's models on OpenAI's API for programs other than Codex, which stays on OpenRouter |
 | ChatGPT login | Native OpenAI models |
 
-To add the Anthropic key, create an API key at [platform.claude.com](https://platform.claude.com/), put `ANTHROPIC_API_KEY=<the key>` in `~/.codex/unified-router/openrouter.env`, which the installer keeps, and rerun `node install.mjs`. Despite its name, the file holds every provider's key, and the router sends each key only to its own provider.
+To add the Anthropic key, create an API key at [platform.claude.com](https://platform.claude.com/), put `ANTHROPIC_API_KEY=<the key>` in `~/.codex/unified-router/openrouter.env`, which the installer keeps, and rerun `node install.mjs`; an OpenAI API key goes in the same way, as `OPENAI_API_KEY`. Despite its name, the file holds every provider's key, and the router sends each key only to its own provider.
 
 `install.mjs` runs the installer for your platform from [`platform/`](platform/README.md). Common variations:
 

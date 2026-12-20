@@ -1,6 +1,6 @@
 // What the router remembers per Codex session: its provider-isolation side,
-// its Claude route, a Claude thread's effort changes, and an Ultra Spark lead's
-// worker model.
+// its route for Claude and for OpenAI's models, a Claude thread's effort
+// changes, and an Ultra Spark lead's worker model.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { anthropicApiKey, envFile, fileEnvironment, logEvent, openrouterApiKey, persistJson } from './config.mjs';
@@ -60,8 +60,8 @@ const sideNames = {
 const sessionSides = loadSessionSides();
 
 export function sessionSide(requestedModel, provider, upstreamModel) {
-  // OpenAI's models on OpenRouter count with the native ones.
-  if (provider === 'openai' || upstreamModel.startsWith('openai/')) return 'openai';
+  // OpenAI's models on OpenRouter and on OpenAI's API count with the native ones.
+  if (provider === 'openai' || provider === 'openai-api' || upstreamModel.startsWith('openai/')) return 'openai';
   if (requestedModel.startsWith('ultra-spark-private/') || requestedModel.startsWith('ultra-spark/')) return 'private';
   if (provider === 'anthropic' || upstreamModel.startsWith('anthropic/')) return 'anthropic';
   if (trainingModels.has(upstreamModel)) return 'training';
@@ -123,52 +123,82 @@ function clearWorkerModel(sessionId) {
   return true;
 }
 
-// A session keeps the route its first Claude request took. Prompt caches and
-// Claude's signed thinking stay with the route that made them, so moving a
-// thread costs a full cache write and its earlier reasoning. Records follow the
-// isolation records' retention and survive restarts.
-const claudeRoutesFile = join(dirname(envFile), 'claude-routes.json');
-const claudeRoutes = loadClaudeRoutes();
-// After a refusal no retry can fix, such as spent credits, Anthropic's API is
+// A session keeps the route its first request for a model with its own API
+// took: Claude on Anthropic's, or an OpenAI model on OpenAI's. Prompt caches,
+// Claude's signed thinking and OpenAI's encrypted reasoning stay with the route
+// that made them, so moving a thread costs a full cache write and its earlier
+// reasoning. Records follow the isolation records' retention and survive
+// restarts. After a refusal no retry can fix, such as spent credits, the API is
 // tried again for new sessions an hour later.
-const anthropicRetryMs = 60 * 60 * 1000;
-let anthropicUnavailableUntil = 0;
+const directRouteRetryMs = 60 * 60 * 1000;
 
-export function holdAnthropicRoute() {
-  anthropicUnavailableUntil = Date.now() + anthropicRetryMs;
+function routeRecords(name, direct, file) {
+  const load = () => {
+    try {
+      const stored = JSON.parse(readFileSync(file, 'utf8'));
+      const cutoff = Date.now() - sessionSideRetentionMs;
+      return new Map(Object.entries(stored).filter(([, entry]) => [direct, 'openrouter'].includes(entry?.route)
+        && entry.at > cutoff));
+    } catch (error) {
+      if (error.code !== 'ENOENT') logEvent('error', `${name}.routes_load_failed`, { errorCode: error.code || null });
+      return new Map();
+    }
+  };
+  const routes = load();
+  let unavailableUntil = 0;
+  return {
+    hold() {
+      unavailableUntil = Date.now() + directRouteRetryMs;
+    },
+    record(sessionId, route) {
+      if (!sessionId) return;
+      const recorded = current(routes.get(sessionId));
+      if (recorded?.route === route && Date.now() - recorded.at < sessionSideRefreshMs) return;
+      const cutoff = Date.now() - sessionSideRetentionMs;
+      for (const [id, entry] of routes) if (entry.at <= cutoff) routes.delete(id);
+      routes.set(sessionId, { route, at: Date.now() });
+      persistJson(file, Object.fromEntries(routes), `${name}.routes_persist_failed`);
+    },
+    // The session's route while it can still be used; otherwise the API when
+    // it has a key and has not refused recently, and OpenRouter after that.
+    // Without the fallback, the API unless the session already moved.
+    route(sessionId, { fallback, directKey, openrouterKey }) {
+      const recorded = sessionId ? current(routes.get(sessionId))?.route : undefined;
+      if (recorded === 'openrouter' && openrouterKey) return 'openrouter';
+      if (!fallback) return direct;
+      if ((directKey && Date.now() >= unavailableUntil) || !openrouterKey) return direct;
+      return 'openrouter';
+    },
+  };
 }
 
-function loadClaudeRoutes() {
-  try {
-    const stored = JSON.parse(readFileSync(claudeRoutesFile, 'utf8'));
-    const cutoff = Date.now() - sessionSideRetentionMs;
-    return new Map(Object.entries(stored).filter(([, entry]) => ['anthropic', 'openrouter'].includes(entry?.route)
-      && entry.at > cutoff));
-  } catch (error) {
-    if (error.code !== 'ENOENT') logEvent('error', 'claude.routes_load_failed', { errorCode: error.code || null });
-    return new Map();
-  }
+const claudeRoutes = routeRecords('claude', 'anthropic', join(dirname(envFile), 'claude-routes.json'));
+const openaiRoutes = routeRecords('openai', 'openai-api', join(dirname(envFile), 'openai-routes.json'));
+
+export function holdAnthropicRoute() {
+  claudeRoutes.hold();
 }
 
 export function recordClaudeRoute(sessionId, route) {
-  if (!sessionId) return;
-  const recorded = current(claudeRoutes.get(sessionId));
-  if (recorded?.route === route && Date.now() - recorded.at < sessionSideRefreshMs) return;
-  const cutoff = Date.now() - sessionSideRetentionMs;
-  for (const [id, entry] of claudeRoutes) if (entry.at <= cutoff) claudeRoutes.delete(id);
-  claudeRoutes.set(sessionId, { route, at: Date.now() });
-  persistJson(claudeRoutesFile, Object.fromEntries(claudeRoutes), 'claude.routes_persist_failed');
+  claudeRoutes.record(sessionId, route);
 }
 
-// The session's route while it can still be used; otherwise Anthropic's API
-// when it has a key and has not refused recently, and OpenRouter after that.
-// Without the fallback, Anthropic's API unless the session already moved.
 export function claudeRoute(sessionId, { fallback = true } = {}) {
-  const recorded = sessionId ? current(claudeRoutes.get(sessionId))?.route : undefined;
-  if (recorded === 'openrouter' && openrouterApiKey) return 'openrouter';
-  if (!fallback) return 'anthropic';
-  if ((anthropicApiKey && Date.now() >= anthropicUnavailableUntil) || !openrouterApiKey) return 'anthropic';
-  return 'openrouter';
+  return claudeRoutes.route(sessionId, { fallback, directKey: anthropicApiKey, openrouterKey: openrouterApiKey });
+}
+
+// OpenAI's API: only for requests that may take it (openaiApiCandidate) while
+// the router has the key, so the key is the caller's to pass.
+export function holdOpenaiRoute() {
+  openaiRoutes.hold();
+}
+
+export function recordOpenaiRoute(sessionId, route) {
+  openaiRoutes.record(sessionId, route);
+}
+
+export function openaiRoute(sessionId, { fallback = true, directKey, openrouterKey }) {
+  return openaiRoutes.route(sessionId, { fallback, directKey, openrouterKey });
 }
 
 // A Claude thread's effort changes, so a change can go into the conversation

@@ -42,6 +42,7 @@ Object.assign(process.env, {
   CODEX_ROUTER_LOG_LEVEL: 'error',
   OPENROUTER_API_KEY: 'test-openrouter-key',
   ANTHROPIC_API_KEY: 'test-anthropic-key',
+  OPENAI_API_KEY: '',
 });
 delete process.env.CODEX_ROUTER_PROVIDER_ORDER;
 process.env.CODEX_ROUTER_TRAINING_MODELS = 'vendor/trains';

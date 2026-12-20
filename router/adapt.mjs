@@ -288,8 +288,9 @@ function normalizeToolHistoryForOpenRouter(input) {
 }
 
 // Shapes a request for its upstream in place and reports what changed, for the
-// forwarding log. OpenAI requests only lose other providers' reasoning, and
-// Claude's requests are translated to Messages at the wire (openUpstream).
+// forwarding log. OpenAI requests only lose other providers' reasoning, and on
+// OpenAI's API are stored only when the caller asks. Claude's requests are
+// translated to Messages at the wire (openUpstream).
 export function adaptForUpstream(request, provider, upstreamModel, scope, {
   protectedSession = false, promptCache = null, endpoints = null, thread = null, thinkingBudget = null,
 } = {}) {
@@ -297,8 +298,9 @@ export function adaptForUpstream(request, provider, upstreamModel, scope, {
     stateReset: false, providerOrder: null, toolHistoryRepairs: null, structuredOutputInstruction: null,
     promptCachingAdded: false, webSearch: { offered: false, restored: 0 }, effortUpdates: 0, untrustedContext: 0,
   };
-  if (provider === 'openai') {
+  if (provider === 'openai' || provider === 'openai-api') {
     request.input = normalizeInputForOpenAI(request.input);
+    if (provider === 'openai-api' && request.store === undefined) request.store = false;
     return adaptation;
   }
   request.input = untrustedContextAsMessages(request.input);

@@ -7,9 +7,9 @@ import { fileURLToPath } from 'node:url';
 import { anthropicMaxTokens, anthropicMaxTokensLimit, anthropicRefusal, messagesMaxTokens, thinkingOffModels } from './anthropic.mjs';
 import { isObject, routerRevision as sourceRevision } from './common.mjs';
 import { envFile, host, logEvent, modelCatalogFile, port, rejectedRequestDir, routerToken } from './config.mjs';
-import { claudeRoute, holdAnthropicRoute, protectedSession, recordClaudeRoute, sessionRefusal, sessionSide, trainingDeclaration, trainingDeclarations } from './sessions.mjs';
+import { claudeRoute, holdAnthropicRoute, holdOpenaiRoute, openaiRoute, protectedSession, recordClaudeRoute, recordOpenaiRoute, sessionRefusal, sessionSide, trainingDeclaration, trainingDeclarations } from './sessions.mjs';
 import { generationReport, reportValues, servedByStream } from './served-by.mjs';
-import { contextOverflowMessage, effectiveAnthropicKey, effectiveOpenrouterKey, openUpstream, openrouterTarget, parseUpstreamError, readUpstreamBody, retiredModels, routeFor, upstreamHeaders, upstreamModelFor, upstreamTrace, usageLogging, usageTap } from './upstream.mjs';
+import { contextOverflowMessage, effectiveAnthropicKey, effectiveOpenaiKey, effectiveOpenrouterKey, openaiApiCandidate, openaiApiTarget, openaiRefusal, openUpstream, openrouterTarget, parseUpstreamError, readUpstreamBody, retiredModels, routeFor, upstreamHeaders, upstreamModelFor, upstreamTrace, usageLogging, usageTap } from './upstream.mjs';
 import { openRouterStream, runWebSearch, webSearchEffort } from './web-search.mjs';
 import { adaptForUpstream, prepareOpenRouterRecovery } from './adapt.mjs';
 
@@ -30,7 +30,8 @@ function parseEndpoints(value) {
   return tags.length > 0 && tags.length <= maxEndpoints && tags.every(tag => endpointTagPattern.test(tag)) ? tags : null;
 }
 // Values of X-Codex-Router-Fallback: `none` keeps a Claude request on
-// Anthropic's API; a refusal there ends it instead of moving it to OpenRouter.
+// Anthropic's API, and an OpenAI one on OpenAI's API when the router has its
+// key; a refusal there ends it instead of moving it to OpenRouter.
 const fallbackPolicies = ['none'];
 // X-Codex-Router-Thinking-Budget: Claude thinks on every response, up to that
 // many tokens, and the request stays on Anthropic's API, as with
@@ -45,6 +46,8 @@ const openrouterRefusedDiagnostic = status => `[router diagnostic] OpenRouter re
 const openrouterDataPolicyDiagnostic = '[router diagnostic] This session used an OpenAI or Claude model or Ultra Spark, or this request asked for the deny data policy, so its OpenRouter requests go only to endpoints that do not collect data, and your OpenRouter settings allow none for this model. Pin it to such an endpoint (CODEX_ROUTER_PROVIDER_ORDER and your OpenRouter guardrails), or start a new thread.';
 const anthropicRefusedError = reason => ({ code: 'anthropic_refused', reason,
   message: `Anthropic's API refused this request (${reason}), and X-Codex-Router-Fallback: none keeps it off OpenRouter. Check ANTHROPIC_API_KEY and its organization's credits and limits.` });
+const openaiRefusedError = (reason, fallback) => ({ code: 'openai_refused', reason,
+  message: `OpenAI's API refused this request (${reason}), and ${fallback ? 'no OpenRouter key is configured to fall back to' : 'X-Codex-Router-Fallback: none keeps it off OpenRouter'}. Check OPENAI_API_KEY and its organization's credits and model access.` });
 const anthropicRefusedDiagnostic = reason => `[router diagnostic] Anthropic's API refused this request (${reason}), and no OpenRouter key is configured to fall back to. Check ANTHROPIC_API_KEY and its organization's credits and limits.`;
 
 function isAuthenticated(headers) {
@@ -259,6 +262,7 @@ const server = http.createServer((request, response) => {
       openai: true,
       openrouter: Boolean(effectiveOpenrouterKey()),
       anthropic: Boolean(effectiveAnthropicKey()),
+      openaiApi: Boolean(effectiveOpenaiKey()),
       clientAuth: true,
       revision: routerRevision,
       // The verifier compares it with the service's own process, so a stray
@@ -420,21 +424,34 @@ const server = http.createServer((request, response) => {
       }
     }
     // A declared thinking budget cannot be expressed on OpenRouter, so it never falls back either.
-    const claudeFallback = fallbackPolicy !== 'none' && thinkingBudget === null;
+    const directFallback = fallbackPolicy !== 'none' && thinkingBudget === null;
     // The router never substitutes another model, including for structured
     // output; preserve-model-v1 remains accepted for clients that send it.
     const model = requestedModel;
     let target = routeFor(model);
-    if (target.provider === 'anthropic' && claudeRoute(requestInfo.sessionId, { fallback: claudeFallback }) === 'openrouter') {
-      if (!claudeFallback) {
+    if (target.provider === 'anthropic' && claudeRoute(requestInfo.sessionId, { fallback: directFallback }) === 'openrouter') {
+      if (!directFallback) {
         sendJson(response, 409, { error: { code: 'route', message: 'This session moved to OpenRouter after Anthropic\'s API refused it, and this request asks to stay on Anthropic\'s API. Start a new session.' } });
         return;
       }
       target = openrouterTarget;
     }
-    if (target.provider === 'anthropic' && !claudeFallback && !effectiveAnthropicKey()) {
+    if (target.provider === 'anthropic' && !directFallback && !effectiveAnthropicKey()) {
       sendJson(response, 502, { error: anthropicRefusedError('no_api_key') });
       return;
+    }
+    // OpenAI's models run on OpenAI's API the same way while the router has
+    // its key, for requests that may take it (openaiApiCandidate).
+    const openaiCandidate = Boolean(effectiveOpenaiKey()) && openaiApiCandidate(model, request.headers, parsed, endpoints);
+    if (openaiCandidate) {
+      const route = openaiRoute(requestInfo.sessionId, {
+        fallback: directFallback, directKey: effectiveOpenaiKey(), openrouterKey: effectiveOpenrouterKey(),
+      });
+      if (route === 'openrouter' && !directFallback) {
+        sendJson(response, 409, { error: { code: 'route', message: 'This session moved to OpenRouter after OpenAI\'s API refused it, and this request asks to stay on OpenAI\'s API. Start a new session.' } });
+        return;
+      }
+      if (route === 'openai-api') target = openaiApiTarget;
     }
 
     let upstreamModel = upstreamModelFor(model, target.provider);
@@ -460,6 +477,7 @@ const server = http.createServer((request, response) => {
       return;
     }
     if (side === 'anthropic') recordClaudeRoute(requestInfo.sessionId, target.provider);
+    if (openaiCandidate) recordOpenaiRoute(requestInfo.sessionId, target.provider);
     // Ultra Spark and the deny data policy stay off collecting endpoints even
     // without a session ID.
     const sessionProtected = protectedSession(requestInfo.sessionId) || side === 'private' || requestDataPolicy === 'deny';
@@ -491,9 +509,10 @@ const server = http.createServer((request, response) => {
     // After a refusal no retry can fix, the same request goes to OpenRouter's
     // copy of the model, and the session stays there.
     const fallBackToOpenRouter = () => {
+      const recordRoute = target.provider === 'openai-api' ? recordOpenaiRoute : recordClaudeRoute;
       target = openrouterTarget;
       upstreamModel = upstreamModelFor(model, target.provider);
-      recordClaudeRoute(requestInfo.sessionId, target.provider);
+      recordRoute(requestInfo.sessionId, target.provider);
       parsed = JSON.parse(rawBody.toString('utf8'));
       ({
         stateReset, providerOrder, toolHistoryRepairs, structuredOutputInstruction, promptCachingAdded, webSearch, effortUpdates,
@@ -564,9 +583,9 @@ const server = http.createServer((request, response) => {
       if (reason) {
         holdAnthropicRoute();
         logEvent('error', 'anthropic.refused', {
-          requestId, sessionId: requestInfo.sessionId, model, status, reason, continuation: true, fallback: claudeFallback && Boolean(effectiveOpenrouterKey()),
+          requestId, sessionId: requestInfo.sessionId, model, status, reason, continuation: true, fallback: directFallback && Boolean(effectiveOpenrouterKey()),
         });
-        if (!claudeFallback) {
+        if (!directFallback) {
           const { code, message } = anthropicRefusedError(reason);
           return { failure: { code, message } };
         }
@@ -646,7 +665,7 @@ const server = http.createServer((request, response) => {
         untrustedContext: recovery ? recovery.untrustedContext : untrustedContext,
         promptCache: promptCache || 'default',
         requestDataPolicy: requestDataPolicy || 'default',
-        fallback: claudeFallback ? 'default' : 'none',
+        fallback: directFallback ? 'default' : 'none',
         thinkingBudget,
         webSearchOverride: webSearch.offered || webSearch.restored > 0 ? { offered: webSearch.offered, restored: webSearch.restored } : null,
         providerOrder,
@@ -698,7 +717,8 @@ const server = http.createServer((request, response) => {
           // Refusals are read before Codex sees them: a 401 would make Codex refresh its ChatGPT sign-in,
           // and a 413 would be retried with the same bytes.
           if ((target.provider === 'openrouter' && [400, 401, 402, 403, 404, 413].includes(status))
-              || (target.provider === 'anthropic' && [400, 401, 402, 403, 404, 413, 429].includes(status))) {
+              || (target.provider === 'anthropic' && [400, 401, 402, 403, 404, 413, 429].includes(status))
+              || (target.provider === 'openai-api' && [401, 403, 404, 429].includes(status))) {
             void (async () => {
               const upstreamBody = await readUpstreamBody(upstreamResponse);
               logEvent('error', 'upstream.response_finished', {
@@ -713,15 +733,33 @@ const server = http.createServer((request, response) => {
                 ...trace,
               });
 
+              // OpenAI's API answers only callers other than Codex, so its refusals
+              // stay HTTP errors when nothing falls back.
+              const openaiReason = target.provider === 'openai-api' ? openaiRefusal(status, upstreamBody.body) : null;
+              if (openaiReason) {
+                holdOpenaiRoute();
+                const fallback = directFallback && Boolean(effectiveOpenrouterKey());
+                logEvent('error', 'openai.refused', {
+                  requestId, sessionId: requestInfo.sessionId, model, status, reason: openaiReason, attempt, fallback, ...trace,
+                });
+                if (clientClosed || response.destroyed) return;
+                if (!fallback) {
+                  sendJson(response, 502, { error: openaiRefusedError(openaiReason, directFallback) });
+                  return;
+                }
+                fallBackToOpenRouter();
+                sendUpstream({ requestBody: body, attempt: attempt + 1 });
+                return;
+              }
               const refusalReason = target.provider === 'anthropic' ? anthropicRefusal(status, upstreamBody.body) : null;
               if (refusalReason) {
                 holdAnthropicRoute();
                 logEvent('error', 'anthropic.refused', {
                   requestId, sessionId: requestInfo.sessionId, model, status, reason: refusalReason, attempt,
-                  fallback: claudeFallback && Boolean(effectiveOpenrouterKey()), ...trace,
+                  fallback: directFallback && Boolean(effectiveOpenrouterKey()), ...trace,
                 });
                 if (clientClosed || response.destroyed) return;
-                if (!claudeFallback) {
+                if (!directFallback) {
                   sendJson(response, 502, { error: anthropicRefusedError(refusalReason) });
                   return;
                 }
@@ -838,7 +876,7 @@ const server = http.createServer((request, response) => {
             && /^text\/event-stream/i.test(upstreamResponse.headers?.['content-type'] || '');
           // What the search step learns about the final event, for the served-by report.
           const servedSource = {};
-          if (eventStream && target.provider !== 'openai') {
+          if (eventStream && !['openai', 'openai-api'].includes(target.provider)) {
             const effort = webSearch.offered ? webSearchEffort(requestedModel) : null;
             streams.splice(1, 0, openRouterStream({
               interceptSearches: webSearch.offered,
@@ -873,7 +911,7 @@ const server = http.createServer((request, response) => {
           // The served-by step comes last, so it marks the final event as the client reads it.
           if (report === 'provider' && eventStream) {
             streams.splice(streams.length - 1, 0, servedByStream({
-              provider: { anthropic: 'Anthropic', openai: 'OpenAI' }[target.provider] ?? null,
+              provider: { anthropic: 'Anthropic', openai: 'OpenAI', 'openai-api': 'OpenAI' }[target.provider] ?? null,
               route: target.provider,
               thinking: translation.thinking ?? null,
               // One pinned endpoint with no fallbacks is the one that served.
@@ -938,6 +976,7 @@ export function listenServer(target = server) {
         port,
         openrouterConfigured: Boolean(effectiveOpenrouterKey()),
         anthropicConfigured: Boolean(effectiveAnthropicKey()),
+        openaiApiConfigured: Boolean(effectiveOpenaiKey()),
         revision: routerRevision,
       });
     });

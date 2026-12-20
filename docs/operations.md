@@ -206,6 +206,13 @@ logs | jq -c 'select(.event == "anthropic.refused")
   | {model, reason, fallback}'
 ```
 
+##### OpenAI's API
+
+| To find out | Look for |
+| --- | --- |
+| Did an OpenAI request fall back to OpenRouter? | `openai.refused`: `reason` (`insufficient_quota` for spent credits, `invalid_api_key`, or another error code), and `fallback`; requests that may take OpenAI's API then use OpenRouter for an hour |
+| Which route did a request take? | `request.forwarded`: `provider` is `openai-api` on OpenAI's API, `openrouter` on OpenRouter |
+
 ##### Sessions
 
 | To find out | Look for |

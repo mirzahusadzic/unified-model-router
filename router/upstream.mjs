@@ -5,7 +5,7 @@ import { Transform } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 import { anthropicHeaders, anthropicResponse, messagesRequest } from './anthropic.mjs';
 import { contextOverflowPattern, isObject, maxEventLineChars } from './common.mjs';
-import { anthropicApiKey, configuredLogLevel, logLevels, openrouterApiKey } from './config.mjs';
+import { anthropicApiKey, configuredLogLevel, logLevels, openaiApiKey, openrouterApiKey } from './config.mjs';
 
 // Test seam for missing-key branches: tests may set an override to simulate a
 // missing key without restarting the process. Production calls omit overrides
@@ -16,6 +16,9 @@ export function effectiveAnthropicKey() {
 }
 export function effectiveOpenrouterKey() {
   return testKeyOverrides.openrouterApiKey !== undefined ? testKeyOverrides.openrouterApiKey : openrouterApiKey;
+}
+export function effectiveOpenaiKey() {
+  return testKeyOverrides.openaiApiKey !== undefined ? testKeyOverrides.openaiApiKey : openaiApiKey;
 }
 
 export const contextOverflowMessage = 'The conversation exceeds the model context window.';
@@ -35,6 +38,23 @@ const anthropicTarget = {
   path: '/v1/messages',
   protocol: https,
 };
+// OpenAI's models on OpenRouter, `openrouter/openai/<model ID>`, run on
+// OpenAI's API instead while the router has OPENAI_API_KEY (see openaiRoute).
+// Codex's own requests, which carry its `originator` header, stay on
+// OpenRouter: Codex has its own OpenAI sign-in. So do requests that pin
+// OpenRouter endpoints or send its `provider` preferences.
+const openaiPrefix = 'openrouter/openai/';
+export const openaiApiTarget = {
+  provider: 'openai-api',
+  hostname: 'api.openai.com',
+  path: '/v1/responses',
+  protocol: https,
+};
+
+export function openaiApiCandidate(model, headers, body, endpoints) {
+  return typeof model === 'string' && model.startsWith(openaiPrefix)
+    && headers.originator === undefined && !endpoints && body.provider === undefined;
+}
 
 // Catalog models their provider retired, with the catalog models that replace
 // them. The router answers a request for one with a diagnostic instead of
@@ -64,6 +84,7 @@ export function routeFor(model) {
 export function upstreamModelFor(model, provider) {
   if (typeof model !== 'string') return model;
   if (provider === 'anthropic') return model.slice(anthropicPrefix.length);
+  if (provider === 'openai-api') return model.slice(openaiPrefix.length);
   if (provider !== 'openrouter') return model;
   // OpenRouter writes Claude's version with a dot: claude-sonnet-5-5 is anthropic/claude-sonnet-5.5.
   if (model.startsWith(anthropicPrefix)) return model.replace(/-(\d+)-(\d+)$/, '-$1.$2');
@@ -71,6 +92,22 @@ export function upstreamModelFor(model, provider) {
   if (model.startsWith('ultra-spark/')) return `deepseek/${model.slice('ultra-spark/'.length)}`;
   if (model.startsWith('ultra-spark-private/')) return `deepseek/${model.slice('ultra-spark-private/'.length)}`;
   return model;
+}
+
+// A refusal on OpenAI's API that no retry fixes: the key, the organization's
+// access to the model, or spent credits. Other rate limits pass through with
+// their retry-after.
+export function openaiRefusal(status, body) {
+  let error;
+  try {
+    error = JSON.parse(body.toString('utf8')).error;
+  } catch {
+    // Judged by the status alone.
+  }
+  const code = [error?.code, error?.type].find(value => typeof value === 'string') ?? null;
+  if ([401, 403, 404].includes(status)) return code ?? `http_${status}`;
+  if (status === 429 && [error?.code, error?.type].includes('insufficient_quota')) return 'insufficient_quota';
+  return null;
 }
 
 export function upstreamTrace(headers) {
@@ -89,6 +126,7 @@ export function upstreamTrace(headers) {
 export function upstreamHeaders(requestHeaders, provider, bodyLength, keys = null) {
   const anthropicKey = keys?.anthropicApiKey ?? effectiveAnthropicKey();
   const openrouterKey = keys?.openrouterApiKey ?? effectiveOpenrouterKey();
+  const openaiKey = keys?.openaiApiKey ?? effectiveOpenaiKey();
   if (provider === 'anthropic') {
     if (!anthropicKey) {
       const error = new Error('ANTHROPIC_API_KEY is not configured for the Unified Model Router');
@@ -115,13 +153,14 @@ export function upstreamHeaders(requestHeaders, provider, bodyLength, keys = nul
   headers['accept-encoding'] = 'identity';
   headers['content-type'] = 'application/json';
 
-  if (provider === 'openrouter') {
-    if (!openrouterKey) {
-      const error = new Error('OPENROUTER_API_KEY is not configured for the Unified Model Router');
+  if (provider === 'openrouter' || provider === 'openai-api') {
+    const [key, name] = provider === 'openrouter' ? [openrouterKey, 'OPENROUTER_API_KEY'] : [openaiKey, 'OPENAI_API_KEY'];
+    if (!key) {
+      const error = new Error(`${name} is not configured for the Unified Model Router`);
       error.statusCode = 503;
       throw error;
     }
-    headers.authorization = `Bearer ${openrouterKey}`;
+    headers.authorization = `Bearer ${key}`;
   } else if (!headers.authorization) {
     const error = new Error('The OpenAI request did not include Codex authentication');
     error.statusCode = 401;

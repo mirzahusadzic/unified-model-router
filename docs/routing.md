@@ -109,6 +109,35 @@ The translation keeps each request a prefix of the next, which keeps Claude's ca
 
 ---
 
+### OpenAI's two routes
+
+With `OPENAI_API_KEY` set, programs other than Codex reach OpenAI's models on OpenAI's own Responses API: a request for `openrouter/openai/<model ID>` goes there as `<model ID>`, with the key in place of the caller's authorization. Codex's own requests stay on OpenRouter, since Codex has its own OpenAI sign-in. Without the key, every OpenAI request runs on OpenRouter.
+
+Add the key to `~/.codex/unified-router/openrouter.env`:
+
+```sh
+OPENAI_API_KEY=<OpenAI API key>
+```
+
+| Situation | An OpenAI model runs on |
+| --- | --- |
+| A new thread from another program | OpenAI's API with `OPENAI_API_KEY`, otherwise OpenRouter |
+| A request from Codex, which sends an `originator` header | OpenRouter |
+| A request that pins OpenRouter endpoints or sends OpenRouter's `provider` preferences | OpenRouter |
+| A thread that already ran | The same route |
+| OpenAI refuses the key, the credits, or the model | OpenRouter, for that thread from then on and for every such request in the next hour |
+| OpenAI rate-limits | OpenAI's API; the 429 passes through with its `retry-after` |
+
+The request is already in OpenAI's format, so little changes on the way:
+
+- **Why threads stay put:** Prompt caches and OpenAI's encrypted reasoning belong to the route that made them. Each session's route, without content, stays in `unified-router/openai-routes.json` for 30 days after its last request.
+- **The request:** It goes as sent, apart from what native models also lose: Claude's thinking and plaintext reasoning. `store` is `false` unless the caller sets it, so OpenAI keeps no stored response, and OpenAI's own `web_search` tool runs there, at OpenAI's price.
+- **Fallback:** A refusal no retry fixes sends the same request to OpenRouter, and `openai.refused` logs it. With `X-Codex-Router-Fallback: none`, or without an OpenRouter key, it ends in HTTP 502 with `error.code` `openai_refused` instead; other errors pass through as OpenAI sent them.
+- **Training:** OpenAI does not train on API inputs unless the organization opts in to sharing them. A session that uses an OpenAI model counts as an OpenAI session on either route, and the deny data policy adds nothing on OpenAI's API.
+- **Codex's header:** The `originator` header is Codex's own declaration, so it keeps Codex off the key by default; it does not stop a program that leaves it out.
+
+---
+
 ### Web search
 
 Native OpenAI models keep Codex's hosted search. For OpenRouter models and Claude, on either route, the router runs search itself through OpenRouter, so it needs the OpenRouter key; a search costs about one to two cents, depending on the model.
@@ -176,9 +205,9 @@ The headers a caller can send:
 | `X-Codex-Router-Revision` | A SHA-256 from `/health` | Holds the router's revision, as described under Router capabilities. |
 | `X-Codex-Router-Data-Policy` | `deny` | Keeps the request off the training tier, which gets HTTP 409 (`data_policy`), and sends its OpenRouter requests, searches included, only to endpoints that do not collect data, in the router's endpoint order when the request has no `provider` field. A session with no side yet becomes non-training. Unknown values get HTTP 400. |
 | `X-Codex-Router-Endpoints` | Up to 16 OpenRouter endpoint tags, separated by commas, such as `deepinfra/fp8,fireworks` | Sends OpenRouter requests to those endpoints in that order, with no fallbacks, in place of the router's endpoint order, the router's own searches included. A request that also sets `provider.order` gets HTTP 400. |
-| `X-Codex-Router-Fallback` | `none` | Keeps an `anthropic/` request on Anthropic's API, after a refusal and in the hour after one. A refusal no retry fixes gets HTTP 502 with `error.code` `anthropic_refused` and `error.reason`, or, on the step after a search, `response.failed` with that code; a session already moved to OpenRouter gets HTTP 409 (`route`). The router's searches still run through OpenRouter. Unknown values get HTTP 400. |
+| `X-Codex-Router-Fallback` | `none` | Keeps an `anthropic/` request on Anthropic's API, and an `openrouter/openai/` one on OpenAI's API while the router has its key, after a refusal and in the hour after one. On OpenAI's API, a refusal no retry fixes gets HTTP 502 with `error.code` `openai_refused`. A refusal no retry fixes gets HTTP 502 with `error.code` `anthropic_refused` and `error.reason`, or, on the step after a search, `response.failed` with that code; a session already moved to OpenRouter gets HTTP 409 (`route`). The router's searches still run through OpenRouter. Unknown values get HTTP 400. |
 | `X-Codex-Router-Thinking-Budget` | Tokens, from 1,024 to below the request's `max_tokens`: its `max_output_tokens` up to 128,000, or 64,000 when unset | On an `anthropic/` model, sends `thinking: {"type": "enabled", "budget_tokens": N}` in place of adaptive thinking and `reasoning.effort`, so Claude thinks on every response within that budget, and implies `X-Codex-Router-Fallback: none`. Only models that still take a budget accept it, such as Claude Sonnet 4.6, Opus 4.6 and Haiku 4.5; later ones answer 400, which ends in a `[router diagnostic]`. Other models and invalid values get HTTP 400. |
-| `X-Codex-Router-Report` | `provider` | On a streamed response, adds `provider` to the final event's response at once: `Anthropic` or `OpenAI` on those routes, and `unknown` on OpenRouter, which records the provider only some seconds after the stream ends. Beside it, `route` names the upstream the request went to: `anthropic`, `openrouter` or `openai`; on `anthropic`, `thinking` says how Claude was asked to think: `adaptive`, `off` or `budget`. A request pinned to one endpoint also gets `endpoint`, its tag, when an upstream produced the final event. A final event the router writes after its search, a `[router diagnostic]` included, carries `provider` `unknown` beside `route`; a diagnostic the router answers with before any upstream streams, such as after a rejected step, carries neither. |
+| `X-Codex-Router-Report` | `provider` | On a streamed response, adds `provider` to the final event's response at once: `Anthropic` or `OpenAI` on those routes, and `unknown` on OpenRouter, which records the provider only some seconds after the stream ends. Beside it, `route` names the upstream the request went to: `anthropic`, `openrouter`, `openai` (Codex's backend) or `openai-api` (OpenAI's API); on `anthropic`, `thinking` says how Claude was asked to think: `adaptive`, `off` or `budget`. A request pinned to one endpoint also gets `endpoint`, its tag, when an upstream produced the final event. A final event the router writes after its search, a `[router diagnostic]` included, carries `provider` `unknown` beside `route`; a diagnostic the router answers with before any upstream streams, such as after a rejected step, carries neither. |
 
 `GET /v1/generations/<id>`, with the router token, names the provider later, for the final response's `id` of a call made with the report in the last day. It answers `{"id", "status", "provider"}`: `status` is `resolved` with the provider's name, `pending` while OpenRouter has no record yet, or `unknown` after half an hour, and 404 for a generation the router no longer holds. The router asks OpenRouter only then, with its own key, at most once every few seconds per generation, and keeps only the ID, the provider and a time, in memory: the last 50,000 generations, for a day.
 
@@ -193,7 +222,7 @@ X-Codex-Router-Data-Policy: deny
 
 ### Router capabilities
 
-`GET /health` (also `/v1/health`) reports the running router's capabilities, whether its OpenRouter and Anthropic keys are set (`openrouter`, `anthropic`), and `revision`, a SHA-256 over its source files. Clients can check compatibility and spot outdated installed copies without an inference request.
+`GET /health` (also `/v1/health`) reports the running router's capabilities, whether its OpenRouter, Anthropic and OpenAI API keys are set (`openrouter`, `anthropic`, `openaiApi`), and `revision`, a SHA-256 over its source files. Clients can check compatibility and spot outdated installed copies without an inference request.
 
 ```sh
 curl -s http://127.0.0.1:18766/health
@@ -255,10 +284,11 @@ The router binds only to `127.0.0.1`, and Codex's ChatGPT credentials never leav
 | Native OpenAI models | `https://chatgpt.com/backend-api/codex/responses` | Codex's own authentication |
 | OpenRouter | `https://openrouter.ai/api/v1/responses` | The OpenRouter key |
 | Claude on Anthropic's API | `https://api.anthropic.com/v1/messages` | The Anthropic key |
+| OpenAI's models on OpenAI's API | `https://api.openai.com/v1/responses` | The OpenAI API key |
 
 The keys and the token stay in private files:
 
-- **Storage:** The OpenRouter key, the optional Anthropic key, and the local token live in `unified-router/openrouter.env` under your Codex home, outside this repository. The name predates the Anthropic route and stays for existing installs; each key goes only to its own provider's host.
+- **Storage:** The OpenRouter key, the optional Anthropic and OpenAI API keys, and the local token live in `unified-router/openrouter.env` under your Codex home, outside this repository. The name predates the Anthropic route and stays for existing installs; each key goes only to its own provider's host.
 - **Unix:** Credential-bearing files, the OpenRouter-only profile included, get mode `600` in a private router directory.
 - **Windows:** The installer replaces inherited and explicit access rules with a current-user-only list before writing or reusing credentials.
 - **Backups:** Backups and temporary installation directories are private too.

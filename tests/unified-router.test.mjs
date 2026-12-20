@@ -22,6 +22,8 @@ writeFileSync(join(routerHome, 'session-sides.json'), JSON.stringify({
 }));
 process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
 process.env.ANTHROPIC_API_KEY = 'test-anthropic-key';
+// OpenAI's API is off unless a test sets the key through testKeyOverrides.
+process.env.OPENAI_API_KEY = '';
 process.env.CODEX_ROUTER_REJECTED_REQUEST_DIR = rejectedRequestDir;
 process.env.CODEX_ROUTER_TOKEN = 'a'.repeat(64);
 process.env.CODEX_ROUTER_PORT = '18766';
@@ -3921,6 +3923,8 @@ test('upstreamHeaders reports missing keys and missing Codex auth without leakin
     error => error.statusCode === 503 && /OPENROUTER_API_KEY/.test(error.message));
   assert.throws(() => upstreamHeaders({}, 'openai', 10, { anthropicApiKey: 'k', openrouterApiKey: 'k' }),
     error => error.statusCode === 401 && /Codex authentication/.test(error.message));
+  assert.throws(() => upstreamHeaders({}, 'openai-api', 10, { openaiApiKey: '' }),
+    error => error.statusCode === 503 && /OPENAI_API_KEY/.test(error.message));
   // Effective keys default to the configured test keys.
   assert.equal(upstreamHeaders({ authorization: 'Bearer x' }, 'openai', 2).authorization, 'Bearer x');
   assert.match(upstreamHeaders({}, 'openrouter', 2).authorization, /^Bearer test-openrouter-key$/);
@@ -5032,4 +5036,179 @@ test('a continuation without a status or content type falls back safely', async 
       { ...inClaudeSession(session), 'x-codex-router-fallback': 'none' });
     assert.equal(parseSse(result.rawBody).at(-1).type, 'response.completed');
   }
+});
+
+// OpenAI's API as a route: OpenAI's models on OpenRouter run there while the
+// router has OPENAI_API_KEY, for callers other than Codex.
+const openaiApiRequest = (input = 'Judge.', extra = {}) => JSON.stringify({ model: 'openrouter/openai/gpt-6-luna', input, ...extra });
+async function withOpenaiKey(t) {
+  const { testKeyOverrides } = await import('../router/upstream.mjs');
+  testKeyOverrides.openaiApiKey = 'test-openai-key';
+  t.after(() => { delete testKeyOverrides.openaiApiKey; });
+  return testKeyOverrides;
+}
+const openaiCompleted = id => ({ status: 200, contentType: 'text/event-stream',
+  body: sse([{ type: 'response.completed', response: { id, object: 'response', status: 'completed', model: 'gpt-6-luna', output: [] } }]) });
+const openaiAnswered = id => ({ status: 200, body: JSON.stringify({ id, output: [] }) });
+
+test('with OPENAI_API_KEY, an OpenAI model on OpenRouter runs on OpenAI\'s API for callers other than Codex', async t => {
+  const before = await exchange('', {}, { method: 'GET', url: '/health' });
+  assert.equal(before.body.openaiApi, false);
+  await withOpenaiKey(t);
+  mockUpstreamSequence(t, [openaiCompleted('resp_api'), openaiAnswered('resp_stored'),
+    openaiAnswered('resp_codex'), openaiAnswered('resp_pinned'), openaiAnswered('resp_provider')]);
+  const reported = await exchangeRaw(openaiApiRequest('Judge.', { stream: true, reasoning: { effort: 'none' } }),
+    { 'x-codex-router-report': 'provider', 'x-codex-router-data-policy': 'deny', 'user-agent': 'reader/1.0' });
+  assert.equal(reported.status, 200);
+  const api = forwarded.at(-1);
+  assert.equal(api.hostname, 'api.openai.com');
+  assert.equal(api.path, '/v1/responses');
+  assert.equal(api.headers.authorization, 'Bearer test-openai-key');
+  assert.equal(api.headers['chatgpt-account-id'], undefined);
+  assert.equal(api.headers['user-agent'], 'reader/1.0');
+  assert.equal(api.body.model, 'gpt-6-luna');
+  assert.deepEqual(api.body.reasoning, { effort: 'none' });
+  // OpenAI's API stores nothing unless asked, and the deny policy adds no OpenRouter field there.
+  assert.equal(api.body.store, false);
+  assert.equal(api.body.provider, undefined);
+  const final = parseSse(reported.rawBody).at(-1);
+  assert.equal(final.response.provider, 'OpenAI');
+  assert.equal(final.response.route, 'openai-api');
+  await exchange(openaiApiRequest('Keep it.', { store: true }));
+  assert.equal(forwarded.at(-1).hostname, 'api.openai.com');
+  assert.equal(forwarded.at(-1).body.store, true);
+  // Codex's requests, pinned endpoints and OpenRouter's provider preferences stay on OpenRouter.
+  for (const [body, headers] of [
+    [openaiApiRequest(), { originator: 'codex_exec' }],
+    [openaiApiRequest(), { 'x-codex-router-endpoints': 'openai' }],
+    [openaiApiRequest('Judge.', { provider: { sort: 'price' } }), {}],
+  ]) {
+    assert.equal((await exchange(body, headers)).status, 200);
+    assert.equal(forwarded.at(-1).hostname, 'openrouter.ai');
+    assert.equal(forwarded.at(-1).body.model, 'openai/gpt-6-luna');
+    assert.equal(forwarded.at(-1).headers.authorization, 'Bearer test-openrouter-key');
+    assert.equal(forwarded.at(-1).body.store, undefined);
+  }
+  const health = await exchange('', {}, { method: 'GET', url: '/health' });
+  assert.equal(health.body.openaiApi, true);
+});
+
+test('a refusal on OpenAI\'s API that no retry fixes moves the request and its session to OpenRouter, and new sessions follow for an hour', async t => {
+  await withOpenaiKey(t);
+  const session = { 'session-id': 'openai-fallback', 'thread-id': 'openai-fallback' };
+  mockUpstreamSequence(t, [
+    { status: 429, body: JSON.stringify({ error: { message: 'You exceeded your current quota.', type: 'insufficient_quota', code: 'insufficient_quota' } }) },
+    openaiAnswered('resp_fallback'),
+    openaiAnswered('resp_followed'),
+    openaiAnswered('resp_stayed'),
+  ]);
+  const before = parsedLogEntries().length;
+  const result = await exchange(openaiApiRequest([{ role: 'user', content: 'Go.' }, nativeReasoning, { role: 'user', content: 'Again.' }]), session);
+  assert.equal(result.status, 200);
+  const [refused, fallback] = forwarded.slice(-2);
+  assert.equal(refused.hostname, 'api.openai.com');
+  assert.equal(fallback.hostname, 'openrouter.ai');
+  assert.equal(fallback.body.model, 'openai/gpt-6-luna');
+  assert.equal(fallback.headers.authorization, 'Bearer test-openrouter-key');
+  // The request is shaped again from the caller's body, for OpenRouter.
+  assert.equal(fallback.body.store, undefined);
+  const log = parsedLogEntries().slice(before).find(entry => entry.event === 'openai.refused');
+  assert.equal(log.reason, 'insufficient_quota');
+  assert.equal(log.fallback, true);
+  assert.equal(JSON.parse(readFileSync(join(routerHome, 'openai-routes.json'), 'utf8'))['openai-fallback'].route, 'openrouter');
+  await exchange(openaiApiRequest(), { 'session-id': 'openai-after-refusal' });
+  assert.equal(forwarded.at(-1).hostname, 'openrouter.ai');
+  // After the hour, the moved session still keeps its route.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 2 * 60 * 60 * 1000 });
+  await exchange(openaiApiRequest(), session);
+  assert.equal(forwarded.at(-1).hostname, 'openrouter.ai');
+});
+
+test('X-Codex-Router-Fallback: none keeps an OpenAI request on OpenAI\'s API, and without an OpenRouter key a refusal ends in 502', async t => {
+  // The test before this one held new sessions on OpenRouter for an hour.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 4 * 60 * 60 * 1000 });
+  const keys = await withOpenaiKey(t);
+  mockUpstreamSequence(t, [
+    { status: 401, body: JSON.stringify({ error: { message: 'Incorrect API key provided.', type: 'invalid_request_error', code: 'invalid_api_key' } }) },
+    openaiCompleted('resp_pinned'),
+    { status: 403, body: JSON.stringify({ error: { message: 'Project does not have access to the model.', type: 'invalid_request_error', code: null } }) },
+    { status: 404, body: 'not json' },
+    { status: 429, headers: { 'retry-after': '2' }, body: JSON.stringify({ error: { message: 'Rate limit reached.', type: 'requests', code: 'rate_limit_exceeded' } }) },
+  ]);
+  const pinned = { 'x-codex-router-fallback': 'none' };
+  const before = parsedLogEntries().length;
+  const count = forwarded.length;
+  const refused = await exchange(openaiApiRequest(), { 'session-id': 'openai-pinned', ...pinned });
+  assert.equal(refused.status, 502);
+  assert.equal(refused.body.error.code, 'openai_refused');
+  assert.equal(refused.body.error.reason, 'invalid_api_key');
+  assert.match(refused.body.error.message, /X-Codex-Router-Fallback: none/);
+  assert.equal(forwarded.length, count + 1);
+  assert.equal(parsedLogEntries().slice(before).find(entry => entry.event === 'openai.refused').fallback, false);
+  // The refusal's hold does not move a request that asks to stay.
+  await exchangeRaw(openaiApiRequest('Judge.', { stream: true }), pinned);
+  assert.equal(forwarded.at(-1).hostname, 'api.openai.com');
+  // A session already on OpenRouter cannot be pinned back, and nothing is sent.
+  const moved = forwarded.length;
+  const conflict = await exchange(openaiApiRequest(), { 'session-id': 'openai-fallback', ...pinned });
+  assert.equal(conflict.status, 409);
+  assert.equal(conflict.body.error.code, 'route');
+  assert.match(conflict.body.error.message, /OpenAI's API/);
+  assert.equal(forwarded.length, moved);
+  // Without an OpenRouter key, OpenAI's API answers during the hold, and nothing falls back.
+  keys.openrouterApiKey = '';
+  t.after(() => { delete keys.openrouterApiKey; });
+  const access = await exchange(openaiApiRequest());
+  assert.equal(forwarded.at(-1).hostname, 'api.openai.com');
+  assert.equal(access.status, 502);
+  assert.equal(access.body.error.reason, 'invalid_request_error');
+  assert.match(access.body.error.message, /no OpenRouter key/);
+  assert.equal((await exchange(openaiApiRequest())).body.error.reason, 'http_404');
+  delete keys.openrouterApiKey;
+  // Other rate limits pass through with their retry-after.
+  const limited = await exchangeRaw(openaiApiRequest(), pinned);
+  assert.equal(limited.status, 429);
+  assert.equal(limited.headers['retry-after'], '2');
+});
+
+test('a client that leaves while OpenAI\'s refusal is read gets nothing more, and nothing falls back', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 8 * 60 * 60 * 1000 });
+  await withOpenaiKey(t);
+  const upstreamResponse = new PassThrough();
+  upstreamResponse.statusCode = 401;
+  upstreamResponse.headers = { 'content-type': 'application/json' };
+  t.after(() => upstreamResponse.destroy());
+  let requests = 0;
+  t.mock.method(https, 'request', (_options, onResponse) => {
+    requests += 1;
+    return new Writable({
+      write(_chunk, _encoding, callback) { callback(); },
+      final(callback) {
+        queueMicrotask(() => onResponse(upstreamResponse));
+        callback();
+      },
+    });
+  });
+  const request = new PassThrough();
+  Object.assign(request, { method: 'POST', url: '/v1/responses', headers: { ...clientHeaders } });
+  const response = new PassThrough();
+  response.headersSent = false;
+  response.writeHead = () => { response.headersSent = true; };
+  const before = parsedLogEntries().length;
+  handleRequest(request, response);
+  request.end(openaiApiRequest());
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  for (let ticks = 0; ticks < 100 && upstreamResponse.listenerCount('data') === 0; ticks += 1) await tick();
+  assert.ok(upstreamResponse.listenerCount('data') > 0, 'the router reads the refusal');
+  upstreamResponse.write('{"error":');
+  const closed = once(response, 'close');
+  response.destroy();
+  await closed;
+  upstreamResponse.end('{"code":"invalid_api_key"}}');
+  const refusedLogged = () => parsedLogEntries().slice(before).some(entry => entry.event === 'openai.refused');
+  for (let ticks = 0; ticks < 100 && !refusedLogged(); ticks += 1) await tick();
+  assert.ok(refusedLogged());
+  await tick();
+  assert.equal(requests, 1);
+  assert.equal(response.headersSent, false);
 });

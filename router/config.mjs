@@ -44,6 +44,9 @@ export const anthropicApiKey = (() => {
   logEvent('error', 'anthropic.sign_in_token_ignored');
   return '';
 })();
+// With an OpenAI API key, OpenAI's models run on OpenAI's API for callers
+// other than Codex (see openaiApiCandidate in upstream.mjs).
+export const openaiApiKey = process.env.OPENAI_API_KEY || fileEnvironment.OPENAI_API_KEY || '';
 export const routerToken = process.env.CODEX_ROUTER_TOKEN || fileEnvironment.CODEX_ROUTER_TOKEN || '';
 export const rejectedRequestDir = String(
   process.env.CODEX_ROUTER_REJECTED_REQUEST_DIR

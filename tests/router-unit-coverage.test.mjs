@@ -23,6 +23,7 @@ process.env.CODEX_ROUTER_ENV_FILE = join(routerHome, 'openrouter.env');
 process.env.CODEX_ROUTER_TOKEN = 'b'.repeat(64);
 process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
 process.env.ANTHROPIC_API_KEY = 'test-anthropic-key';
+process.env.OPENAI_API_KEY = '';
 process.env.CODEX_ROUTER_LOG_LEVEL = 'error';
 process.env.CODEX_MODEL_CATALOG = catalogFile;
 process.env.CODEX_ROUTER_PROVIDER_ORDER = '';
@@ -1678,6 +1679,7 @@ test('config falls back to file values and defaults', async () => {
     'CODEX_ROUTER_LOG_LEVEL=debug',
     'OPENROUTER_API_KEY=file-openrouter-key',
     'ANTHROPIC_API_KEY=file-anthropic-key',
+    'OPENAI_API_KEY=file-openai-key',
     `CODEX_ROUTER_TOKEN=${'a'.repeat(64)}`,
     'CODEX_ROUTER_PROVIDER_ORDER=file/model=file-endpoint',
     'CODEX_ROUTER_REJECTED_REQUEST_DIR=/tmp',
@@ -1688,6 +1690,7 @@ test('config falls back to file values and defaults', async () => {
       level: config.configuredLogLevel,
       openrouter: config.openrouterApiKey,
       anthropic: config.anthropicApiKey,
+      openai: config.openaiApiKey,
       orders: [...config.providerOrders.entries()],
     }));
     config.logEvent('info', 'test.file_level', {});
@@ -1707,6 +1710,7 @@ test('config falls back to file values and defaults', async () => {
   assert.equal(parsed.level, 'debug');
   assert.equal(parsed.openrouter, 'file-openrouter-key');
   assert.equal(parsed.anthropic, 'file-anthropic-key');
+  assert.equal(parsed.openai, 'file-openai-key');
   assert.deepEqual(parsed.orders, [['file/model', ['file-endpoint']]]);
   assert.ok(stdout.includes('test.file_level'));
   rmSync(home, { recursive: true, force: true });
