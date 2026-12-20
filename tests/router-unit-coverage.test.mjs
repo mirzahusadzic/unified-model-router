@@ -5,7 +5,7 @@
 // expiry, prune, error and stream branches.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import https from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -745,11 +745,14 @@ test('config persists JSON atomically and logs write failures', () => {
   console.log = line => logs.push(String(line));
   try {
     config.persistJson(join(routerHome, 'missing-dir', 'file.json'), { x: 1 }, 'test.persist_failed');
+    // A value that cannot be written fails without an error code.
+    config.persistJson(join(routerHome, `persist-${uniqueId('bigint')}.json`), { x: 1n }, 'test.persist_failed');
   } finally {
     console.error = originalError;
     console.log = originalLog;
   }
-  assert.ok(logs.some(line => line.includes('test.persist_failed')));
+  const failures = logs.filter(line => line.includes('test.persist_failed')).map(line => JSON.parse(line).errorCode);
+  assert.deepEqual(failures, ['ENOENT', null]);
   const filtered = [];
   console.log = line => filtered.push(String(line));
   console.error = line => filtered.push(String(line));
@@ -1754,12 +1757,17 @@ test('sessions load failures forget state and log once', async () => {
   writeFileSync(join(home, 'session-sides.json'), 'not json');
   writeFileSync(join(home, 'claude-routes.json'), 'not json');
   writeFileSync(join(home, 'claude-efforts.json'), 'not json');
+  // A directory where the OpenAI route records belong can be neither read nor replaced.
+  mkdirSync(join(home, 'openai-routes.json'));
   const code = `
     const sessions = await import(${JSON.stringify(moduleUrl('sessions.mjs'))});
+    sessions.recordOpenaiRoute('unwritable', 'openrouter');
     console.log(JSON.stringify({
       side: sessions.sessionSide('x', 'openrouter', 'deepseek/x'),
       protected: sessions.protectedSession('missing'),
       route: sessions.claudeRoute(null),
+      openaiRoute: sessions.openaiRoute('unwritable', { fallback: true, directKey: 'k', openrouterKey: 'k' }),
+      openaiFresh: sessions.openaiRoute('missing', { fallback: true, directKey: 'k', openrouterKey: 'k' }),
     }));
   `;
   const { stdout, stderr } = await runChild(code, {
@@ -1775,7 +1783,15 @@ test('sessions load failures forget state and log once', async () => {
   const parsed = JSON.parse(stdout.trim().split('\n').at(-1));
   assert.equal(parsed.side, null);
   assert.equal(parsed.protected, false);
-  assert.ok(stderr.includes('session.isolation_load_failed') || stdout.includes('session.isolation_load_failed') || true);
+  // The records start empty, so the router keeps working from memory: the
+  // unwritten route still holds while it runs.
+  assert.equal(parsed.openaiRoute, 'openrouter');
+  assert.equal(parsed.openaiFresh, 'openai-api');
+  const events = stderr.trim().split('\n').map(line => JSON.parse(line).event);
+  for (const event of ['session.isolation_load_failed', 'claude.routes_load_failed', 'claude.efforts_load_failed',
+    'openai.routes_load_failed', 'openai.routes_persist_failed']) {
+    assert.ok(events.includes(event), `${event} in ${events}`);
+  }
   rmSync(home, { recursive: true, force: true });
 });
 
