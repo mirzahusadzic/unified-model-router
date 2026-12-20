@@ -8,6 +8,7 @@ import { anthropicMaxTokens, anthropicMaxTokensLimit, anthropicRefusal, messages
 import { isObject, routerRevision as sourceRevision } from './common.mjs';
 import { envFile, host, logEvent, modelCatalogFile, port, rejectedRequestDir, routerToken } from './config.mjs';
 import { claudeRoute, holdAnthropicRoute, holdOpenaiRoute, openaiRoute, protectedSession, recordClaudeRoute, recordOpenaiRoute, sessionRefusal, sessionSide, trainingDeclaration, trainingDeclarations } from './sessions.mjs';
+import { costStream } from './openai-pricing.mjs';
 import { generationReport, reportValues, servedByStream } from './served-by.mjs';
 import { contextOverflowMessage, effectiveAnthropicKey, effectiveOpenaiKey, effectiveOpenrouterKey, openaiApiCandidate, openaiApiTarget, openaiRefusal, openUpstream, openrouterTarget, parseUpstreamError, readUpstreamBody, retiredModels, routeFor, upstreamHeaders, upstreamModelFor, upstreamTrace, usageLogging, usageTap } from './upstream.mjs';
 import { openRouterStream, runWebSearch, webSearchEffort } from './web-search.mjs';
@@ -895,6 +896,8 @@ const server = http.createServer((request, response) => {
               }),
             }));
           }
+          // OpenAI's API names no cost, so the router adds OpenAI's price, as OpenRouter's responses carry.
+          if (eventStream && target.provider === 'openai-api') streams.splice(1, 0, costStream(upstreamModel));
           if (usageLogging && eventStream) {
             streams.splice(streams.length - 1, 0, usageTap(({ responseStatus, usage }) => logEvent('info', 'upstream.usage', {
               requestId,

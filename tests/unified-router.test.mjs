@@ -5048,19 +5048,24 @@ async function withOpenaiKey(t) {
   return testKeyOverrides;
 }
 const openaiCompleted = id => ({ status: 200, contentType: 'text/event-stream',
-  body: sse([{ type: 'response.completed', response: { id, object: 'response', status: 'completed', model: 'gpt-6-luna', output: [] } }]) });
+  body: sse([{ type: 'response.completed', response: { id, object: 'response', status: 'completed', model: 'gpt-6-luna', output: [],
+    usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 200 }, output_tokens: 100 } } }]) });
+// OpenRouter's public price list, which prices OpenAI's models as OpenAI does.
+const openaiPriceList = { status: 200, body: JSON.stringify({ data: [
+  { id: 'openai/gpt-6-luna', pricing: { prompt: '0.0000001', completion: '0.0000005', input_cache_read: '0.00000001' } },
+] }) };
 const openaiAnswered = id => ({ status: 200, body: JSON.stringify({ id, output: [] }) });
 
 test('with OPENAI_API_KEY, an OpenAI model on OpenRouter runs on OpenAI\'s API for callers other than Codex', async t => {
   const before = await exchange('', {}, { method: 'GET', url: '/health' });
   assert.equal(before.body.openaiApi, false);
   await withOpenaiKey(t);
-  mockUpstreamSequence(t, [openaiCompleted('resp_api'), openaiAnswered('resp_stored'),
+  mockUpstreamSequence(t, [openaiCompleted('resp_api'), openaiPriceList, openaiAnswered('resp_stored'),
     openaiAnswered('resp_codex'), openaiAnswered('resp_pinned'), openaiAnswered('resp_provider')]);
   const reported = await exchangeRaw(openaiApiRequest('Judge.', { stream: true, reasoning: { effort: 'none' } }),
     { 'x-codex-router-report': 'provider', 'x-codex-router-data-policy': 'deny', 'user-agent': 'reader/1.0' });
   assert.equal(reported.status, 200);
-  const api = forwarded.at(-1);
+  const [api, priceList] = forwarded.slice(-2);
   assert.equal(api.hostname, 'api.openai.com');
   assert.equal(api.path, '/v1/responses');
   assert.equal(api.headers.authorization, 'Bearer test-openai-key');
@@ -5074,6 +5079,13 @@ test('with OPENAI_API_KEY, an OpenAI model on OpenRouter runs on OpenAI\'s API f
   const final = parseSse(reported.rawBody).at(-1);
   assert.equal(final.response.provider, 'OpenAI');
   assert.equal(final.response.route, 'openai-api');
+  // The final event carries OpenAI's price, read from OpenRouter's public list without a key.
+  assert.equal(priceList.hostname, 'openrouter.ai');
+  assert.equal(priceList.path, '/api/v1/models');
+  assert.equal(priceList.method, 'GET');
+  assert.equal(priceList.headers.authorization, undefined);
+  // 800 uncached input tokens, 200 cached, and 100 output tokens.
+  assert.equal(final.response.usage.cost, 0.000132);
   await exchange(openaiApiRequest('Keep it.', { store: true }));
   assert.equal(forwarded.at(-1).hostname, 'api.openai.com');
   assert.equal(forwarded.at(-1).body.store, true);

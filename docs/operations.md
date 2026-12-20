@@ -212,6 +212,7 @@ logs | jq -c 'select(.event == "anthropic.refused")
 | --- | --- |
 | Did an OpenAI request fall back to OpenRouter? | `openai.refused`: `reason` (`insufficient_quota` for spent credits, `invalid_api_key`, or another error code), and `fallback`; requests that may take OpenAI's API then use OpenRouter for an hour |
 | Which route did a request take? | `request.forwarded`: `provider` is `openai-api` on OpenAI's API, `openrouter` on OpenRouter |
+| Why has a response from OpenAI's API no cost? | `openai.prices_unavailable`: OpenRouter's price list could not be read, and `held` says whether earlier prices stay in use; another service tier or a hosted tool other than web search also leaves the cost out |
 
 ##### Sessions
 

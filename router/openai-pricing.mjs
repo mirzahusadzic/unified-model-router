@@ -1,0 +1,163 @@
+// What a response from OpenAI's API cost, as `usage.cost` in US dollars, the
+// field OpenRouter's responses carry. OpenRouter lists OpenAI's models at
+// OpenAI's own prices, so the router reads them from OpenRouter's public model
+// list, without a key, and keeps OpenAI's entries in memory for a day.
+import https from 'node:https';
+import { Transform } from 'node:stream';
+import { StringDecoder } from 'node:string_decoder';
+import { isObject, sseEvents } from './common.mjs';
+import { logEvent } from './config.mjs';
+import { finalEvent, withEventData } from './served-by.mjs';
+
+const listTimeoutMs = 10000;
+const maxListBytes = 16 * 1024 * 1024;
+const refreshMs = 24 * 60 * 60 * 1000;
+// After a failed fetch, the prices already held stay in use, and the list is
+// asked for again ten minutes later.
+const retryMs = 10 * 60 * 1000;
+const rateNames = ['prompt', 'completion', 'input_cache_read', 'input_cache_write', 'web_search'];
+// Hosted tools OpenAI bills beyond tokens, at prices the list does not give:
+// a response that used one gets no cost rather than a low one.
+const unpricedTools = new Set(['file_search_call', 'code_interpreter_call', 'image_generation_call', 'computer_call']);
+const priced = { prices: null, loadedAt: 0, failedAt: -Infinity, loading: null };
+
+function rates(value) {
+  if (!isObject(value)) return null;
+  const parsed = {};
+  for (const name of rateNames) {
+    if (value[name] === undefined) continue;
+    const rate = Number(value[name]);
+    if (!Number.isFinite(rate) || rate < 0) return null;
+    parsed[name] = rate;
+  }
+  return parsed;
+}
+
+// OpenAI's entries, `openai/<model ID>`, with each rate as a number of dollars
+// per token or per search. `overrides` hold the rates from a prompt size up.
+export function parsePrices(list) {
+  const prices = new Map();
+  for (const model of Array.isArray(list?.data) ? list.data : []) {
+    if (typeof model?.id !== 'string' || !/^openai\/[^:]+$/.test(model.id)) continue;
+    const base = rates(model.pricing);
+    if (!base || base.prompt === undefined || base.completion === undefined) continue;
+    const overrides = (Array.isArray(model.pricing.overrides) ? model.pricing.overrides : [])
+      .map(override => ({ from: Number(override?.min_prompt_tokens), rates: rates(override) }))
+      .filter(override => Number.isFinite(override.from) && override.rates)
+      .sort((a, b) => a.from - b.from);
+    prices.set(model.id, { ...base, overrides });
+  }
+  return prices;
+}
+
+function fetchPrices() {
+  return new Promise(resolve => {
+    const request = https.request({
+      hostname: 'openrouter.ai',
+      path: '/api/v1/models',
+      method: 'GET',
+      headers: { accept: 'application/json' },
+      timeout: listTimeoutMs,
+    }, response => {
+      const chunks = [];
+      let bytes = 0;
+      response.on('data', chunk => {
+        const data = Buffer.from(chunk);
+        bytes += data.length;
+        if (bytes <= maxListBytes) chunks.push(data);
+      });
+      response.on('end', () => {
+        if (response.statusCode !== 200 || bytes > maxListBytes) {
+          resolve(null);
+          return;
+        }
+        try {
+          const prices = parsePrices(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+          resolve(prices.size > 0 ? prices : null);
+        } catch {
+          resolve(null);
+        }
+      });
+      response.on('error', () => resolve(null));
+    });
+    request.on('timeout', () => request.destroy(new Error('Price list request timed out')));
+    request.on('error', () => resolve(null));
+    request.end();
+  });
+}
+
+// The prices, fetched on first use and again after a day; null until a fetch
+// succeeds. Concurrent callers share one fetch.
+export function openaiPrices() {
+  const now = Date.now();
+  if (priced.loading) return priced.loading;
+  if ((priced.prices && now - priced.loadedAt < refreshMs) || now - priced.failedAt < retryMs) {
+    return Promise.resolve(priced.prices);
+  }
+  priced.loading = fetchPrices().then(prices => {
+    if (prices) {
+      priced.prices = prices;
+      priced.loadedAt = Date.now();
+    } else {
+      priced.failedAt = Date.now();
+      logEvent('error', 'openai.prices_unavailable', { held: Boolean(priced.prices) });
+    }
+    priced.loading = null;
+    return priced.prices;
+  });
+  return priced.loading;
+}
+
+// The cost of a final response at the model's rates, or null when the
+// response cannot be priced: no usage, another service tier, or a hosted tool
+// the list does not price. Cached input reads and cache writes take their own
+// rates, and the overrides apply from their prompt size up.
+export function responseCost(model, response) {
+  const usage = response?.usage;
+  if (!model || !isObject(usage) || !Number.isFinite(usage.input_tokens) || !Number.isFinite(usage.output_tokens)) return null;
+  if (![undefined, null, 'default', 'auto'].includes(response.service_tier)) return null;
+  const output = Array.isArray(response.output) ? response.output : [];
+  if (output.some(item => unpricedTools.has(item?.type))) return null;
+  const searches = output.filter(item => item?.type === 'web_search_call').length;
+  if (searches > 0 && model.web_search === undefined) return null;
+  const rate = { ...model, ...model.overrides.findLast(override => usage.input_tokens >= override.from)?.rates };
+  const cached = Number(usage.input_tokens_details?.cached_tokens) || 0;
+  const written = Number(usage.input_tokens_details?.cache_write_tokens) || 0;
+  const cost = (usage.input_tokens - cached - written) * rate.prompt
+    + cached * (rate.input_cache_read ?? rate.prompt)
+    + written * (rate.input_cache_write ?? rate.prompt)
+    + usage.output_tokens * rate.completion
+    + searches * (model.web_search ?? 0);
+  return Math.round(cost * 1e12) / 1e12;
+}
+
+// Passes a stream from OpenAI's API through as it arrives and adds
+// `usage.cost` to its final event. Only the final event waits, for the price
+// list on first use, and goes out without a cost when there is none.
+export function costStream(upstreamModel, prices = openaiPrices) {
+  const decoder = new StringDecoder('utf8');
+  const buffered = { pending: '' };
+  const pass = async (stream, text) => {
+    for (const block of sseEvents(buffered, text)) {
+      const event = finalEvent(block);
+      const cost = event ? responseCost((await prices())?.get(`openai/${upstreamModel}`), event.response) : null;
+      if (cost === null) {
+        stream.push(`${block}\n\n`);
+        continue;
+      }
+      event.response.usage.cost = cost;
+      stream.push(withEventData(block, event));
+    }
+  };
+  return new Transform({
+    transform(chunk, _encoding, callback) {
+      pass(this, decoder.write(chunk)).then(() => callback(), callback);
+    },
+    flush(callback) {
+      pass(this, decoder.end()).then(() => {
+        if (buffered.pending) this.push(buffered.pending);
+        callback();
+      }, callback);
+    },
+  });
+}

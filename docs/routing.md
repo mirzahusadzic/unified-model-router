@@ -133,6 +133,7 @@ The request is already in OpenAI's format, so little changes on the way:
 - **Why threads stay put:** Prompt caches and OpenAI's encrypted reasoning belong to the route that made them. Each session's route, without content, stays in `unified-router/openai-routes.json` for 30 days after its last request.
 - **The request:** It goes as sent, apart from what native models also lose: Claude's thinking and plaintext reasoning. `store` is `false` unless the caller sets it, so OpenAI keeps no stored response, and OpenAI's own `web_search` tool runs there, at OpenAI's price.
 - **Fallback:** A refusal no retry fixes sends the same request to OpenRouter, and `openai.refused` logs it. With `X-Codex-Router-Fallback: none`, or without an OpenRouter key, it ends in HTTP 502 with `error.code` `openai_refused` instead; other errors pass through as OpenAI sent them.
+- **Cost:** OpenAI's API names no cost, so the router adds `usage.cost`, in US dollars, to a streamed response's final event, as OpenRouter's responses carry. OpenRouter lists OpenAI's models at OpenAI's own prices, and the router reads that public list, without a key, once a day. Cached input, cache writes, web searches and the higher rates for long prompts are priced; a response on another service tier, or one that used another hosted tool, gets no cost.
 - **Training:** OpenAI does not train on API inputs unless the organization opts in to sharing them. A session that uses an OpenAI model counts as an OpenAI session on either route, and the deny data policy adds nothing on OpenAI's API.
 - **Codex's header:** The `originator` header is Codex's own declaration, so it keeps Codex off the key by default; it does not stop a program that leaves it out.
 
@@ -285,6 +286,7 @@ The router binds only to `127.0.0.1`, and Codex's ChatGPT credentials never leav
 | OpenRouter | `https://openrouter.ai/api/v1/responses` | The OpenRouter key |
 | Claude on Anthropic's API | `https://api.anthropic.com/v1/messages` | The Anthropic key |
 | OpenAI's models on OpenAI's API | `https://api.openai.com/v1/responses` | The OpenAI API key |
+| OpenRouter's price list, for those responses' cost | `https://openrouter.ai/api/v1/models` | None |
 
 The keys and the token stay in private files:
 

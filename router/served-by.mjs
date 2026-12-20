@@ -99,7 +99,7 @@ export async function generationReport(id) {
   return { id, status, provider: entry.provider ?? 'unknown' };
 }
 
-function finalEvent(block) {
+export function finalEvent(block) {
   const data = block.split(/\r?\n/).filter(line => line.startsWith('data:'))
     .map(line => line.slice('data:'.length).replace(/^ /, '')).join('\n');
   if (!data || !finalEventPattern.test(data)) return null;
@@ -109,6 +109,17 @@ function finalEvent(block) {
   } catch {
     return null;
   }
+}
+
+// An SSE event with new data: only the data changes, and the event's other
+// lines keep their place.
+export function withEventData(block, event) {
+  const lines = block.split(/\r?\n/);
+  const firstData = lines.findIndex(line => line.startsWith('data:'));
+  const kept = lines.flatMap((line, index) => (index === firstData ? [`data: ${JSON.stringify(event)}`]
+    : line.startsWith('data:') ? [] : [line]));
+  const newline = block.includes('\r\n') ? '\r\n' : '\n';
+  return `${kept.join(newline)}${newline}${newline}`;
 }
 
 // Passes every event through as it completes, and adds to the final one
@@ -137,13 +148,7 @@ export function servedByStream({ provider = null, route = null, endpoint = null,
       if (thinking) event.response.thinking = thinking;
       if (endpoint && source.upstreamFinal !== false) event.response.endpoint = endpoint;
       if (!provider && source.upstreamFinal !== false) rememberGeneration(event.response.id, source.generationId ?? event.response.id);
-      // Only the data changes; the event's other lines keep their place.
-      const lines = block.split(/\r?\n/);
-      const firstData = lines.findIndex(line => line.startsWith('data:'));
-      const kept = lines.flatMap((line, index) => (index === firstData ? [`data: ${JSON.stringify(event)}`]
-        : line.startsWith('data:') ? [] : [line]));
-      const newline = block.includes('\r\n') ? '\r\n' : '\n';
-      stream.push(`${kept.join(newline)}${newline}${newline}`);
+      stream.push(withEventData(block, event));
     }
   };
   return new Transform({
