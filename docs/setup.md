@@ -84,7 +84,7 @@ The router is tested with Codex **0.179.0**, and newer versions can change what 
 
 ##### Daemon updates
 
-The shared app-server daemon keeps its own copy of Codex under `packages/app-server-daemon/` in your Codex home. Unpinned, it checks chatgpt.com hourly and installs each release ahead of the CLI and the tested version, and a release can break what the router relies on, as 0.164.0 did for threads that switch from a native model to DeepSeek. So the installer pins it to the CLI's Codex by default:
+The shared app-server daemon keeps its own copy of Codex under `packages/app-server-daemon/` in your Codex home. Unpinned, it checks chatgpt.com hourly and installs each release ahead of the CLI and the tested version. A release can break what the router relies on, as 0.164.0 did for threads that switch from a native model to DeepSeek, so the installer pins the daemon to the CLI's Codex by default:
 
 ```sh
 codex app-server daemon update --from-cli --yes
@@ -120,7 +120,7 @@ To manage the service, see [Service management](operations.md#service-management
 
 #### Activate the provider
 
-Restart Codex windows that were open before installation, and start a new thread. Existing threads keep the provider they were created with, and since 0.166.0 Codex refuses to continue one under another ("This chat uses openai, but your current provider is unified"), so resume an older thread with its own provider, such as `codex resume <id> -c model_provider=openai`.
+Restart Codex windows that were open before installation, and start a new thread. Existing threads keep the provider they were created with, and since 0.166.0 Codex refuses to continue one under another ("This chat uses openai, but your current provider is unified"). Resume an older thread with its own provider, such as `codex resume <id> -c model_provider=openai`.
 
 The shared app-server daemon keeps the configuration and catalog it started with, so the installer restarts a running one by pinning it, which interrupts its open sessions. With `--no-service`, with `CODEX_ROUTER_RESTART_DAEMON=0`, or when Codex itself runs the installer, it skips the restart: restart the daemon once yourself, or pin and restart it with `codex app-server daemon update --from-cli --yes`.
 
@@ -154,7 +154,7 @@ OPENAI_API_KEY=<OpenAI API key>
 | `ANTHROPIC_API_KEY` | unset | Anthropic API key, never a Claude sign-in token. With it, Claude runs on Anthropic's API. Add it to the file yourself; the installer keeps it. |
 | `OPENAI_API_KEY` | unset | OpenAI API key. With it, OpenAI's models run on OpenAI's API for programs other than Codex. Add it to the file yourself; the installer keeps it. |
 | `CODEX_ROUTER_LOG_LEVEL` | `error` | `error`, `info`, or `debug`. See [Structured logs](operations.md#structured-logs). |
-| `CODEX_ROUTER_REJECTED_REQUEST_DIR` | unset | Directory for private copies of OpenRouter-rejected request bodies and up to 256 KiB of each response body. On Windows, only `unified-router` itself is accepted. See [Capture rejected requests](operations.md#capture-rejected-requests). |
+| `CODEX_ROUTER_REJECTED_REQUEST_DIR` | unset | Directory for private copies of the request bodies OpenRouter or Anthropic's API rejected, and up to 256 KiB of each response body. On Windows, only `unified-router` itself is accepted. See [Capture rejected requests](operations.md#capture-rejected-requests). |
 | `CODEX_ROUTER_PROVIDER_ORDER` | unset | Preferred OpenRouter endpoints per model. See [OpenRouter endpoint preferences](#openrouter-endpoint-preferences). |
 | `CODEX_ROUTER_TRAINING_MODELS` | unset | Comma-separated upstream slugs to add to the training tier; OpenAI and Claude models and Ultra Spark keep their own side. See [Provider isolation](routing.md#provider-isolation). |
 
@@ -174,7 +174,7 @@ How the value is read and applied:
 - **Key:** The upstream model slug, without the `openrouter/` prefix; each Ultra Spark entry uses its DeepSeek model's key, such as `deepseek/deepseek-v4.1-flash-1214` for both 1214 leads
 - **Value:** Endpoint tags from `https://openrouter.ai/api/v1/models/<model>/endpoints`, separated by commas; separate models with `;`
 - **Request:** `provider: { order: [...] }`, added only when the request has no `provider` field; after an OpenAI or Claude model, or in an Ultra Spark session, with `data_collection: "deny"` beside it. The router's own web searches follow the same order for their model.
-- **Fallbacks:** Stay enabled, so an outage of the preferred endpoint costs a cache miss instead of failing the turn; OpenRouter's own sticky routing does not apply while an order is set
+- **Fallbacks:** Stay enabled, so an outage of the preferred endpoint costs a cache miss instead of failing the turn. The order is a preference, not a privacy setting; OpenRouter's own sticky routing does not apply while an order is set
 - **Errors:** A malformed value stops the router at startup; `request.forwarded` logs the applied `providerOrder`
 
 ---
@@ -231,6 +231,7 @@ Codex 0.163.0 checks some agent actions, such as writes outside the workspace, w
 
 - **Why it is off:** in a session that used a training-tier model, provider isolation refuses those requests, so the action stalls; in other sessions, the transcript goes to OpenAI and needs a ChatGPT plan.
 - **Default:** `guardian_approval = false` in `[features]`, so approval requests go to you as configured.
+
 To keep the guardian, for example for `approvals_reviewer = "auto_review"`, which runs on it, install with:
 
 ```sh
@@ -267,7 +268,7 @@ To list them whatever the plan, install with:
 CODEX_ROUTER_NATIVE_MODELS=show node install.mjs
 ```
 
-- **Approvals need no plan:** `approvals_reviewer` defaults to `user`, so you answer prompts yourself. `auto_review` hands them to `codex-auto-review`, a native OpenAI model that fails without a plan; full access is not needed to work without one.
+Approvals need no plan: `approvals_reviewer` defaults to `user`, so you answer prompts yourself. `auto_review` hands them to `codex-auto-review`, a native OpenAI model that fails without a plan; full access is not needed to work without one.
 
 #### Spawned-agent limit
 
@@ -319,8 +320,8 @@ codex --profile unified-openrouter \
 
 | Model | Slug | Context | Notes |
 | --- | --- | --- | --- |
-| **DeepSeek V4.1 Flash 1017** (default) | `deepseek/deepseek-v4.1-flash-1017` | 960,000 tokens | DeepSeek's own endpoint may train on its inputs; see [DeepSeek context window](#deepseek-context-window) |
-| **DeepSeek V4.1 Flash 1214** | `deepseek/deepseek-v4.1-flash-1214` | 960,000 tokens | DeepSeek's newer Flash release; see [DeepSeek V4.1 Flash 1214](#deepseek-v41-flash-1214) |
+| **DeepSeek V4.1 Flash 1017** (default) | `deepseek/deepseek-v4.1-flash-1017` | 960,000 tokens | The default, through many endpoints; see [DeepSeek context window](#deepseek-context-window) |
+| **DeepSeek V4.1 Flash 1214** | `deepseek/deepseek-v4.1-flash-1214` | 960,000 tokens | DeepSeek's newer Flash release; DeepSeek's own endpoint for it may train on its inputs; see [DeepSeek V4.1 Flash 1214](#deepseek-v41-flash-1214) |
 | **DeepSeek V4.1 Flash 1017 · Ultra Spark** | `ultra-spark-private/deepseek-v4.1-flash-1017` | 960,000 tokens | Delegates to Muse Spark 1.3 workers, off endpoints that train; see [Ultra Spark mode](#ultra-spark-mode) |
 | **DeepSeek V4.1 Flash 1017 · Ultra Spark Ember** | `ultra-spark/deepseek-v4.1-flash-1017` | 960,000 tokens | Delegates to Muse Ember 1.1 workers, off endpoints that train; see [Ultra Spark Ember](#ultra-spark-ember) |
 | **DeepSeek V4.1 Flash 1214 · Ultra Spark** | `ultra-spark-private/deepseek-v4.1-flash-1214` | 960,000 tokens | Ultra Spark with a 1214 lead; see [Ultra Spark with DeepSeek 1214](#ultra-spark-with-deepseek-1214) |
@@ -347,7 +348,7 @@ codex -m deepseek/deepseek-v4.1-flash-1017
 ```
 
 > [!WARNING]
-> DeepSeek's own endpoint may train on prompts and completions, according to OpenRouter's data policy, and OpenRouter can route DeepSeek there unless you pin another endpoint. Codex sends file contents and command output with each step, so on that endpoint use DeepSeek only for code you are willing to share.
+> DeepSeek's own endpoint may train on prompts and completions, according to OpenRouter's data policy. OpenRouter can route a DeepSeek model there where it lists that endpoint, as it does for 1214, and Codex sends file contents and command output with each step. For code you are not willing to share, use an [Ultra Spark](#ultra-spark-mode) model, or exclude such endpoints in your OpenRouter privacy settings.
 
 | Catalog setting | Value | Meaning |
 | --- | --- | --- |
@@ -357,7 +358,7 @@ codex -m deepseek/deepseek-v4.1-flash-1017
 | `auto_compact_token_limit` | `null` | No explicit compaction threshold supplied by the catalog. |
 
 - **The budget** covers the whole conversation context, including instructions, messages, and tool results; it is not a maximum output length. These are the project's configured limits, not a live measurement of upstream capacity, and native OpenAI models keep their bundled limits.
-- **After an OpenAI or Claude model:** DeepSeek runs only on an endpoint that does not collect data, such as one you pin with `CODEX_ROUTER_PROVIDER_ORDER`.
+- **After an OpenAI or Claude model:** DeepSeek runs only on endpoints that do not collect data; `CODEX_ROUTER_PROVIDER_ORDER` can put the ones you prefer first.
 
 #### DeepSeek V4.1 Flash 1214
 
@@ -367,12 +368,12 @@ codex -m deepseek/deepseek-v4.1-flash-1017
 codex -m deepseek/deepseek-v4.1-flash-1214
 ```
 
-- **Endpoints:** OpenRouter serves it through many endpoints, each at its own price, as for 1017. DeepSeek's own endpoint among them may train on prompts and completions; pin the ones you want with `CODEX_ROUTER_PROVIDER_ORDER`.
+- **Endpoints:** OpenRouter serves it through many endpoints, each at its own price, as for 1017. DeepSeek's own endpoint among them may train on prompts and completions. `CODEX_ROUTER_PROVIDER_ORDER` puts the ones you prefer first, but keeps fallbacks, so it does not rule that endpoint out.
 - **After an OpenAI or Claude model:** as for 1017, it runs only on an endpoint that does not collect data and that your OpenRouter settings allow; with none allowed, the router answers with its diagnostic.
 
 #### Muse Spark 1.3
 
-[`catalog/meta/muse-standard.json`](../catalog/meta/muse-standard.json) adds `openrouter/meta/muse-spark-1.3`, Meta's larger Muse, with the settings of the Muse Ember 1.1 entry below. OpenRouter lists its endpoint as one that does not train on inputs, so it also runs in sessions that used a native OpenAI or Claude model; it costs more than Muse Ember 1.1.
+[`catalog/meta/muse-standard.json`](../catalog/meta/muse-standard.json) adds `openrouter/meta/muse-spark-1.3`, Meta's larger Muse, with the settings of the Muse Ember 1.1 entry below. OpenRouter serves it through Meta's own endpoint, listed as one that does not train on inputs, and Google Vertex. So it also runs in sessions that used a native OpenAI or Claude model; it costs more than Muse Ember 1.1.
 
 ```sh
 codex -m openrouter/meta/muse-spark-1.3
@@ -455,7 +456,7 @@ codex -m anthropic/claude-fable-5-2
 
 - **Data retention:** Anthropic's API serves it only to organizations with 30-day data retention, not under zero data retention; another organization gets HTTP 400, which ends in a `[router diagnostic]`.
 - **Price:** $8 per million input tokens and $40 per million output tokens on Anthropic's API.
-- **Effort changes:** On either route, switching its effort with `/model` keeps the thread's cache, as Claude's two routes describe.
+- **Effort changes:** On either route, switching its effort with `/model` keeps the thread's cache; see [Effort changes](routing.md#effort-changes).
 
 #### Ultra Spark mode
 
@@ -482,7 +483,7 @@ codex -m ultra-spark/deepseek-v4.1-flash-1017
 
 While the main thread stays on Ultra Spark Ember, the router pins spawned threads in this session to Muse Ember 1.1. Any other worker model gets HTTP 409 before forwarding: `provider_isolation` for a training-tier model, and `subagent_model_mismatch` for the rest, including Muse Spark 1.3. Direct Muse threads outside the Ultra Spark session are unaffected.
 
-- **Earlier threads:** a thread that ran this slug with Contributor workers keeps its training-tier record, so continuing it here gets HTTP 409; start a new thread.
+A thread that ran this slug with Contributor workers keeps its training-tier record, so continuing it here gets HTTP 409; start a new thread.
 
 #### Ultra Spark with DeepSeek 1214
 

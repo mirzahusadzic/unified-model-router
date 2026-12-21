@@ -30,7 +30,9 @@ Other programs rely on the request headers and their values, the `/health` capab
 
 Node 22 and 24 legs run the suite once with the test runner's built-in coverage over exactly the files the installer ships; Node 20 runs plain `node --test`. Ubuntu and macOS enforce 100% line, branch, and function thresholds on Node 22 and 24. Windows reports coverage without thresholds because its host-specific branches differ.
 
-The shipped files meet 100% line, branch, and function coverage. Close future gaps with focused regression tests, never by narrowing the includes. The canonical Ubuntu Node 24 leg also checks LCOV and fails if any `install.mjs`, `router/*.mjs`, or `scripts/*.mjs` file is absent, so an unloaded file cannot disappear from the denominator. Each leg runs this single invocation, so tests execute once, not once per report:
+Close a gap with a focused regression test, never by narrowing the includes. The canonical Ubuntu Node 24 leg also checks LCOV and fails if any `install.mjs`, `router/*.mjs`, or `scripts/*.mjs` file is absent, so an unloaded file cannot disappear from the denominator.
+
+Each coverage leg runs one such invocation, so tests execute once, not once per report; Windows leaves the thresholds out:
 
 ```sh
 node --test --experimental-test-coverage \
@@ -66,8 +68,8 @@ node --test --experimental-test-coverage \
 CI proves the router against synthetic upstreams; it never contacts real provider accounts. The compatibility workflow adds repeatable Codex-version capture, same-provider resume, provider-switch refusal, scratch installation, and ephemeral-router health; its manual multi-version comparison fails on request-shape drift. Run these checks by hand before any release that changes routing, installation, or the tested Codex version:
 
 - **Services:** the scratch lifecycle installs with `--no-service`, starts the installed router on an ephemeral port, and verifies its own process. Separately, install and verify on each OS you ship with `node install.mjs` followed by `node install.mjs --verify`, and confirm the real service owns the process answering health.
-- **Providers:** smoke each upstream family with a small prompt on a non-training model: native OpenAI, OpenRouter, Claude on Anthropic's API with `ANTHROPIC_API_KEY`, Claude on OpenRouter without it, and OpenAI's models on OpenAI's API with `OPENAI_API_KEY`, by curl rather than Codex. Confirm the served-by report, usage accounting, refusals, and recovery.
-- **Codex upgrades:** follow the upgrade checklist for the new CLI (changed headers, request fields, and daemon commands; bundled-model comparison; capture and resume comparisons), review every `prompt-budget` expectation change before updating it, then run the full suite, the installer, and `node install.mjs --verify`.
+- **Providers:** smoke each upstream family with a small prompt on a non-training model: native OpenAI, OpenRouter, Claude on Anthropic's API with `ANTHROPIC_API_KEY`, and Claude on OpenRouter without it. OpenAI's models on OpenAI's API need `OPENAI_API_KEY`, and curl rather than Codex. Confirm the served-by report, usage accounting, refusals, and recovery.
+- **Codex upgrades:** follow the [upgrade checklist](../AGENTS.md#upgrade-codex) for the new CLI: changed headers, request fields, and daemon commands, the bundled-model comparison, and the capture and resume comparisons. Review every `prompt-budget` expectation change before updating it. Then run the full suite, the installer, and `node install.mjs --verify`.
 - **Rollback:** tag the verified commit `codex-<version>` as the fallback, and roll back through it as described in [Rollback](operations.md#rollback). Installer backups cover configuration and catalog, not the router code or `openrouter.env`, so copy those before upgrading if you may want them back.
 
 > [!WARNING]
@@ -81,15 +83,16 @@ The inventory below is the full `node --test` suite; keep it in step with the `t
 
 | Test file | Covers | Platforms |
 | --- | --- | --- |
-| `tests/unified-router.test.mjs` | Routing, history repair, reasoning and structured-output adaptation, OpenRouter recovery, provider isolation, endpoint preferences, header allowlists, streaming, web search, Claude's Messages translation and route fallback, and logs. | All |
+| `tests/unified-router.test.mjs` | Routing, request shaping and history repair, OpenRouter recovery, every refusal by route, provider isolation, header allowlists, streaming, web search, Claude's Messages translation, OpenAI's API route, and logs. | All |
 | `tests/credentials.test.mjs` | Credential files and configuration merging: tokens, managed apps, analytics, and agent settings, and TOML strings and comments. | All |
 | `tests/catalog.test.mjs` | Every entry's schema and limits, rendered prompts, Codex-only tool mentions, prompt suffixes, catalog-build validation, and `verify-catalog.mjs`. | All |
 | `tests/installer-parity.test.mjs` | Shared flags, environment settings, backups, helper calls, verifier checks, user-visible text, and explicit platform-only differences. | All |
 | `tests/native-models.test.mjs` | ChatGPT plan detection and hiding native models. | All |
-| `tests/install.test.mjs` | End-to-end installs without a service through `install.mjs` and the platform scripts, collision guards, key sources, setting validation, the closing summary and verifier report, the help text and argument errors, the daemon restart and pin step, and that the Unix scripts need no `jq`. Runs `platform/unix/install.sh` on macOS and Linux and `platform/windows/install.ps1` on Windows. | All, per-platform installer |
-| `tests/log-level.test.mjs` | Router startup settings: log levels, endpoint preferences, and a corrupt isolation record. | All |
+| `tests/install.test.mjs` | End-to-end installs without a service, through `install.mjs` and the platform's own installer: collision guards, key sources, setting validation, the closing summary, the help text and argument errors, the daemon restart and pin step, and that the Unix scripts need no `jq`. | All, per-platform installer |
+| `tests/log-level.test.mjs` | Router startup: log levels, endpoint preferences, corrupt state files, and a taken or invalid port. | All |
 | `tests/verify-health.test.mjs` | The health verifier's capability, revision, redirect, and service-process checks. | All |
-| `tests/session-retention.test.mjs` | Session sides and Claude routes expiring 30 days after their last request while the router keeps running. | All |
+| `tests/session-retention.test.mjs` | Session sides and Claude routes expiring 30 days after their last request while the router keeps running, `private` sides that never expire, and Ultra Spark worker pins across restarts. | All |
+| `tests/openai-pricing.test.mjs` | OpenRouter's price list, the cost of a response at its rates, and the step that adds `usage.cost`. | All |
 | `tests/service-pids.test.mjs` | The Unix service-process lookup and the installers' readiness wait, with fake `launchctl`, `systemctl`, and `pgrep`. | macOS, Linux |
 | `tests/prompt-budget.test.mjs` | What the installed Codex sends router models under the installer's configuration, through a local fake upstream: the tool list, request and tool-definition sizes, the features it turns on, and that apps and guardian stay off. Skips without the tested Codex CLI or reviewed expectations for the platform. | macOS (reviewed); others skip |
 | `tests/router-unit-coverage.test.mjs` | Direct behavioral coverage for request adaptation, Claude translation and streams, config state, served-by lookups, session limits, and web-search recovery. | All |

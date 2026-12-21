@@ -29,8 +29,9 @@ Out of scope:
 ### Security model
 
 - The router listens only on `127.0.0.1` and requires a random local token on model requests.
-- The installer asks for the OpenRouter key without echoing it, or reads it from a file, so it never appears on a command line. The key and the local token live in a private file under your Codex home directory, outside this repository.
+- The installer asks for the OpenRouter key without echoing it, or reads it from a file, so it never appears on a command line. Every provider key and the local token live in a private file under your Codex home directory, outside this repository, and each key goes only to its own provider.
 - Logs never contain request or response bodies, authorization headers, API keys, or local tokens. Exact rejected request bodies are captured only when you opt in.
 - After an OpenAI or Claude model, and in both Ultra Spark modes from their first request, a session's OpenRouter requests, the router's searches included, go only to endpoints that do not collect data. DeepSeek's own endpoint may train on prompts and completions, so it is excluded from such sessions.
-- No shipped model trains on its inputs. A model an operator lists in `CODEX_ROUTER_TRAINING_MODELS` never shares a session with OpenAI, Claude or Ultra Spark models. Meta retired its Contributor models, and the router answers a request for the one it used to list without forwarding it.
+- The training tier holds the models an operator lists in `CODEX_ROUTER_TRAINING_MODELS` because they train on inputs, and none by default. They never share a session with OpenAI, Claude or Ultra Spark models.
+- Meta retired its Contributor models, which trained on inputs. The router answers a request for the one its catalog listed with a diagnostic, and forwards nothing.
 - The installer turns off Codex analytics by default.

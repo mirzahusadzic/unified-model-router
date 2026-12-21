@@ -11,7 +11,7 @@ Node.js 20 or later is the only requirement; there are no dependencies to instal
 | To | Run |
 | --- | --- |
 | Run all tests, offline and without credentials | `node --test` |
-| Check shell syntax | `bash -n platform/unix/*.sh` |
+| Check shell syntax | `for f in platform/unix/*.sh; do bash -n "$f"; done` |
 | Render the catalog entries after editing `prompts/` or adding an entry | `node scripts/render-openrouter-entries.mjs` |
 
 The installed router is a separate copy under your Codex home directory. Run `node install.mjs` to try a change in Codex, and `node install.mjs --verify` afterward.
@@ -23,12 +23,13 @@ The installed router is a separate copy under your Codex home directory. Run `no
 | Path | Contents |
 | --- | --- |
 | `router/unified-router.mjs` | The router's entry: the local HTTP server, request handling, the recovery flow, and diagnostics. The installers copy it as `router.mjs`, with the modules below beside it. |
-| `router/upstream.mjs` | Routes from model slugs, upstream headers, the shared request opener, error bodies, and the usage tap. |
+| `router/upstream.mjs` | Routes from model slugs, retired models, upstream headers, the shared request opener, error bodies, and the usage tap. |
 | `router/adapt.mjs` | Request shaping for each upstream (history normalization, reasoning, structured output, caching) and the bounded recovery payload. |
 | `router/web-search.mjs` | Router-run web search and the stream rewriter that runs it and normalizes tool arguments. |
-| `router/sessions.mjs` | Per-session state: provider isolation sides, Claude routes, Claude threads' effort changes, and Ultra Spark worker pins. |
+| `router/sessions.mjs` | Per-session state: provider isolation sides, the routes of Claude's and OpenAI's models, Claude threads' effort changes, and Ultra Spark worker pins. |
 | `router/refusals.mjs` | What a refused request means, judged from its status and body, and the texts and errors a caller gets for it. |
 | `router/served-by.mjs` | The served-by report: marks the final event with the provider, and looks up OpenRouter's record of a generation when a caller asks. |
+| `router/openai-pricing.mjs` | The cost of a response from OpenAI's API, from OpenRouter's price list, added to its final event. |
 | `router/config.mjs` | Router settings from `openrouter.env` and the environment, keys, logging, and private state writes. |
 | `router/anthropic.mjs` | Claude on Anthropic's API: Responses-to-Messages request translation, the streamed-event translation back, and refusals that move Claude to OpenRouter. |
 | `router/common.mjs` | Helpers shared by the router's modules and the health verifier, including the source revision. |
@@ -68,13 +69,19 @@ Helpers the installers and verifiers call:
 | `platform/windows/private-path.ps1` | On Windows, restrict a file or directory to the current user. |
 | `platform/unix/service-pids.sh`, `platform/windows/service-pids.ps1` | Find the service's router process and the processes it started, which the installers' readiness wait and the verifiers pass to `verify-health.mjs`. |
 
-Shared modules: `scripts/openrouter-prompts.mjs` holds the prompt rules for OpenRouter entries, and `scripts/toml-lines.mjs` reads TOML line by line without mistaking strings or comments for keys, tables, or markers.
+Shared modules:
+
+- **`scripts/openrouter-prompts.mjs`** holds the prompt rules for OpenRouter entries.
+- **`scripts/toml-lines.mjs`** reads TOML line by line, without mistaking strings or comments for keys, tables, or markers.
+- **`scripts/repository-root.mjs`** finds the repository the scripts read, which tests can point at a temporary one.
 
 #### Tests
 
 `node --test` runs every `.test.mjs` file on macOS, Linux, and Windows. The tests use synthetic upstreams and need no credentials or network. `tests/prompt-budget.test.mjs` also needs the tested Codex CLI and skips without it in the main matrix; the compatibility workflow installs that CLI.
 
-[CI](.github/workflows/ci.yml) runs on pushes, pull requests, and manual dispatch for Node.js 20, 22, and 24 on Ubuntu, macOS, and Windows. Each leg runs the suite once: plain tests on Node.js 20, built-in coverage elsewhere, and 100% line, branch, and function thresholds on Ubuntu and macOS Node.js 22 and 24. Windows reports coverage without thresholds because its host branches differ. JavaScript, Bash, and Windows PowerShell syntax checks, catalog JSON validation, and the Windows access-control test ride along. [Test posture](docs/test-posture.md) separates the caller contract, coverage, the environment matrix, and the live checks CI cannot do, with the per-file inventory.
+[CI](.github/workflows/ci.yml) runs on pushes, pull requests, and manual dispatch, for Node.js 20, 22, and 24 on Ubuntu, macOS, and Windows. Node.js 20 runs plain tests; 22 and 24 add coverage, with a floor of 100% on Ubuntu and macOS. JavaScript, Bash, and Windows PowerShell syntax checks, catalog JSON validation, and the Windows access-control test run beside them.
+
+[Test posture](docs/test-posture.md) has the caller contract, the coverage rules, the environment matrix, the live checks CI cannot do, and an inventory of every test file.
 
 ---
 

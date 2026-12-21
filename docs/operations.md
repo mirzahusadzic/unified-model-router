@@ -132,7 +132,7 @@ Each table answers a question with the event and fields to look for, and each ex
 ```sh
 logs | jq -c 'select(.event == "router.ready")
   | {port, openrouterConfigured, anthropicConfigured,
-     revision}'
+     openaiApiConfigured, revision}'
 ```
 
 ##### Requests
@@ -140,8 +140,11 @@ logs | jq -c 'select(.event == "router.ready")
 | To find out | Look for |
 | --- | --- |
 | What went upstream? | `request.forwarded`: route, model, attempt, payload SHA-256, byte length, input item count, routing policy |
-| Did the router change the request? | `request.forwarded`: `providerOrder`, `dataCollection`, `structuredOutputAdapted` (DeepSeek JSON mode), `promptCachingAdded` (Claude's `cache_control`), `effortUpdates` (Claude effort changes placed in the conversation), `untrustedContext` (Codex's untrusted context sent as user messages; see [Routing and compatibility](routing.md#routing-and-compatibility)), `promptCache` (a caller's `X-Codex-Router-Prompt-Cache`, else `default`), `requestDataPolicy` (a caller's `X-Codex-Router-Data-Policy`, else `default`), `webSearchOverride`, a reset of OpenRouter response state, and tool-history repairs |
+| Did the router change the request? | `request.forwarded`: `structuredOutputAdapted` (DeepSeek JSON mode), `promptCachingAdded` (Claude's `cache_control`), `effortUpdates` (Claude effort changes placed in the conversation), `untrustedContext` (Codex's untrusted context sent as user messages; see [Routing and compatibility](routing.md#routing-and-compatibility)), `webSearchOverride`, `stateReset` (OpenRouter response state), and `historyRepairs` |
+| Which endpoints and data policy applied? | `request.forwarded`: `providerOrder` and `dataCollection` |
+| What did the caller's headers ask for? | `request.forwarded`: `promptCache`, `requestDataPolicy`, `fallback`, and `routingPolicy`, each `default` when not sent, and `thinkingBudget` |
 | Which tool records were repaired? | `history.repaired`: invalid, duplicate, unanswered, or orphaned tool records, and native tool declarations, before an OpenRouter request |
+| Why was a request for a retired model not forwarded? | `model.retired` (`error` level): the model the caller asked for; Codex received a `[router diagnostic]` naming its replacements |
 | Were numbers in tool arguments rewritten? | `tool_arguments.normalized`: the tool whose whole-number floats became integers |
 | How did the request end, and how long did it take? | `request.finished`: local HTTP status (`error` level when `status >= 400`) and total duration; `request.aborted`: the client disconnected first |
 
@@ -183,9 +186,9 @@ logs | jq -c 'select(.event == "web_search.executed")
 
 | To find out | Look for |
 | --- | --- |
-| Why was a step rejected? | `openrouter.request_rejected`: a pre-stream 400 from OpenRouter or Anthropic's API (`provider`), with payload hash, input count, generation and request identifiers, `contextOverflow`, and the response body's hash, never the body |
+| Why was a step rejected? | `openrouter.request_rejected`: a pre-stream 400 or 413 from OpenRouter or Anthropic's API (`provider`), with payload hash, input count, generation and request identifiers, `contextOverflow`, and the response body's hash, never the body |
 | What did the retry send? | `openrouter.recovery_attempt`: payload hash, compaction strategy, counts of retained, dropped, and dropped encrypted-reasoning items, and `omissionNotice` |
-| Why did Codex get a diagnostic instead of an answer? | `openrouter.fallback_completion`: the retry failed too; `openrouter.refused`: HTTP 401, 402, 403, or 404, with `dataPolicy` true when, after an OpenAI or Claude model, no endpoint that does not collect data was available |
+| Why did Codex get a diagnostic instead of an answer? | `openrouter.fallback_completion`: the retry failed too; `openrouter.refused`: HTTP 401, 402, 403, or 404, with `dataPolicy` true when the request carried the deny and no endpoint that does not collect data was available |
 | Why is a captured body missing? | `openrouter.rejection_capture_failed`: it could not be written; `openrouter.rejection_capture_refused`: its Windows location is not the private router directory |
 
 ```sh
@@ -219,7 +222,9 @@ logs | jq -c 'select(.event == "anthropic.refused")
 | To find out | Look for |
 | --- | --- |
 | Why was a request refused with HTTP 409? | `session.provider_isolation`: the recorded and requested sides; `data_policy.refused`: a training-tier model under the deny data policy; `session.subagent_model_mismatch`: an Ultra Spark lead's spawned thread asked for a model other than its worker model |
-| Were session records lost? | `session.isolation_persist_failed`, `session.isolation_load_failed`: sides not saved, or not read at startup, so sessions start without one, Ultra Spark sessions included (see Troubleshooting); `claude.routes_persist_failed`, `claude.routes_load_failed`, `openai.routes_persist_failed`, `openai.routes_load_failed`: the same for Claude's routes and those of OpenAI's models, so sessions pick their route again; `claude.efforts_persist_failed`, `claude.efforts_load_failed`: the same for Claude effort records, so a thread's next effort change restarts its cache |
+| Were session sides lost? | `session.isolation_persist_failed`: not saved; `session.isolation_load_failed`: not read at startup, so sessions start without a side, Ultra Spark sessions included (see Troubleshooting) |
+| Were session routes lost? | `claude.routes_persist_failed`, `claude.routes_load_failed`, `openai.routes_persist_failed`, `openai.routes_load_failed`: the same for the routes of Claude's and OpenAI's models, so sessions pick their route again |
+| Were Claude's effort records lost? | `claude.efforts_persist_failed`, `claude.efforts_load_failed`: the same for effort changes, so a thread's next change restarts its cache |
 
 ```sh
 logs | jq -c 'select(.event == "session.provider_isolation")
@@ -230,12 +235,22 @@ logs | jq -c 'select(.event == "session.provider_isolation")
 
 | Rejection | What happens |
 | --- | --- |
-| Pre-stream 400 for a context-window overflow | No retry. Codex receives a streamed `response.failed` with `context_length_exceeded` and compacts, as for a native model; `openrouter.request_rejected` records `contextOverflow: true`. |
-| Any other pre-stream 400 | One retry without encrypted reasoning items, which are bound to the provider that produced them, and with a long history trimmed (next row). No retry when neither changes the request. |
-| A history over 80 items or 1 MiB | The retry keeps Codex's context (the first developer message and up to 16 user and developer messages after it, which carry `AGENTS.md`, environment context, and any compaction summary), the current developer message, the latest user message, the latest untrusted context of each kind (such as a goal's objective, which is never taken for the user's message), and the newest items that fit. A `[router note]` after the context tells the model that earlier history was omitted. |
+| Pre-stream 400 for a context-window overflow, or HTTP 413 | No retry. Codex receives a streamed `response.failed` with `context_length_exceeded` and compacts, as for a native model; `openrouter.request_rejected` records `contextOverflow: true`. |
+| Any other pre-stream 400 | One retry without encrypted reasoning items, which are bound to the provider that produced them. A history over 80 items or 1 MiB is also trimmed, as below. No retry when neither changes the request. |
 | The retry is rejected too | Codex receives a completed response with the diagnostic below. The rejection stays in the error log, never as model output. |
 | A pre-stream 400 from Anthropic's API | The same rules; the retry leaves out Claude's thinking, and the diagnostic names Anthropic. |
 | An Anthropic refusal no retry fixes, such as spent credits | The request moves to OpenRouter; see [Claude's two routes](routing.md#claudes-two-routes). |
+| An OpenAI API refusal no retry fixes | The request moves to OpenRouter; see [OpenAI's two routes](routing.md#openais-two-routes). |
+| Any other error from OpenAI's API or the native backend | Passes through as sent. |
+
+A trimmed retry keeps these parts of the history, and a `[router note]` tells the model that earlier items were omitted:
+
+- **Codex's context:** Up to 16 messages, from the first developer message on. They carry `AGENTS.md`, environment context, and any compaction summary.
+- **The current task:** The latest developer message and the latest user message.
+- **Untrusted context:** The latest of each kind, such as a goal's objective, which is never taken for the user's message.
+- **The newest items:** As many as fit in 80 items and 1 MiB, each tool call with its output.
+
+When the retry is rejected too, the diagnostic reads:
 
 ```text
 [router diagnostic] OpenRouter rejected this step. The thread is intact; retry or start a new thread.
@@ -249,7 +264,7 @@ Off by default. Set the directory in `~/.codex/unified-router/openrouter.env` or
 CODEX_ROUTER_REJECTED_REQUEST_DIR=<private directory>
 ```
 
-- **What it keeps:** each rejected request body and up to 256 KiB of its response body, as `<requestId>-attempt-<n>.request.json` and `.response.json`. For Claude on Anthropic's API, the request file is Codex's Responses request before translation; the logged payload hash and size describe that body.
+- **What it keeps:** the body of each request rejected with HTTP 400 or 413 and up to 256 KiB of its response body, as `<requestId>-attempt-<n>.request.json` and `.response.json`. For Claude on Anthropic's API, the request file is Codex's Responses request before translation; the logged payload hash and size describe that body.
 - **macOS and Linux:** the router creates the directory with mode `700` and each file with mode `600`.
 - **Windows:** file modes do not restrict access, so only `unified-router` itself is accepted, and new files inherit its current-user-only access list. Other locations are refused with `openrouter.rejection_capture_refused`.
 
@@ -355,7 +370,7 @@ cp -p "$backup_dir/models.json" "$HOME/.codex/models.json"
 | `deepseek.config.toml.retired` | As `deepseek.config.toml`, only if you still use the old `--profile deepseek` setup |
 
 - **Router threads:** threads keep their provider, and since 0.166.0 Codex refuses to continue one under another. Continue a router thread with `-c model_provider=unified` while the router runs, or start a new thread.
-- **Back to before the router:** remove the generated counterpart of each file missing from the backup, and move `unified-router/` aside once the restored configuration no longer refers to it, so the stored key, local token, isolation records, and service files go with it.
+- **Back to before the router:** remove the generated counterpart of each file missing from the backup. Once the restored configuration no longer refers to `unified-router/`, move that folder aside; the stored key, local token, isolation records, and service files go with it.
 - **The daemon:** the installer pinned it to the CLI's Codex; `codex app-server daemon update` returns it to production updates.
 - **Then:** restart Codex and its daemon (`codex app-server daemon restart`), and start new threads.
 
@@ -374,7 +389,7 @@ cp -p "$backup_dir/models.json" "$HOME/.codex/models.json"
 | Muse requests fail before reaching a model | Check that your OpenRouter guardrails allow the Muse provider, Meta, for Muse Spark 1.3 and Muse Ember 1.1. A request for the retired `openrouter/meta/muse-spark-1.3-contributor` ends in a router diagnostic; switch to `openrouter/meta/muse-ember-1.1`. |
 | A thread still uses the previous provider | [Activate the unified provider](setup.md#activate-the-provider) and start a new thread. |
 | The local endpoint is unavailable | Check the service status and the router's error log. |
-| `session.isolation_load_failed` after a restart | The router could not read `unified-router/session-sides.json`, so every session starts without a side: until a session records one again, its OpenRouter requests may reach endpoints that collect data, and the training tier is allowed in it. Continue protected threads only on an Ultra Spark lead, `ultra-spark-private/…` or `ultra-spark/…`, whose requests always carry the deny, or start new threads. |
+| `session.isolation_load_failed` after a restart | The router could not read `unified-router/session-sides.json`, so until a session records a side again, its requests may reach endpoints that collect data, and the training tier is allowed in it. Continue protected threads only on an Ultra Spark lead, whose requests always carry the deny, or start new threads. |
 | The installer or verifier reports another router process answering | A router outside the service holds port 18766, and the service's own copy keeps failing with `router.listen_failed`. Stop the process the verifier names, then rerun the installer. |
 | HTTP 401 about the router token | The client has an older configuration: rerun the installer, restart other open Codex windows, and start a new thread. |
 | OpenRouter returns HTTP 401 | Replace the stored key with `node install.mjs --change-api-key`, or `--api-key-file <path>` without a terminal. |

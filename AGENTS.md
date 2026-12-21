@@ -20,6 +20,7 @@ Small loopback Responses API router for local clients; Codex is the first one, s
 | What a refusal means and what the caller gets | `router/refusals.mjs` |
 | Provider isolation, Claude routes, Ultra Spark worker pins | `router/sessions.mjs` |
 | Router settings, keys, logging | `router/config.mjs` |
+| Helpers the router's modules share, source revision | `router/common.mjs` |
 | Claude on Anthropic's API: Messages translation, refusals | `router/anthropic.mjs` |
 | OpenRouter models | `catalog/<vendor>/*.json`; their license notice in `REUSE.toml` |
 | Shared OpenRouter prompts | `prompts/openrouter-instructions.md`, `prompts/openrouter-persistent.md` |
@@ -70,7 +71,7 @@ The tested version is `testedCodexVersion` in `install.mjs`. An unpinned daemon 
 1. Diff `rust-v<old>..rust-v<new>` in `openai/codex` for: the `session-id` and `thread-id` headers (a main thread's ID equals its session ID), the `upstreamHeaders` allowlist, request fields, input item types, `spawn_agent`'s `fork_context`, the keys `scripts/merge-config.mjs` writes, guardian gating, and the `codex app-server daemon` `version`, `restart`, and `update --from-cli` commands with the `auto-update-version` marker `scripts/codex-daemon.mjs` checks.
 2. Compare `codex debug models --bundled` from both versions, in a scratch `CODEX_HOME`. Template changes: update the catalog entries, `REUSE.toml`, and `NOTICE`.
 3. In a scratch `CODEX_HOME`, point a provider at a local capture server and compare both versions' requests for a fresh OpenRouter thread and a native-to-OpenRouter switch. Replay the turns through the installed router with `codex exec -c model_provider=...`, resuming by session ID with the recording provider: `resume --last` misses other providers' sessions, and since 0.166.0 Codex refuses another provider. Pass `-m`; keep test traffic off Muse and Ultra Spark.
-4. Fix incompatibilities with regression tests. Update every tested-version reference, escaped regex forms such as `0\.163\.0` included (`git grep -n 163`), but keep statements about the version that introduced a behavior. With the new CLI, run `node --test` (`tests/prompt-budget.test.mjs` flags changed tools, request size, or features for router models; review each change before updating expectations), the installer, and `node install.mjs --verify`.
+4. Fix incompatibilities with regression tests. Update every tested-version reference, escaped regex forms such as `0\.179\.0` included (`git grep -n 179` finds both), but keep statements about the version that introduced a behavior. With the new CLI, run `node --test` (`tests/prompt-budget.test.mjs` flags changed tools, request size, or features for router models; review each change before updating expectations), the installer, and `node install.mjs --verify`.
 5. `git tag -a codex-<new>` on the verified commit; it is the fallback in `docs/operations.md`, "Return to an earlier Codex version". Move it with `git tag -f -a` when a later commit passes the same checks. Before raising the pin, `codex-<old>` must mark the last commit verified with the old version. Tags stay local until pushed.
 
 ---
@@ -78,7 +79,7 @@ The tested version is `testedCodexVersion` in `install.mjs`. An unpinned daemon 
 ### Validate and document
 
 - Router behavior change: focused regression test in `tests/unified-router.test.mjs`, then `node --test`, which also checks the rendered prompts in catalog entries.
-- Test posture: [test posture](docs/test-posture.md) maps contracts, platform checks, and live gaps. The canonical Ubuntu Node 24 leg enforces 100% line, branch, and function coverage over `install.mjs`, `router/*.mjs`, and `scripts/*.mjs`; Node 20 runs plain tests.
+- Test posture: [test posture](docs/test-posture.md) maps contracts, platform checks, and live gaps. The Ubuntu and macOS legs on Node 22 and 24 enforce 100% line, branch, and function coverage over `install.mjs`, `router/*.mjs`, and `scripts/*.mjs`, and the Ubuntu Node 24 leg fails if one of those files is missing from the report; Node 20 runs plain tests.
 - Shell edits: `bash -n` on each changed script. CI (`.github/workflows/ci.yml`) also checks JavaScript and PowerShell syntax and the model JSON.
 - Docs: README brief, details in `docs/`; docs-only changes need link and fact checks, not a full test run. Shape: top-level sections are `###` headings under a `---` rule, since GitHub underlines `#` and `##`; section leads of two or three sentences at most; tables only for tabular data, run-in lists otherwise; explanation before a code block, no comments inside; at most one alert per section; each link once per page.
 - Commits: a Conventional Commits subject of at most 72 characters, a blank line, then a body hard-wrapped at 72; check with `git log --format=%B origin/main..main | awk 'length > 72'`. Messages stay objective and about this project: they describe the router's change, not the programs that call it.
