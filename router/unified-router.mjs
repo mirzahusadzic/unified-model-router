@@ -682,9 +682,9 @@ const server = http.createServer((request, response) => {
         recoveryStrategy: recovery?.compactionStrategy || null,
         droppedItems: recovery?.droppedItems || 0,
         droppedReasoningItems: recovery?.droppedReasoningItems || 0,
-        historyRepairs: attempt === 1
-          ? (toolHistoryRepairs?.changed ? toolHistoryRepairs : null)
-          : (recovery?.historyRepairs?.changed ? recovery.historyRepairs : null),
+        historyRepairs: recovery
+          ? (recovery.historyRepairs?.changed ? recovery.historyRepairs : null)
+          : (toolHistoryRepairs?.changed ? toolHistoryRepairs : null),
       });
 
       let upstream;
@@ -840,7 +840,7 @@ const server = http.createServer((request, response) => {
                     sessionId: requestInfo.sessionId,
                     model,
                     upstreamModel,
-                    attempt: 2,
+                    attempt: attempt + 1,
                     previousPayloadSha256: requestHash,
                     payloadSha256: payloadHash(recovery.body),
                     bytes: recovery.body.length,
@@ -852,7 +852,7 @@ const server = http.createServer((request, response) => {
                     untrustedContext: recovery.untrustedContext,
                     historyRepairs: recovery.historyRepairs?.changed ? recovery.historyRepairs : null,
                   });
-                  sendUpstream({ requestBody: recovery.body, attempt: 2, recovery });
+                  sendUpstream({ requestBody: recovery.body, attempt: attempt + 1, recovery });
                   return;
                 }
               }

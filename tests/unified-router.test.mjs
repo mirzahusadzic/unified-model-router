@@ -5262,3 +5262,31 @@ test('an OpenAI session keeps the route it ran on, and a request that must stay 
   const routes = JSON.parse(readFileSync(join(routerHome, 'openai-routes.json'), 'utf8'));
   for (const id of ['kept-codex', 'kept-provider', 'kept-keyless', 'moved-by-pin']) assert.equal(routes[id].route, 'openrouter');
 });
+
+test('a request that fell back counts its recovery as the next attempt, and keeps both rejected captures', async t => {
+  // The tests before this one held new sessions on OpenRouter until nine hours on.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 12 * 60 * 60 * 1000 });
+  await withOpenaiKey(t);
+  const rejection = message => ({ status: 400, body: JSON.stringify({ error: { message, code: 400 } }) });
+  mockUpstreamSequence(t, [
+    { status: 401, body: JSON.stringify({ error: { message: 'Incorrect API key provided.', type: 'invalid_request_error', code: 'invalid_api_key' } }) },
+    rejection('first rejection'),
+    rejection('second rejection'),
+  ]);
+  const before = parsedLogEntries().length;
+  const input = [...recoveryHistory, { type: 'function_call_output', call_id: 'call_lost', output: 'lost' }];
+  const result = await exchangeRaw(openaiApiRequest(input));
+  assert.equal(result.headers['x-codex-router-diagnostic'], 'openrouter-request-rejected');
+  assert.deepEqual(forwarded.slice(-3).map(request => request.hostname), ['api.openai.com', 'openrouter.ai', 'openrouter.ai']);
+  const entries = parsedLogEntries().slice(before);
+  const logged = event => entries.filter(entry => entry.event === event);
+  assert.deepEqual(logged('request.forwarded').map(entry => entry.attempt), [1, 2, 3]);
+  assert.deepEqual(logged('openrouter.recovery_attempt').map(entry => entry.attempt), [3]);
+  const rejected = logged('openrouter.request_rejected');
+  assert.deepEqual(rejected.map(entry => entry.attempt), [2, 3]);
+  // Each rejection keeps its own capture.
+  assert.deepEqual(rejected.map(entry => JSON.parse(readFileSync(join(rejectedRequestDir, `${entry.capture}.response.json`), 'utf8')).error.message),
+    ['first rejection', 'second rejection']);
+  // The request that fell back names its own history repairs, as a first attempt does.
+  assert.equal(logged('request.forwarded')[1].historyRepairs?.changed, true);
+});
