@@ -40,13 +40,21 @@ function adaptStructuredOutputForDeepSeek(request, model) {
   return instruction;
 }
 
+// The Claude models that always think on OpenRouter, which answers `none` with
+// a 400 (`reasoning.mandatory` in its model list): Fable, Mythos, and Opus and
+// Sonnet from 5.5.
+const alwaysThinkingClaude = /^anthropic\/claude-(?:fable-|mythos-|(?:opus|sonnet)-5\.[5-9])/;
+
 // DeepSeek accepts only low, high, max, and none. Other efforts round up to the
 // next accepted level, so `minimal` keeps some reasoning instead of turning it
-// off. Other OpenRouter models take OpenRouter's standard efforts, which it
+// off. Claude models that always think get `low` for `none`, as on Anthropic's
+// API. Other OpenRouter models take OpenRouter's standard efforts, which it
 // translates for each provider.
 function normalizeReasoningForOpenRouter(value, model) {
-  if (!value || typeof value !== 'object' || value.effort == null || !model.startsWith('deepseek/')) return;
+  if (!value || typeof value !== 'object' || value.effort == null) return;
   const effort = String(value.effort);
+  if (effort === 'none' && alwaysThinkingClaude.test(model)) value.effort = 'low';
+  if (!model.startsWith('deepseek/')) return;
   if (['low', 'high', 'max', 'none'].includes(effort)) return;
   value.effort = effort === 'minimal' ? 'low' : effort === 'medium' ? 'high' : 'max';
 }

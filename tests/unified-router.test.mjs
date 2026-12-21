@@ -2898,10 +2898,15 @@ test('effort none turns Claude Sonnet 5.5\'s thinking off on Anthropic\'s API, a
   const budgeted = await send(effortRequest(sonnet, 'none', [userText('Label it.')]), { 'x-codex-router-thinking-budget': '2048' });
   assert.deepEqual(budgeted.body.thinking, { type: 'enabled', budget_tokens: 2048 });
   assert.equal(Object.hasOwn(budgeted.body, 'output_config'), false);
-  // OpenRouter's copy keeps the effort as sent.
-  const openrouter = await send(effortRequest('openrouter/anthropic/claude-sonnet-5.5', 'none', [userText('Label it.')]));
-  assert.equal(openrouter.hostname, 'openrouter.ai');
-  assert.deepEqual(openrouter.body.reasoning, { effort: 'none', summary: 'auto' });
+  // OpenRouter answers `none` with a 400 on the Claude models that always think there, so they get
+  // `low`; the others, and every other effort, go out as sent.
+  for (const [model, effort, expected] of [['sonnet-5.5', 'none', 'low'], ['sonnet-5.6', 'none', 'low'], ['opus-5.5', 'none', 'low'],
+    ['fable-5', 'none', 'low'], ['mythos-5.2', 'none', 'low'], ['sonnet-5.5', 'minimal', 'minimal'], ['sonnet-5.5', 'high', 'high'],
+    ['sonnet-5', 'none', 'none'], ['opus-5', 'none', 'none'], ['haiku-5.5', 'none', 'none']]) {
+    const openrouter = await send(effortRequest(`openrouter/anthropic/claude-${model}`, effort, [userText('Label it.')]));
+    assert.equal(openrouter.hostname, 'openrouter.ai');
+    assert.deepEqual(openrouter.body.reasoning, { effort: expected, summary: 'auto' }, `${model} ${effort}`);
+  }
   const health = await exchange('', {}, { method: 'GET', url: '/health' });
   assert.deepEqual(health.body.capabilities.thinkingOff, { effort: 'none', models: [sonnet] });
 });
@@ -3893,7 +3898,7 @@ test('with X-Codex-Router-Fallback: none, a refusal on the step after a search f
   assert.equal(JSON.parse(readFileSync(join(routerHome, 'claude-routes.json'), 'utf8'))['pinned-continuation'].route, 'anthropic');
 });
 
-test('a refusal that moves a thinking-off request to OpenRouter sends its effort as is, and the report names no thinking', async t => {
+test('a refusal that moves a thinking-off request to OpenRouter sends it at effort low, and the report names no thinking', async t => {
   // The tests before this one held new sessions on OpenRouter for an hour.
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 10 * 60 * 60 * 1000 });
   mockUpstreamSequence(t, [
@@ -3908,10 +3913,10 @@ test('a refusal that moves a thinking-off request to OpenRouter sends its effort
   const [refused, fallback] = forwarded.slice(-2);
   assert.equal(refused.hostname, 'api.anthropic.com');
   assert.deepEqual(refused.body.thinking, { type: 'between_tools' });
-  // OpenRouter gets the Responses request with the caller's effort, and decides how its copy thinks.
+  // OpenRouter's copy cannot turn thinking off and rejects `none`, so it gets the lowest effort.
   assert.equal(fallback.hostname, 'openrouter.ai');
   assert.equal(fallback.body.model, 'anthropic/claude-sonnet-5.5');
-  assert.deepEqual(fallback.body.reasoning, { effort: 'none' });
+  assert.deepEqual(fallback.body.reasoning, { effort: 'low' });
   assert.equal(Object.hasOwn(fallback.body, 'thinking'), false);
   assert.equal(final.response.route, 'openrouter');
   assert.equal(Object.hasOwn(final.response, 'thinking'), false);
