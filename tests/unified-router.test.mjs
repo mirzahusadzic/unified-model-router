@@ -5396,7 +5396,7 @@ const refusalAnswers = {
     413: 'context_length_exceeded',
     429: 'rate_limit_exceeded',
     '429 spent': ['moved, server_error (enforced_spend_limit_reached)', 'anthropic_refused (enforced_spend_limit_reached)', 'moved, server_error (enforced_spend_limit_reached)', '"Anthropic\'s API refused" (enforced_spend_limit_reached)'],
-    '429 tokens': 'context_length_exceeded',
+    '429 tokens': 'rate_limit_exceeded',
     500: 'server_error',
   },
   'openrouter': {
@@ -5426,7 +5426,7 @@ const refusalAnswers = {
     413: 'context_length_exceeded',
     429: 'rate_limit_exceeded',
     '429 spent': 'rate_limit_exceeded',
-    '429 tokens': 'context_length_exceeded',
+    '429 tokens': 'rate_limit_exceeded',
     500: 'server_error',
   },
 };

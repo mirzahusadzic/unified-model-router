@@ -33,7 +33,8 @@ const openaiRefusedError = (reason, stay) => ({ code: 'openai_refused', reason,
 // carries the deny data policy, and `searched` one whose answer already
 // streams, after a router search.
 export function judgeRefusal({ provider, status, body, stay, openrouterKey, denied, searched = false }) {
-  const overflow = status === 413 || parseUpstreamError(body).contextOverflow;
+  // A rate limit can speak of too many tokens as well, and a smaller thread would not lift it.
+  const overflow = status === 413 || (status !== 429 && parseUpstreamError(body).contextOverflow);
   if (searched && overflow) return { verdict: 'overflow' };
   const openai = provider === 'openai-api';
   const reason = openai ? openaiRefusal(status, body) : provider === 'anthropic' ? anthropicRefusal(status, body) : null;
