@@ -500,6 +500,11 @@ function anthropicResponseStream({ declared, log }) {
     if (stopReason === 'model_context_window_exceeded') {
       emit({ type: 'response.failed', response: { ...final, status: 'failed',
         error: { code: 'context_length_exceeded', message: 'The conversation exceeds the model context window.' } } });
+    } else if (stopReason === 'schema_enforcement_failed') {
+      // Claude 5.6 ends this way when its output never matched the caller's schema: what arrived may be cut
+      // short, so the response fails, and the same request sent again can succeed.
+      emit({ type: 'response.failed', response: { ...final, status: 'failed',
+        error: { code: 'schema_enforcement_failed', message: 'Claude\'s output did not match the requested schema. Discard it, and send the request again.' } } });
     } else if (stopReason === 'max_tokens') {
       emit({ type: 'response.incomplete', response: { ...final, status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } } });
     } else {

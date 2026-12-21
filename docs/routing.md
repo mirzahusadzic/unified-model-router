@@ -222,6 +222,8 @@ The router always forwards the model you selected and never substitutes another,
 
 DeepSeek's replies follow the schema, but the provider does not enforce it. The instruction asks for the object at the top level and leaves out the format's name, which DeepSeek took as a key to wrap some answers in.
 
+On Anthropic's API, Claude 5.6 can fail to match a schema. The response then ends in `response.failed` with `schema_enforcement_failed`: discard what arrived, and send the request again.
+
 The headers a caller can send. An unknown or invalid value gets HTTP 400, or 401 for the token:
 
 | Header | Values | Effect |

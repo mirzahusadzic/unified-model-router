@@ -3092,6 +3092,8 @@ test('Claude\'s stop reasons and stream errors end the response the way Codex ex
     { status: 200, contentType: 'text/event-stream', body: anthropicSse([
       { type: 'message_start', message: { id: 'msg_err', usage: { input_tokens: 5 } } },
       { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }]) },
+    { status: 200, contentType: 'text/event-stream', body: claudeStream([
+      { start: { type: 'text', text: '' }, deltas: [{ type: 'text_delta', text: '{"verdict":' }] }], { stopReason: 'schema_enforcement_failed' }) },
   ]);
   const final = async () => parseSse((await exchangeRaw(claudeRequest('Go.'))).rawBody).at(-1);
   const incomplete = await final();
@@ -3107,6 +3109,12 @@ test('Claude\'s stop reasons and stream errors end the response the way Codex ex
   const failed = await final();
   assert.equal(failed.type, 'response.failed');
   assert.equal(failed.response.error.code, 'server_error');
+  // Output that never matched the caller's schema is no answer, and its usage still counts.
+  const unmatched = await final();
+  assert.equal(unmatched.type, 'response.failed');
+  assert.equal(unmatched.response.status, 'failed');
+  assert.equal(unmatched.response.error.code, 'schema_enforcement_failed');
+  assert.equal(unmatched.response.usage.output_tokens, 30);
 });
 
 test('Claude\'s rejections: an overflow compacts, another 400 retries once without thinking, and rate limits pass through', async t => {
