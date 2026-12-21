@@ -31,14 +31,14 @@ The same catalog serves main threads, spawned agents, and any interface that exp
 | `openrouter/openai/gpt-6.1-terra` | OpenRouter | `openai/gpt-6.1-terra` |
 | `openrouter/openai/gpt-6-luna` | OpenRouter | `openai/gpt-6-luna` |
 | `anthropic/claude-fable-5-2` | Anthropic's API, or OpenRouter | `claude-fable-5-2`, or `anthropic/claude-fable-5.2` |
-| `anthropic/claude-opus-5-5` | Anthropic's API, or OpenRouter | `claude-opus-5-5`, or `anthropic/claude-opus-5.5` |
-| `anthropic/claude-sonnet-5-5` | Anthropic's API, or OpenRouter | `claude-sonnet-5-5`, or `anthropic/claude-sonnet-5.5` |
+| `anthropic/claude-opus-5-6` | Anthropic's API, or OpenRouter | `claude-opus-5-6`, or `anthropic/claude-opus-5.6` |
+| `anthropic/claude-sonnet-5-6` | Anthropic's API, or OpenRouter | `claude-sonnet-5-6`, or `anthropic/claude-sonnet-5.6` |
 | `openrouter/vendor/model` | OpenRouter | `vendor/model` |
 
 On the way, the router adapts each request to its upstream:
 
 - **DeepSeek's effort:** It accepts only `low`, `high`, `max`, and `none`, so `minimal` becomes `low`, `medium` becomes `high`, and `xhigh` or `ultra` becomes `max`.
-- **Claude's effort:** On Anthropic's API, `none` and `minimal` become `low`, except that `none` turns thinking off on Claude Sonnet 5.5. On OpenRouter, only `none` becomes `low`, on the Claude models that always think there: Fable, Mythos, and Opus and Sonnet from 5.5.
+- **Claude's effort:** On Anthropic's API, `none` and `minimal` become `low`, except that `none` turns thinking off on Claude Sonnet 5.5, for callers that still name it. On OpenRouter, only `none` becomes `low`, on the Claude models that always think there: Fable, Mythos, and Opus and Sonnet from 5.5.
 - **Other models' effort:** Goes out as sent, `none` included; OpenRouter translates it for each provider.
 - **Reasoning in history:** Messages, tool calls, and tool results always pass. OpenAI gets encrypted reasoning but not OpenRouter's plaintext reasoning; Claude's signed thinking goes only to Anthropic's API, which gets no other provider's reasoning.
 - **Native tool declarations:** Left out of OpenRouter requests, which reject them: Codex 0.164 records `additional_tools` items in history for Responses Lite models such as GPT-6, and the request's `tools` field already lists the model's tools.
@@ -57,7 +57,7 @@ On the way, the router adapts each request to its upstream:
 
 ### Claude's two routes
 
-With `ANTHROPIC_API_KEY` set, Claude runs on Anthropic's Messages API, and the router translates between it and Codex's Responses API; without the key, Claude runs on OpenRouter's copy of the same model. The entries and the key are described in [Claude Fable 5.2, Opus 5.5 and Sonnet 5.5](setup.md#claude-fable-52-opus-55-and-sonnet-55).
+With `ANTHROPIC_API_KEY` set, Claude runs on Anthropic's Messages API, and the router translates between it and Codex's Responses API; without the key, Claude runs on OpenRouter's copy of the same model. The entries and the key are described in [Claude Fable 5.2, Opus 5.6 and Sonnet 5.6](setup.md#claude-fable-52-opus-56-and-sonnet-56).
 
 Add the key to `~/.codex/unified-router/openrouter.env`:
 
@@ -97,9 +97,9 @@ The breakpoint the router adds to Claude requests:
 A new top-level effort restarts Claude's cache. So when Codex changes the effort in the middle of a thread, the router keeps the top-level effort the thread started with. The change goes into the conversation instead, just before the user message whose request first carried it, and later requests place it there again, so the cache holds.
 
 - **What carries the change:** On Anthropic's API, an effort-only system message, sent with the `mid-conversation-output-config-2026-07-01` beta. On OpenRouter, a `configuration_update` item.
-- **Models that take a change in the conversation:** On Anthropic's API, Claude Fable 5.2 and 5.1, Mythos 5.2 and 5.1, Opus 5.5 and 5, Sonnet 5.5, and Haiku 5.5. OpenRouter lists only Claude Fable 5.2 and 5.1 and Opus 5, so there a change on Opus 5.5 or Sonnet 5.5 still restarts the cache. Other models get the current effort at the top level.
+- **Models that take a change in the conversation:** On Anthropic's API, Claude Fable 5.2 and 5.1, Mythos 5.2 and 5.1, Opus 5.6, 5.5 and 5, Sonnet 5.6 and 5.5, and Haiku 5.5. OpenRouter lists only Claude Fable 5.2 and 5.1 and Opus 5, so there a change on Opus 5.6 or Sonnet 5.6 still restarts the cache. Other models get the current effort at the top level.
 - **Requests sent without one:** A thread whose effort never changed, a request without a session ID, and a declared thinking budget. On Anthropic's API, so does a move between `none`, `minimal`, and `low`, which Claude runs alike, except where `none` turns thinking off.
-- **Thinking off:** On Anthropic's API, `none` on Claude Sonnet 5.5 sends `thinking: {"type": "between_tools"}` at effort `low`: Claude does not think before answering, and the short notes it writes between tool calls still come back. Other Claude models, OpenRouter's copy, and a declared thinking budget keep thinking on; `/health` lists the models under `thinkingOff`.
+- **Thinking off:** On Anthropic's API, `none` on Claude Sonnet 5.5 sends `thinking: {"type": "between_tools"}` at effort `low`: Claude does not think before answering, and the short notes it writes between tool calls still come back. Other Claude models, Sonnet 5.6 included, OpenRouter's copy, and a declared thinking budget keep thinking on; `/health` lists the models under `thinkingOff`.
 - **After thinking was off:** The thread sets each later effort at the top level, so each move restarts the cache once.
 
 The router records each thread's starting effort and its changes in `unified-router/claude-efforts.json`, for 30 days after the thread's last request:
@@ -119,7 +119,7 @@ The translation keeps each request a prefix of the next, which keeps Claude's ca
 - **Changed conversations:** Anthropic is asked to drop, rather than reject, a thinking block whose conversation changed, such as after compaction; `anthropic.thinking_dropped` counts them.
 - **Thinking on OpenRouter:** OpenRouter returns the signature in a field Codex does not keep, so on that route earlier thinking may not reach Claude.
 - **Tool names:** Grouped tools such as `multi_agent_v1.spawn_agent` reach Claude as `multi_agent_v1__spawn_agent` and return under their own names.
-- **Tool choice:** The entries declare parallel tool calls. Claude 5.5 models reject a forced tool choice, so `required` asks without forcing.
+- **Tool choice:** The entries declare parallel tool calls. Claude models from 5.5 reject a forced tool choice, so `required` asks without forcing.
 - **Web search:** Not offered without an OpenRouter key; see [Web search](#web-search).
 - **Rejected steps:** A request over the context window ends with `context_length_exceeded`, so Codex compacts; another 400 gets one retry without Claude's thinking and with a long history trimmed, then a `[router diagnostic]`.
 - **Usage:** Claude's thinking tokens, part of `output_tokens`, arrive as `output_tokens_details.reasoning_tokens` when Anthropic reports them.

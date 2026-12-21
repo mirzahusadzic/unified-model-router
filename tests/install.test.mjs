@@ -157,7 +157,7 @@ test('installs with a key file, and fails without a key when it cannot prompt', 
       'openrouter/meta/muse-spark-1.3',
       'openrouter/meta/muse-ember-1.1',
       'openrouter/openai/gpt-6.2-sol', 'openrouter/openai/gpt-6.3-astra', 'openrouter/openai/gpt-6.1-terra', 'openrouter/openai/gpt-6-luna',
-      'anthropic/claude-fable-5-2', 'anthropic/claude-opus-5-5', 'anthropic/claude-sonnet-5-5']) {
+      'anthropic/claude-fable-5-2', 'anthropic/claude-opus-5-6', 'anthropic/claude-sonnet-5-6']) {
       assert.match(summary, new RegExp(`^ {4}codex -m ${slug.replaceAll('.', '\\.')}\\r?$`, 'm'));
     }
     assert.equal(/^ {4}codex -m gpt-6\.3-astra\r?$/m.test(summary), nativeShown);
@@ -231,7 +231,7 @@ test('install.mjs runs the platform installer and verifier with translated flags
   assert.equal(verified.status, 0, verified.stderr);
   assert.match(verified.stdout, /Install looks valid/);
   // The fake Codex bundles no native models, so the report lists only router models.
-  assert.match(verified.stdout, /^Router models: anthropic\/claude-fable-5-2, anthropic\/claude-opus-5-5, anthropic\/claude-sonnet-5-5, deepseek\/deepseek-v4\.1-flash-1017, deepseek\/deepseek-v4\.1-flash-1214, ultra-spark\/deepseek-v4\.1-flash-1017, /m);
+  assert.match(verified.stdout, /^Router models: anthropic\/claude-fable-5-2, anthropic\/claude-opus-5-6, anthropic\/claude-sonnet-5-6, deepseek\/deepseek-v4\.1-flash-1017, deepseek\/deepseek-v4\.1-flash-1214, ultra-spark\/deepseek-v4\.1-flash-1017, /m);
   assert.match(verified.stdout, /^Native OpenAI models: hidden from \/model\r?$/m);
   for (const args of [['--bogus'], ['--verify', '--force'], ['--api-key-file'], ['--verify', '--change-api-key'],
     ['--change-api-key', '--api-key-file', keyFile]]) {

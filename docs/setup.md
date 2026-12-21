@@ -307,7 +307,7 @@ codex --profile unified-openrouter \
 codex --profile unified-openrouter \
   --model openrouter/meta/muse-ember-1.1
 codex --profile unified-openrouter \
-  --model anthropic/claude-sonnet-5-5
+  --model anthropic/claude-sonnet-5-6
 ```
 
 - **Models:** any router model in the catalog, and Ultra Spark's Muse workers use the same profile; use the main configuration for native OpenAI models.
@@ -333,8 +333,8 @@ codex --profile unified-openrouter \
 | **GPT-6.1 Terra (OpenRouter)** | `openrouter/openai/gpt-6.1-terra` | 272,000 up to 872,000 tokens | Billed to OpenRouter credit, beside the native model; see [GPT-6.1 Terra](#gpt-61-terra) |
 | **GPT-6 Luna (OpenRouter)** | `openrouter/openai/gpt-6-luna` | 272,000 up to 872,000 tokens | Billed to OpenRouter credit, beside the native model; see [GPT-6 Luna](#gpt-6-luna) |
 | **Claude Fable 5.2** | `anthropic/claude-fable-5-2` | 1,000,000 tokens | Anthropic's API or OpenRouter, as for Sonnet; see [Claude Fable 5.2](#claude-fable-52) |
-| **Claude Opus 5.5** | `anthropic/claude-opus-5-5` | 1,000,000 tokens | Anthropic's API or OpenRouter, as for Sonnet |
-| **Claude Sonnet 5.5** | `anthropic/claude-sonnet-5-5` | 1,000,000 tokens | Anthropic's API or OpenRouter; see [Claude Fable 5.2, Opus 5.5 and Sonnet 5.5](#claude-fable-52-opus-55-and-sonnet-55) |
+| **Claude Opus 5.6** | `anthropic/claude-opus-5-6` | 1,000,000 tokens | Anthropic's API or OpenRouter, as for Sonnet |
+| **Claude Sonnet 5.6** | `anthropic/claude-sonnet-5-6` | 1,000,000 tokens | Anthropic's API or OpenRouter; see [Claude Fable 5.2, Opus 5.6 and Sonnet 5.6](#claude-fable-52-opus-56-and-sonnet-56) |
 | Native OpenAI models | for example `gpt-6.3-astra` | bundled limits | Require a ChatGPT plan |
 
 #### DeepSeek context window
@@ -430,20 +430,22 @@ codex -m openrouter/openai/gpt-6-luna
 
 Its sessions count as OpenAI sessions, as Sol's do, and the same guardrails apply.
 
-#### Claude Fable 5.2, Opus 5.5 and Sonnet 5.5
+#### Claude Fable 5.2, Opus 5.6 and Sonnet 5.6
 
-[`catalog/anthropic/sonnet.json`](../catalog/anthropic/sonnet.json) and [`catalog/anthropic/opus.json`](../catalog/anthropic/opus.json) add `anthropic/claude-sonnet-5-5` and `anthropic/claude-opus-5-5` with a **1,000,000-token** context and a 95% effective budget. The entries offer `low` through `max` (default `medium`) and no `none`, so Codex always leaves Claude's thinking on; other callers can turn it off on Sonnet 5.5 with `none` on Anthropic's API.
+[`catalog/anthropic/sonnet.json`](../catalog/anthropic/sonnet.json) and [`catalog/anthropic/opus.json`](../catalog/anthropic/opus.json) add `anthropic/claude-sonnet-5-6` and `anthropic/claude-opus-5-6` with a **1,000,000-token** context and a 95% effective budget. The entries offer `low` through `max` (default `medium`) and no `none`, since both models always think.
 
 With `ANTHROPIC_API_KEY` in the [router settings](#router-settings), Claude runs on Anthropic's API; without it, Claude runs on OpenRouter's copy of the same model. Both routes charge the same per-token prices, but credits from a Claude plan work only on Anthropic's API, and only there does Claude's signed thinking carry from step to step. A thread keeps the route it started on, and moves to OpenRouter if Anthropic refuses the key, the credits, a spend limit, or the model; see [Claude's two routes](routing.md#claudes-two-routes).
 
 ```sh
-codex -m anthropic/claude-opus-5-5
-codex -m anthropic/claude-sonnet-5-5
+codex -m anthropic/claude-opus-5-6
+codex -m anthropic/claude-sonnet-5-6
 ```
 
-- **Reasoning effort:** `codex -m` keeps your configured effort, `xhigh` from the installer; to spend less, pick a lower one with `/model` or `-c model_reasoning_effort=medium`. On Anthropic's API, `none` and `minimal` become `low`, except that `none` turns thinking off on Claude Sonnet 5.5.
+- **Reasoning effort:** `codex -m` keeps your configured effort, `xhigh` from the installer; to spend less, pick a lower one with `/model` or `-c model_reasoning_effort=medium`. A caller's `none` becomes `low`, and so does `minimal` on Anthropic's API.
 - **API key only:** use an Anthropic API key from [platform.claude.com](https://platform.claude.com/); it bills its organization's API credits. Anthropic does not allow Claude sign-in tokens (`sk-ant-oat…`) in other tools, so the router ignores one and logs `anthropic.sign_in_token_ignored`, and the verifier fails.
-- **Older threads:** `openrouter/anthropic/claude-sonnet-5.5` and `openrouter/anthropic/claude-opus-5.5` are hidden from `/model` but still work by name, for threads that started on them.
+- **Opus 5.5 and Sonnet 5.5:** Opus 5.6 and Sonnet 5.6 take their place in the catalog, at the same prices. The router still serves both by name, and `none` still turns Sonnet 5.5's thinking off. Switch a Codex thread that runs on one with `/model`; on Anthropic's API, the new model reads its earlier thinking.
+- **OpenRouter only:** `openrouter/anthropic/claude-sonnet-5.6` and `openrouter/anthropic/claude-opus-5.6` run on OpenRouter even with an Anthropic key. They work by name and stay hidden from `/model`.
+- **Data retention:** Anthropic's API serves Opus 5.6 and Fable 5.2 only to organizations with 30-day data retention, not under zero data retention. Another organization gets HTTP 400, which ends in a `[router diagnostic]`.
 - **Isolation:** Claude never shares a session with a training-tier model, on either route.
 
 ##### Claude Fable 5.2
@@ -454,7 +456,6 @@ codex -m anthropic/claude-sonnet-5-5
 codex -m anthropic/claude-fable-5-2
 ```
 
-- **Data retention:** Anthropic's API serves it only to organizations with 30-day data retention, not under zero data retention; another organization gets HTTP 400, which ends in a `[router diagnostic]`.
 - **Price:** $8 per million input tokens and $40 per million output tokens on Anthropic's API.
 - **Effort changes:** On either route, switching its effort with `/model` keeps the thread's cache; see [Effort changes](routing.md#effort-changes).
 

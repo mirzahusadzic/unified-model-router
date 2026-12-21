@@ -104,11 +104,11 @@ test('Muse Spark 1.3 takes every setting of the Muse Ember 1.1 entry under its o
 
 test('Claude catalog entries match the model capabilities on each route', () => {
   for (const [name, slug, displayName, visibility, parallel] of [
-    ['anthropic/sonnet.json', 'anthropic/claude-sonnet-5-5', 'Claude Sonnet 5.5', 'list', true],
-    ['anthropic/opus.json', 'anthropic/claude-opus-5-5', 'Claude Opus 5.5', 'list', true],
+    ['anthropic/sonnet.json', 'anthropic/claude-sonnet-5-6', 'Claude Sonnet 5.6', 'list', true],
+    ['anthropic/opus.json', 'anthropic/claude-opus-5-6', 'Claude Opus 5.6', 'list', true],
     // OpenRouter-only entries stay usable by name, for threads that started on them.
-    ['anthropic/sonnet-openrouter.json', 'openrouter/anthropic/claude-sonnet-5.5', 'Claude Sonnet 5.5', 'hide', false],
-    ['anthropic/opus-openrouter.json', 'openrouter/anthropic/claude-opus-5.5', 'Claude Opus 5.5', 'hide', false],
+    ['anthropic/sonnet-openrouter.json', 'openrouter/anthropic/claude-sonnet-5.6', 'Claude Sonnet 5.6', 'hide', false],
+    ['anthropic/opus-openrouter.json', 'openrouter/anthropic/claude-opus-5.6', 'Claude Opus 5.6', 'hide', false],
   ]) {
     const entry = readEntry(name);
     assert.equal(entry.slug, slug);
@@ -394,9 +394,9 @@ test('verify-catalog checks router entries against the repository and reports wh
   assert.equal(build('show').status, 0);
   assert.equal(verify(catalogFile).status, 0, verify(catalogFile).stderr);
   const shown = verify('--report', catalogFile);
-  assert.equal(shown.stdout, 'Router models: anthropic/claude-fable-5-2, anthropic/claude-opus-5-5, anthropic/claude-sonnet-5-5, '
+  assert.equal(shown.stdout, 'Router models: anthropic/claude-fable-5-2, anthropic/claude-opus-5-6, anthropic/claude-sonnet-5-6, '
     + `${deepseek.slug}, deepseek/deepseek-v4.1-flash-1214, ${ultraSpark.slug}, ultra-spark/deepseek-v4.1-flash-1214, ${ultraSparkPrivate.slug}, ultra-spark-private/deepseek-v4.1-flash-1214, ${muse.slug}, ${museStandard.slug}, openrouter/openai/gpt-6.3-astra, openrouter/openai/gpt-6-luna, openrouter/openai/gpt-6.2-sol, openrouter/openai/gpt-6.1-terra\n`
-    + 'Router models usable by name: openrouter/anthropic/claude-opus-5.5, openrouter/anthropic/claude-sonnet-5.5\n'
+    + 'Router models usable by name: openrouter/anthropic/claude-opus-5.6, openrouter/anthropic/claude-sonnet-5.6\n'
     + 'Native OpenAI models: 1 in /model (require a ChatGPT plan)\n');
   assert.equal(build('hide').status, 0);
   assert.match(verify('--report', catalogFile).stdout, /^Native OpenAI models: hidden from \/model$/m);

@@ -37,7 +37,9 @@ const claudeEfforts = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
 export const claudeEffort = effort => (claudeEfforts.has(effort) ? effort : ['none', 'minimal'].includes(effort) ? 'low' : null);
 // The Claude models whose `none` turns thinking off, with thinking
 // `between_tools`. Anthropic's API takes it only from them, at effort `high`
-// or below, with no other thinking field and no per-message effort.
+// or below, with no other thinking field and no per-message effort. Sonnet
+// 5.6 always thinks, so its `none` is `low`; 5.5 left the catalog, and callers
+// still name it for this.
 export const thinkingOffModels = new Set(['claude-sonnet-5-5']);
 export const turnsThinkingOff = (model, effort) => effort === 'none' && thinkingOffModels.has(model);
 
@@ -324,7 +326,7 @@ export function messagesRequest(request, { promptCache = null, thinkingBudget = 
       messages,
       ...(definitions.length > 0 ? {
         tools: definitions,
-        // Claude 5.5 models reject a forced tool choice, so `required` asks without forcing.
+        // Claude models from 5.5 reject a forced tool choice, so `required` asks without forcing.
         tool_choice: request.tool_choice === 'none' ? { type: 'none' }
           : { type: 'auto', ...(request.parallel_tool_calls === false ? { disable_parallel_tool_use: true } : {}) },
       } : {}),

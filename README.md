@@ -190,8 +190,8 @@ codex -m openrouter/openai/gpt-6.3-astra
 codex -m openrouter/openai/gpt-6.1-terra
 codex -m openrouter/openai/gpt-6-luna
 codex -m anthropic/claude-fable-5-2
-codex -m anthropic/claude-opus-5-5
-codex -m anthropic/claude-sonnet-5-5
+codex -m anthropic/claude-opus-5-6
+codex -m anthropic/claude-sonnet-5-6
 ```
 
 | Model | Best for |
@@ -207,7 +207,7 @@ codex -m anthropic/claude-sonnet-5-5
 | **GPT-6.3 Astra (OpenRouter)** | OpenAI's flagship, for the hardest work, such as agentic coding. Runs on OpenRouter credit, without a ChatGPT plan; the native model keeps its own name. [Details](docs/setup.md#gpt-63-astra) |
 | **GPT-6.1 Terra (OpenRouter)** | Everyday coding and writing, and reading screenshots; `none` turns its reasoning off. Runs on OpenRouter credit, without a ChatGPT plan. [Details](docs/setup.md#gpt-61-terra) |
 | **GPT-6 Luna (OpenRouter)** | Fast, inexpensive reading, such as short answers to a strict schema; `none` turns its reasoning off. Runs on OpenRouter credit, without a ChatGPT plan. [Details](docs/setup.md#gpt-6-luna) |
-| **Claude Fable 5.2 · Claude Opus 5.5 · Claude Sonnet 5.5** | Hard problems that need Anthropic's models; prompt caching keeps long threads affordable. Runs on Anthropic's API when you add `ANTHROPIC_API_KEY` to the [router settings](docs/setup.md#router-settings), otherwise on OpenRouter. [Details](docs/setup.md#claude-fable-52-opus-55-and-sonnet-55) |
+| **Claude Fable 5.2 · Claude Opus 5.6 · Claude Sonnet 5.6** | Hard problems that need Anthropic's models; prompt caching keeps long threads affordable. Runs on Anthropic's API when you add `ANTHROPIC_API_KEY` to the [router settings](docs/setup.md#router-settings), otherwise on OpenRouter. [Details](docs/setup.md#claude-fable-52-opus-56-and-sonnet-56) |
 | **Any `openrouter/<vendor>/<model>`** | Trying another model; [add a catalog entry](docs/setup.md#add-a-model) to list it in `/model`. |
 | **Native OpenAI**, such as `gpt-6.3-astra` | Requires a ChatGPT plan. |
 

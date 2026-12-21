@@ -42,12 +42,12 @@ const reviewed = {
     // and 16,738 tool bytes.
     budgets: {
       'anthropic/claude-fable-5-2': { requestBytes: 31100, toolBytes: 18300 },
-      'anthropic/claude-opus-5-5': { requestBytes: 31100, toolBytes: 18300 },
-      'anthropic/claude-sonnet-5-5': { requestBytes: 31100, toolBytes: 18300 },
+      'anthropic/claude-opus-5-6': { requestBytes: 31100, toolBytes: 18300 },
+      'anthropic/claude-sonnet-5-6': { requestBytes: 31100, toolBytes: 18300 },
       'deepseek/deepseek-v4.1-flash-1017': { requestBytes: 31100, toolBytes: 18300 },
       'deepseek/deepseek-v4.1-flash-1214': { requestBytes: 31100, toolBytes: 18300 },
-      'openrouter/anthropic/claude-opus-5.5': { requestBytes: 31100, toolBytes: 18300 },
-      'openrouter/anthropic/claude-sonnet-5.5': { requestBytes: 31100, toolBytes: 18300 },
+      'openrouter/anthropic/claude-opus-5.6': { requestBytes: 31100, toolBytes: 18300 },
+      'openrouter/anthropic/claude-sonnet-5.6': { requestBytes: 31100, toolBytes: 18300 },
       'openrouter/meta/muse-spark-1.3': { requestBytes: 31100, toolBytes: 18300 },
       'openrouter/openai/gpt-6.2-sol': { requestBytes: 31100, toolBytes: 18300 },
       'openrouter/openai/gpt-6.3-astra': { requestBytes: 31100, toolBytes: 18300 },

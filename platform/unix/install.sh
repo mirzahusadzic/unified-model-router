@@ -398,10 +398,10 @@ Start Codex with a model, or switch with /model:
     codex -m openrouter/openai/gpt-6-luna
   Claude Fable 5.2
     codex -m anthropic/claude-fable-5-2
-  Claude Opus 5.5
-    codex -m anthropic/claude-opus-5-5
-  Claude Sonnet 5.5
-    codex -m anthropic/claude-sonnet-5-5
+  Claude Opus 5.6
+    codex -m anthropic/claude-opus-5-6
+  Claude Sonnet 5.6
+    codex -m anthropic/claude-sonnet-5-6
 EOF
 if [[ "$native_models" == show ]]; then
   printf '  GPT-6.3 Astra (requires a ChatGPT plan)\n    codex -m gpt-6.3-astra\n'

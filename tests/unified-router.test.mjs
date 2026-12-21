@@ -2889,6 +2889,7 @@ test('effort none turns Claude Sonnet 5.5\'s thinking off on Anthropic\'s API, a
   const adaptive = { type: 'adaptive', display: 'summarized', block_binding: { prefix_mismatch_behavior: 'drop_block' } };
   // `minimal` stays Claude's low with thinking on, and so does `none` on every other Claude model.
   for (const [slug, effort] of [[sonnet, 'minimal'], [sonnet, 'low'], ['anthropic/claude-opus-5-5', 'none'],
+    ['anthropic/claude-sonnet-5-6', 'none'], ['anthropic/claude-opus-5-6', 'none'],
     ['anthropic/claude-fable-5-2', 'none'], ['anthropic/claude-haiku-5-5', 'none']]) {
     const sent = await send(effortRequest(slug, effort, [userText('Label it.')]));
     assert.deepEqual(sent.body.thinking, adaptive, `${slug} ${effort}`);
@@ -2901,6 +2902,7 @@ test('effort none turns Claude Sonnet 5.5\'s thinking off on Anthropic\'s API, a
   // OpenRouter answers `none` with a 400 on the Claude models that always think there, so they get
   // `low`; the others, and every other effort, go out as sent.
   for (const [model, effort, expected] of [['sonnet-5.5', 'none', 'low'], ['sonnet-5.6', 'none', 'low'], ['opus-5.5', 'none', 'low'],
+    ['opus-5.6', 'none', 'low'],
     ['fable-5', 'none', 'low'], ['mythos-5.2', 'none', 'low'], ['sonnet-5.5', 'minimal', 'minimal'], ['sonnet-5.5', 'high', 'high'],
     ['sonnet-5', 'none', 'none'], ['opus-5', 'none', 'none'], ['haiku-5.5', 'none', 'none']]) {
     const openrouter = await send(effortRequest(`openrouter/anthropic/claude-${model}`, effort, [userText('Label it.')]));
@@ -2942,6 +2944,27 @@ test('a Sonnet 5.5 thread that moves to or from thinking off sets each effort at
   assert.equal(raised.body.thinking.type, 'adaptive');
   assert.deepEqual(raised.body.output_config, { effort: 'medium' });
   assert.equal(systemMessages(raised), 0);
+});
+
+test('Claude Opus 5.6 and Sonnet 5.6 take an effort change inside the conversation on Anthropic\'s API, not on OpenRouter', async () => {
+  const turns = [userText('Plan.'), assistantText('Planned.'), userText('Go on.')];
+  for (const name of ['opus', 'sonnet']) {
+    const thread = inClaudeSession(`effort-5-6-${name}`);
+    await send(effortRequest(`anthropic/claude-${name}-5-6`, 'high', turns.slice(0, 1)), thread);
+    const direct = await send(effortRequest(`anthropic/claude-${name}-5-6`, 'low', turns), thread);
+    assert.equal(direct.body.model, `claude-${name}-5-6`);
+    assert.equal(direct.body.thinking.type, 'adaptive');
+    assert.deepEqual(direct.body.output_config, { effort: 'high' });
+    assert.deepEqual(direct.body.messages.filter(message => message.role === 'system'),
+      [{ role: 'system', content: [], output_config: { effort: 'low' } }]);
+    assert.match(direct.headers['anthropic-beta'], /mid-conversation-output-config-2026-07-01/);
+    // OpenRouter answers a configuration_update with a 400 on models it does not list for it, and it lists neither.
+    const copy = inClaudeSession(`effort-5-6-${name}-openrouter`);
+    await send(effortRequest(`openrouter/anthropic/claude-${name}-5.6`, 'high', turns.slice(0, 1)), copy);
+    const openrouter = await send(effortRequest(`openrouter/anthropic/claude-${name}-5.6`, 'low', turns), copy);
+    assert.equal(openrouter.body.reasoning.effort, 'low');
+    assert.ok(!openrouter.body.input.some(item => item.type === 'configuration_update'));
+  }
 });
 
 test('Codex changes Claude\'s effort mid-thread on OpenRouter with a configuration_update item', async () => {

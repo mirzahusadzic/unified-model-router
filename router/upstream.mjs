@@ -89,7 +89,7 @@ export function upstreamModelFor(model, provider) {
   if (provider === 'anthropic') return model.slice(anthropicPrefix.length);
   if (provider === 'openai-api') return model.slice(openaiPrefix.length);
   if (provider !== 'openrouter') return model;
-  // OpenRouter writes Claude's version with a dot: claude-sonnet-5-5 is anthropic/claude-sonnet-5.5.
+  // OpenRouter writes Claude's version with a dot: claude-sonnet-5-6 is anthropic/claude-sonnet-5.6.
   if (model.startsWith(anthropicPrefix)) return model.replace(/-(\d+)-(\d+)$/, '-$1.$2');
   if (model.startsWith('openrouter/')) return model.slice('openrouter/'.length);
   if (model.startsWith('ultra-spark/')) return `deepseek/${model.slice('ultra-spark/'.length)}`;

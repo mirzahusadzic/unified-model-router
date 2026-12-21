@@ -151,7 +151,7 @@ test('installers print the same default-model and isolation text', () => {
     'ultra-spark-private/deepseek-v4.1-flash-1214', 'ultra-spark/deepseek-v4.1-flash-1214',
     'openrouter/meta/muse-spark-1.3', 'openrouter/meta/muse-ember-1.1',
     'openrouter/openai/gpt-6.2-sol', 'openrouter/openai/gpt-6.3-astra', 'openrouter/openai/gpt-6.1-terra', 'openrouter/openai/gpt-6-luna', 'anthropic/claude-fable-5-2',
-    'anthropic/claude-opus-5-5', 'anthropic/claude-sonnet-5-5', 'gpt-6.3-astra'];
+    'anthropic/claude-opus-5-6', 'anthropic/claude-sonnet-5-6', 'gpt-6.3-astra'];
   expectBoth(unixInstall, winInstall, slugs, 'closing model list');
   expectBoth(unixInstall, winInstall,
     ['Ultra Spark Ember: DeepSeek delegating to Muse Ember 1.1 workers',

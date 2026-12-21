@@ -53,12 +53,12 @@ version = 1
 #   reasoning settings, and main and persistent instructions maintained in
 #   prompts/.
 # - anthropic/sonnet.json, anthropic/opus.json and anthropic/fable.json,
-#   derived from the DeepSeek entry: Claude Sonnet 5.5, Claude Opus 5.5 and
+#   derived from the DeepSeek entry: Claude Sonnet 5.6, Claude Opus 5.6 and
 #   Claude Fable 5.2 model identities, Anthropic API routing with an
 #   OpenRouter fallback, capabilities, context limits, reasoning settings, and
 #   main and persistent instructions maintained in prompts/.
 # - anthropic/sonnet-openrouter.json and anthropic/opus-openrouter.json,
-#   derived from the DeepSeek entry: Claude Sonnet 5.5 and Claude Opus 5.5
+#   derived from the DeepSeek entry: Claude Sonnet 5.6 and Claude Opus 5.6
 #   model identities, OpenRouter-only routing, capabilities, context limits,
 #   reasoning settings, and main and persistent instructions maintained in
 #   prompts/.
