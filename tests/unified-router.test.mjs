@@ -5290,3 +5290,165 @@ test('a request that fell back counts its recovery as the next attempt, and keep
   // The request that fell back names its own history repairs, as a first attempt does.
   assert.equal(logged('request.forwarded')[1].historyRepairs?.changed, true);
 });
+
+// Every refusal, by the route it came from and the caller's choice, before the
+// answer starts and after a router search, when it is already streaming.
+const refusalBodies = {
+  '400 plain': [400, { message: 'invalid request', code: 400 }],
+  '400 overflow': [400, { message: 'prompt is too long', code: 'context_length_exceeded' }],
+  '400 billing': [400, { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' }],
+  401: [401, { type: 'authentication_error', code: 'invalid_api_key', message: 'invalid key' }],
+  402: [402, { message: 'insufficient credits', code: 402 }],
+  403: [403, { type: 'permission_error', message: 'no access' }],
+  404: [404, { type: 'not_found_error', message: 'no such model' }],
+  '404 policy': [404, { message: 'No endpoints found matching your data policy', code: 404 }],
+  413: [413, { type: 'request_too_large', message: 'too large' }],
+  429: [429, { type: 'rate_limit_error', message: 'slow down' }],
+  '429 spent': [429, { type: 'insufficient_quota', code: 'insufficient_quota', message: 'quota', details: { error_code: 'enforced_spend_limit_reached' } }],
+  '429 tokens': [429, { type: 'rate_limit_error', message: 'Too many tokens, please wait before trying again.' }],
+  500: [500, { type: 'api_error', message: 'broken' }],
+};
+const refusalRoutes = {
+  openai: { host: 'api.openai.com', model: 'openrouter/openai/gpt-6-luna' },
+  claude: { host: 'api.anthropic.com', model: 'anthropic/claude-sonnet-5-5',
+    search: () => claudeStream([{ start: { type: 'tool_use', id: 'toolu_find', name: 'web_search', input: {} },
+      deltas: [{ type: 'input_json_delta', partial_json: '{"query":"contributors"}' }] }], { stopReason: 'tool_use' }) },
+  openrouter: { host: 'openrouter.ai', model: 'openrouter/vendor/model', search: () => webSearchFirstResponse() },
+};
+const refusalChoices = {
+  default: {},
+  stay: { headers: { 'x-codex-router-fallback': 'none' } },
+  deny: { headers: { 'x-codex-router-data-policy': 'deny' } },
+  'no OpenRouter key': { keyless: true },
+};
+// What the caller gets, and whether its session moved to OpenRouter.
+async function refusalOutcome(t, keys, { route, refusal, choice, searched }) {
+  const { host, model, search } = refusalRoutes[route];
+  const [status, error] = refusalBodies[refusal];
+  const { headers = {}, keyless = false } = refusalChoices[choice];
+  const refused = { body: JSON.stringify({ type: 'error', error }),
+    // The key goes missing as the refusal arrives, since a search needs it.
+    get status() {
+      if (keyless) keys.openrouterApiKey = '';
+      return status;
+    } };
+  const answered = { status: 200, contentType: 'text/event-stream', body: sse([{ type: 'response.completed', response: { id: 'resp_fallback', status: 'completed', output: [] } }]) };
+  mockUpstreamSequence(t, [...(searched ? [{ status: 200, contentType: 'text/event-stream', body: search() }, webSearchResult(200)] : []), refused, answered]);
+  const id = `refusal-${route}-${refusal}-${choice}-${searched}`;
+  const before = { sent: forwarded.length, logged: parsedLogEntries().length };
+  const result = await exchangeRaw(JSON.stringify({ model, stream: true, input: 'Go.', ...(searched ? { tools: [{ type: 'web_search' }] } : {}) }),
+    { ...inClaudeSession(id), ...headers });
+  delete keys.openrouterApiKey;
+  const sent = forwarded.slice(before.sent).map(request => request.hostname);
+  assert.equal(sent[searched ? 2 : 0], host);
+  const reason = parsedLogEntries().slice(before.logged).find(entry => /^(?:openai|anthropic)\.refused$/.test(entry.event))?.reason;
+  const moved = ['claude-routes.json', 'openai-routes.json'].some(file => fs.existsSync(join(routerHome, file))
+    && JSON.parse(readFileSync(join(routerHome, file), 'utf8'))[id]?.route === 'openrouter');
+  const events = parseSse(result.rawBody);
+  const said = events.flatMap(event => (event.item?.type === 'message' ? event.item.content : []))
+    .map(part => /^\[router diagnostic\] (.*? (?:refused|rejected|used))/.exec(part.text)?.[1]).at(-1);
+  const answer = events.length === 0 ? `HTTP ${result.status}`
+    : said ? `"${said}"` : events.at(-1).response.error?.code ?? 'answered';
+  return `${moved ? 'moved, ' : ''}${answer}${reason ? ` (${reason})` : ''}`;
+}
+// What each refusal gets: one answer for every choice, or one per choice
+// in the order of refusalChoices. `moved` is a session now on OpenRouter.
+const refusalAnswers = {
+  'openai': {
+    '400 plain': 'HTTP 400',
+    '400 overflow': 'HTTP 400',
+    '400 billing': 'HTTP 400',
+    401: ['moved, answered (invalid_api_key)', 'HTTP 502 (invalid_api_key)', 'moved, answered (invalid_api_key)', 'HTTP 502 (invalid_api_key)'],
+    402: 'HTTP 402',
+    403: ['moved, answered (permission_error)', 'HTTP 502 (permission_error)', 'moved, answered (permission_error)', 'HTTP 502 (permission_error)'],
+    404: ['moved, answered (not_found_error)', 'HTTP 502 (not_found_error)', 'moved, answered (not_found_error)', 'HTTP 502 (not_found_error)'],
+    '404 policy': ['moved, answered (http_404)', 'HTTP 502 (http_404)', 'moved, answered (http_404)', 'HTTP 502 (http_404)'],
+    413: 'HTTP 413',
+    429: 'HTTP 429',
+    '429 spent': ['moved, answered (insufficient_quota)', 'HTTP 502 (insufficient_quota)', 'moved, answered (insufficient_quota)', 'HTTP 502 (insufficient_quota)'],
+    '429 tokens': 'HTTP 429',
+    500: 'HTTP 500',
+  },
+  'claude': {
+    '400 plain': '"Anthropic rejected"',
+    '400 overflow': 'context_length_exceeded',
+    '400 billing': ['moved, answered (billing)', 'HTTP 502 (billing)', 'moved, answered (billing)', '"Anthropic\'s API refused" (billing)'],
+    401: ['moved, answered (authentication_error)', 'HTTP 502 (authentication_error)', 'moved, answered (authentication_error)', '"Anthropic\'s API refused" (authentication_error)'],
+    402: ['moved, answered (http_402)', 'HTTP 502 (http_402)', 'moved, answered (http_402)', '"Anthropic\'s API refused" (http_402)'],
+    403: ['moved, answered (permission_error)', 'HTTP 502 (permission_error)', 'moved, answered (permission_error)', '"Anthropic\'s API refused" (permission_error)'],
+    404: ['moved, answered (not_found_error)', 'HTTP 502 (not_found_error)', 'moved, answered (not_found_error)', '"Anthropic\'s API refused" (not_found_error)'],
+    '404 policy': ['moved, answered (http_404)', 'HTTP 502 (http_404)', 'moved, answered (http_404)', '"Anthropic\'s API refused" (http_404)'],
+    413: 'context_length_exceeded',
+    429: 'HTTP 429',
+    '429 spent': ['moved, answered (enforced_spend_limit_reached)', 'HTTP 502 (enforced_spend_limit_reached)', 'moved, answered (enforced_spend_limit_reached)', '"Anthropic\'s API refused" (enforced_spend_limit_reached)'],
+    '429 tokens': 'HTTP 429',
+    500: 'HTTP 500',
+  },
+  'claude after a search': {
+    '400 plain': '"The web search ran, but Anthropic rejected"',
+    '400 overflow': 'context_length_exceeded',
+    '400 billing': ['moved, server_error (billing)', 'anthropic_refused (billing)', 'moved, server_error (billing)', '"Anthropic\'s API refused" (billing)'],
+    401: ['moved, server_error (authentication_error)', 'anthropic_refused (authentication_error)', 'moved, server_error (authentication_error)', '"Anthropic\'s API refused" (authentication_error)'],
+    402: ['moved, server_error (http_402)', 'anthropic_refused (http_402)', 'moved, server_error (http_402)', '"Anthropic\'s API refused" (http_402)'],
+    403: ['moved, server_error (permission_error)', 'anthropic_refused (permission_error)', 'moved, server_error (permission_error)', '"Anthropic\'s API refused" (permission_error)'],
+    404: ['moved, server_error (not_found_error)', 'anthropic_refused (not_found_error)', 'moved, server_error (not_found_error)', '"Anthropic\'s API refused" (not_found_error)'],
+    '404 policy': ['moved, server_error (http_404)', 'anthropic_refused (http_404)', 'moved, server_error (http_404)', '"Anthropic\'s API refused" (http_404)'],
+    413: 'context_length_exceeded',
+    429: 'rate_limit_exceeded',
+    '429 spent': ['moved, server_error (enforced_spend_limit_reached)', 'anthropic_refused (enforced_spend_limit_reached)', 'moved, server_error (enforced_spend_limit_reached)', '"Anthropic\'s API refused" (enforced_spend_limit_reached)'],
+    '429 tokens': 'context_length_exceeded',
+    500: 'server_error',
+  },
+  'openrouter': {
+    '400 plain': '"OpenRouter rejected"',
+    '400 overflow': 'context_length_exceeded',
+    '400 billing': '"OpenRouter rejected"',
+    401: '"OpenRouter refused"',
+    402: '"OpenRouter refused"',
+    403: '"OpenRouter refused"',
+    404: '"OpenRouter refused"',
+    '404 policy': ['"OpenRouter refused"', '"OpenRouter refused"', '"This session used"'],
+    413: 'context_length_exceeded',
+    429: 'HTTP 429',
+    '429 spent': 'HTTP 429',
+    '429 tokens': 'HTTP 429',
+    500: 'HTTP 500',
+  },
+  'openrouter after a search': {
+    '400 plain': '"The web search ran, but OpenRouter rejected"',
+    '400 overflow': 'context_length_exceeded',
+    '400 billing': '"The web search ran, but OpenRouter rejected"',
+    401: '"OpenRouter refused"',
+    402: '"OpenRouter refused"',
+    403: '"OpenRouter refused"',
+    404: '"OpenRouter refused"',
+    '404 policy': ['"OpenRouter refused"', '"OpenRouter refused"', '"This session used"'],
+    413: 'context_length_exceeded',
+    429: 'rate_limit_exceeded',
+    '429 spent': 'rate_limit_exceeded',
+    '429 tokens': 'context_length_exceeded',
+    500: 'server_error',
+  },
+};
+
+test('each refusal gets its own answer, by route, moment and the caller\'s choice', async t => {
+  // The tests before this one held new sessions on OpenRouter until 13 hours on.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 14 * 60 * 60 * 1000 });
+  const keys = await withOpenaiKey(t);
+  for (const [name, answers] of Object.entries(refusalAnswers)) {
+    const [route, searched] = [name.split(' ')[0], name.endsWith('search')];
+    // Without its key, no request reaches OpenRouter to be refused.
+    const choices = Object.keys(refusalChoices).filter(choice => route !== 'openrouter' || !refusalChoices[choice].keyless);
+    const seen = {};
+    for (const refusal of Object.keys(refusalBodies)) {
+      const outcomes = [];
+      for (const choice of choices) {
+        // Past the hour that a refusal holds new sessions on OpenRouter.
+        t.mock.timers.tick(2 * 60 * 60 * 1000);
+        outcomes.push(await refusalOutcome(t, keys, { route, refusal, choice, searched }));
+      }
+      seen[refusal] = new Set(outcomes).size === 1 ? outcomes[0] : outcomes;
+    }
+    assert.deepEqual(seen, answers, name);
+  }
+});
