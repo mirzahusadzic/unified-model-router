@@ -17,6 +17,7 @@ Small loopback Responses API router for local clients; Codex is the first one, s
 | Router-run web search, stream rewriter | `router/web-search.mjs` |
 | Served-by report: final-event step, generation lookup on request | `router/served-by.mjs` |
 | Cost of OpenAI API responses, from OpenRouter's price list | `router/openai-pricing.mjs` |
+| What a refusal means and what the caller gets | `router/refusals.mjs` |
 | Provider isolation, Claude routes, Ultra Spark worker pins | `router/sessions.mjs` |
 | Router settings, keys, logging | `router/config.mjs` |
 | Claude on Anthropic's API: Messages translation, refusals | `router/anthropic.mjs` |

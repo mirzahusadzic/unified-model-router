@@ -4,13 +4,14 @@ import { pipeline } from 'node:stream';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { anthropicMaxTokens, anthropicMaxTokensLimit, anthropicRefusal, messagesMaxTokens, thinkingOffModels } from './anthropic.mjs';
+import { anthropicMaxTokens, anthropicMaxTokensLimit, messagesMaxTokens, thinkingOffModels } from './anthropic.mjs';
 import { isObject, routerRevision as sourceRevision } from './common.mjs';
 import { envFile, host, logEvent, modelCatalogFile, port, rejectedRequestDir, routerToken } from './config.mjs';
 import { claudeRoute, holdAnthropicRoute, holdOpenaiRoute, openaiRoute, protectedSession, recordClaudeRoute, recordOpenaiRoute, sessionRefusal, sessionSide, trainingDeclaration, trainingDeclarations } from './sessions.mjs';
 import { costStream } from './openai-pricing.mjs';
+import { anthropicRefusedError, judgeRefusal, judgesStatus, streamedRefusal } from './refusals.mjs';
 import { generationReport, reportValues, servedByStream } from './served-by.mjs';
-import { contextOverflowMessage, effectiveAnthropicKey, effectiveOpenaiKey, effectiveOpenrouterKey, openaiApiCandidate, openaiApiTarget, openaiOnOpenrouter, openaiRefusal, openUpstream, openrouterTarget, parseUpstreamError, readUpstreamBody, retiredModels, routeFor, upstreamHeaders, upstreamModelFor, upstreamTrace, usageLogging, usageTap } from './upstream.mjs';
+import { contextOverflowMessage, effectiveAnthropicKey, effectiveOpenaiKey, effectiveOpenrouterKey, openaiApiCandidate, openaiApiTarget, openaiOnOpenrouter, openUpstream, openrouterTarget, parseUpstreamError, readUpstreamBody, retiredModels, routeFor, upstreamHeaders, upstreamModelFor, upstreamTrace, usageLogging, usageTap } from './upstream.mjs';
 import { openRouterStream, runWebSearch, webSearchEffort } from './web-search.mjs';
 import { adaptForUpstream, prepareOpenRouterRecovery } from './adapt.mjs';
 
@@ -43,13 +44,6 @@ const thinkingBudgetPattern = /^[1-9][0-9]{3,5}$/;
 
 const openrouterRejectedDiagnostic = '[router diagnostic] OpenRouter rejected this step. The thread is intact; retry or start a new thread.';
 const anthropicRejectedDiagnostic = '[router diagnostic] Anthropic rejected this step. The thread is intact; retry or start a new thread.';
-const openrouterRefusedDiagnostic = status => `[router diagnostic] OpenRouter refused this request (HTTP ${status}). Check OPENROUTER_API_KEY, your OpenRouter credits, and your OpenRouter settings for this model.`;
-const openrouterDataPolicyDiagnostic = '[router diagnostic] This session used an OpenAI or Claude model or Ultra Spark, or this request asked for the deny data policy, so its OpenRouter requests go only to endpoints that do not collect data, and your OpenRouter settings allow none for this model. Pin it to such an endpoint (CODEX_ROUTER_PROVIDER_ORDER and your OpenRouter guardrails), or start a new thread.';
-const anthropicRefusedError = reason => ({ code: 'anthropic_refused', reason,
-  message: `Anthropic's API refused this request (${reason}), and X-Codex-Router-Fallback: none keeps it off OpenRouter. Check ANTHROPIC_API_KEY and its organization's credits and limits.` });
-const openaiRefusedError = (reason, fallback) => ({ code: 'openai_refused', reason,
-  message: `OpenAI's API refused this request (${reason}), and ${fallback ? 'no OpenRouter key is configured to fall back to' : 'X-Codex-Router-Fallback: none keeps it off OpenRouter'}. Check OPENAI_API_KEY and its organization's credits and model access.` });
-const anthropicRefusedDiagnostic = reason => `[router diagnostic] Anthropic's API refused this request (${reason}), and no OpenRouter key is configured to fall back to. Check ANTHROPIC_API_KEY and its organization's credits and limits.`;
 
 function isAuthenticated(headers) {
   const supplied = headers['x-codex-router-token'];
@@ -194,6 +188,18 @@ function sendContextOverflow(response, requestId, diagnostic, message = contextO
       },
     },
   ]);
+}
+
+// Answers a judged refusal before anything has streamed.
+function sendRefusal(response, requestId, { verdict, error, text, name }, provider, upstream) {
+  if (verdict === 'overflow') sendContextOverflow(response, requestId, `${provider}-context-overflow`);
+  else if (verdict === 'error') sendJson(response, 502, { error });
+  else if (verdict === 'diagnostic') sendResponsesDiagnostic(response, requestId, text, name);
+  else {
+    // Rate limits pass through with their retry-after, which Codex honours.
+    response.writeHead(upstream.status, responseHeaders(upstream.headers));
+    response.end(upstream.body);
+  }
 }
 
 function modelList() {
@@ -572,40 +578,30 @@ const server = http.createServer((request, response) => {
       if (!response.writableFinished) for (const [auxiliary, settle] of auxiliaryRequests) cancel(auxiliary, settle);
     });
 
-    // Continues a response after the router's own searches. Resolves with
-    // { stream } for the continuation's events, { contextOverflow } when
-    // OpenRouter refuses it, or null when it never answers.
-    // A refused continuation ends the response Codex is already reading, as the
-    // first request would have: a context or size limit compacts the thread, a
-    // refusal no retry fixes on Anthropic's API moves the thread to OpenRouter
-    // and fails the response so Codex retries it there, rate limits and server
-    // errors fail it so Codex retries, and anything else gets the provider's diagnostic.
+    const judge = (status, body, request, { searched = false } = {}) => judgeRefusal({
+      provider: target.provider, status, body, searched, stay: !directFallback, openrouterKey: Boolean(effectiveOpenrouterKey()),
+      denied: request.provider?.data_collection === 'deny',
+    });
+    // A refusal no retry fixes keeps new sessions off that API for an hour.
+    const holdRefusedRoute = ({ reason, verdict }, status, fields) => {
+      const openai = target.provider === 'openai-api';
+      if (openai) holdOpenaiRoute();
+      else holdAnthropicRoute();
+      logEvent('error', openai ? 'openai.refused' : 'anthropic.refused', {
+        requestId, sessionId: requestInfo.sessionId, model, status, reason, fallback: verdict === 'fallback', ...fields,
+      });
+    };
+    // A refused continuation ends the response Codex is already reading.
     const continuationRefusal = (status, body, continuationBody) => {
-      if (status === 413 || parseUpstreamError(body).contextOverflow) return { contextOverflow: true };
-      const reason = target.provider === 'anthropic' ? anthropicRefusal(status, body) : null;
-      if (reason) {
-        holdAnthropicRoute();
-        logEvent('error', 'anthropic.refused', {
-          requestId, sessionId: requestInfo.sessionId, model, status, reason, continuation: true, fallback: directFallback && Boolean(effectiveOpenrouterKey()),
-        });
-        if (!directFallback) {
-          const { code, message } = anthropicRefusedError(reason);
-          return { failure: { code, message } };
-        }
-        if (!effectiveOpenrouterKey()) return { diagnostic: anthropicRefusedDiagnostic(reason) };
-        recordClaudeRoute(requestInfo.sessionId, 'openrouter');
-        return { failure: { code: 'server_error', message: `Anthropic's API refused the request (${reason}); the thread continues on OpenRouter.` } };
-      }
-      if (status === 429) return { failure: { code: 'rate_limit_exceeded', message: 'The upstream is limiting requests; try again shortly.' } };
-      if (status >= 500) return { failure: { code: 'server_error', message: `The upstream answered HTTP ${status}.` } };
-      if (target.provider === 'openrouter' && [401, 402, 403, 404].includes(status)) {
-        const dataPolicy = status === 404 && continuationBody.provider?.data_collection === 'deny'
-          && /data policy/i.test(body.toString('utf8'));
-        return { diagnostic: dataPolicy ? openrouterDataPolicyDiagnostic : openrouterRefusedDiagnostic(status) };
-      }
-      return { diagnostic: `[router diagnostic] The web search ran, but ${target.provider === 'anthropic' ? 'Anthropic' : 'OpenRouter'} rejected the next step. The thread is intact; retry or start a new thread.` };
+      const judged = judge(status, body, continuationBody, { searched: true });
+      if (judged.reason) holdRefusedRoute(judged, status, { continuation: true });
+      if (judged.verdict === 'fallback') recordClaudeRoute(requestInfo.sessionId, 'openrouter');
+      return streamedRefusal(judged, target.provider, status);
     };
 
+    // Continues a response after the router's own searches. Resolves with
+    // { stream } for the continuation's events, what ends the answer when the
+    // upstream refuses it (streamedRefusal), or null when it never answers.
     const continueAfterSearch = continuationBody => new Promise(resolve => {
       if (clientGone()) {
         resolve(null);
@@ -717,11 +713,8 @@ const server = http.createServer((request, response) => {
             ...trace,
           });
 
-          // Refusals are read before Codex sees them: a 401 would make Codex refresh its ChatGPT sign-in,
-          // and a 413 would be retried with the same bytes.
-          if ((target.provider === 'openrouter' && [400, 401, 402, 403, 404, 413].includes(status))
-              || (target.provider === 'anthropic' && [400, 401, 402, 403, 404, 413, 429].includes(status))
-              || (target.provider === 'openai-api' && [401, 403, 404, 429].includes(status))) {
+          // Refusals are read before the caller sees them.
+          if (judgesStatus(target.provider, status)) {
             void (async () => {
               const upstreamBody = await readUpstreamBody(upstreamResponse);
               logEvent('error', 'upstream.response_finished', {
@@ -736,59 +729,19 @@ const server = http.createServer((request, response) => {
                 ...trace,
               });
 
-              // OpenAI's API answers only callers other than Codex, so its refusals
-              // stay HTTP errors when nothing falls back.
-              const openaiReason = target.provider === 'openai-api' ? openaiRefusal(status, upstreamBody.body) : null;
-              if (openaiReason) {
-                holdOpenaiRoute();
-                const fallback = directFallback && Boolean(effectiveOpenrouterKey());
-                logEvent('error', 'openai.refused', {
-                  requestId, sessionId: requestInfo.sessionId, model, status, reason: openaiReason, attempt, fallback, ...trace,
-                });
-                if (clientClosed || response.destroyed) return;
-                if (!fallback) {
-                  sendJson(response, 502, { error: openaiRefusedError(openaiReason, directFallback) });
-                  return;
+              const judged = judge(status, upstreamBody.body, parsed);
+              if (judged.reason) holdRefusedRoute(judged, status, { attempt, ...trace });
+              if (!['overflow', 'rejected'].includes(judged.verdict)) {
+                if (target.provider === 'openrouter') {
+                  logEvent('error', 'openrouter.refused', { requestId, sessionId: requestInfo.sessionId, model, status, dataPolicy: judged.dataPolicy, attempt, ...trace });
                 }
-                fallBackToOpenRouter();
-                sendUpstream({ requestBody: body, attempt: attempt + 1 });
-                return;
-              }
-              const refusalReason = target.provider === 'anthropic' ? anthropicRefusal(status, upstreamBody.body) : null;
-              if (refusalReason) {
-                holdAnthropicRoute();
-                logEvent('error', 'anthropic.refused', {
-                  requestId, sessionId: requestInfo.sessionId, model, status, reason: refusalReason, attempt,
-                  fallback: directFallback && Boolean(effectiveOpenrouterKey()), ...trace,
-                });
                 if (clientClosed || response.destroyed) return;
-                if (!directFallback) {
-                  sendJson(response, 502, { error: anthropicRefusedError(refusalReason) });
-                  return;
+                if (judged.verdict === 'fallback') {
+                  fallBackToOpenRouter();
+                  sendUpstream({ requestBody: body, attempt: attempt + 1 });
+                } else {
+                  sendRefusal(response, requestId, judged, target.provider, { status, headers: upstreamResponse.headers, body: upstreamBody.body });
                 }
-                if (!effectiveOpenrouterKey()) {
-                  sendResponsesDiagnostic(response, requestId, anthropicRefusedDiagnostic(refusalReason), 'anthropic-request-refused');
-                  return;
-                }
-                fallBackToOpenRouter();
-                sendUpstream({ requestBody: body, attempt: attempt + 1 });
-                return;
-              }
-              // Other rate limits pass through with their retry-after, which Codex honours.
-              if (status === 429) {
-                if (clientClosed || response.destroyed) return;
-                response.writeHead(status, responseHeaders(upstreamResponse.headers));
-                response.end(upstreamBody.body);
-                return;
-              }
-              if (target.provider === 'openrouter' && [401, 402, 403, 404].includes(status)) {
-                // OpenRouter finds no endpoint for a protected session when every allowed one collects data.
-                const dataPolicy = status === 404 && parsed.provider?.data_collection === 'deny'
-                  && /data policy/i.test(upstreamBody.body.toString('utf8'));
-                logEvent('error', 'openrouter.refused', { requestId, sessionId: requestInfo.sessionId, model, status, dataPolicy, attempt, ...trace });
-                if (clientClosed || response.destroyed) return;
-                sendResponsesDiagnostic(response, requestId, dataPolicy ? openrouterDataPolicyDiagnostic : openrouterRefusedDiagnostic(status),
-                  dataPolicy ? 'openrouter-data-policy' : 'openrouter-request-refused');
                 return;
               }
 
@@ -799,8 +752,6 @@ const server = http.createServer((request, response) => {
                 responseBody: upstreamBody.body,
               });
               const upstreamErrorDetails = parseUpstreamError(upstreamBody.body);
-              // A request too large for the upstream shrinks the same way as one over the context window.
-              if (status === 413) upstreamErrorDetails.contextOverflow = true;
               logEvent('error', 'openrouter.request_rejected', {
                 requestId,
                 sessionId: requestInfo.sessionId,
@@ -819,16 +770,16 @@ const server = http.createServer((request, response) => {
                 upstreamErrorSha256: payloadHash(upstreamBody.body),
                 upstreamErrorBytes: upstreamBody.bytes,
                 upstreamErrorTruncated: upstreamBody.truncated,
-                contextOverflow: upstreamErrorDetails.contextOverflow,
+                contextOverflow: judged.verdict === 'overflow',
                 capture,
                 ...trace,
               });
 
               if (clientClosed || response.destroyed) return;
-              if (upstreamErrorDetails.contextOverflow) {
+              if (judged.verdict === 'overflow') {
                 // Let Codex compact the thread itself instead of silently
                 // retrying with history the router chose to discard.
-                sendContextOverflow(response, requestId, `${target.provider}-context-overflow`);
+                sendRefusal(response, requestId, judged, target.provider);
                 return;
               }
               if (!recoveryAttempted) {
