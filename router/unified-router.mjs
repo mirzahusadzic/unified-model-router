@@ -733,7 +733,7 @@ const server = http.createServer((request, response) => {
               if (judged.reason) holdRefusedRoute(judged, status, { attempt, ...trace });
               if (!['overflow', 'rejected'].includes(judged.verdict)) {
                 if (target.provider === 'openrouter') {
-                  logEvent('error', 'openrouter.refused', { requestId, sessionId: requestInfo.sessionId, model, status, dataPolicy: judged.dataPolicy, attempt, ...trace });
+                  logEvent('error', 'openrouter.refused', { requestId, sessionId: requestInfo.sessionId, model, status, dataPolicy: judged.dataPolicy, modelBlocked: judged.modelBlocked, attempt, ...trace });
                 }
                 if (clientClosed || response.destroyed) return;
                 if (judged.verdict === 'fallback') {

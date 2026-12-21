@@ -188,7 +188,7 @@ logs | jq -c 'select(.event == "web_search.executed")
 | --- | --- |
 | Why was a step rejected? | `openrouter.request_rejected`: a pre-stream 400 or 413 from OpenRouter or Anthropic's API (`provider`), with payload hash, input count, generation and request identifiers, `contextOverflow`, and the response body's hash, never the body |
 | What did the retry send? | `openrouter.recovery_attempt`: payload hash, compaction strategy, counts of retained, dropped, and dropped encrypted-reasoning items, and `omissionNotice` |
-| Why did Codex get a diagnostic instead of an answer? | `openrouter.fallback_completion`: the retry failed too; `openrouter.refused`: HTTP 401, 402, 403, or 404, with `dataPolicy` true when the request carried the deny and no endpoint that does not collect data was available |
+| Why did Codex get a diagnostic instead of an answer? | `openrouter.fallback_completion`: the retry failed too; `openrouter.refused`: HTTP 401, 402, 403, or 404, with `dataPolicy` true when the request carried the deny and no endpoint that does not collect data was available, and `modelBlocked` true when your OpenRouter guardrails block the model |
 | Why is a captured body missing? | `openrouter.rejection_capture_failed`: it could not be written; `openrouter.rejection_capture_refused`: its Windows location is not the private router directory |
 
 ```sh

@@ -3565,6 +3565,31 @@ test('after a native OpenAI or Claude model, OpenRouter requests go only to endp
   assert.deepEqual(search.body.provider, { data_collection: 'deny' });
 });
 
+test('a model the OpenRouter guardrails block is reported as blocked, not as a data policy a new thread would lift', async t => {
+  const refusal = reasons => ({ status: 404, body: JSON.stringify({ error: { code: 404,
+    message: '0 endpoints out of 5 requested are available matching your guardrail restrictions and data policy.',
+    metadata: { input_endpoint_count: 5, ineligibility_reasons: reasons } } }) });
+  const model = { reason: 'model-ignored-by-guardrail', endpoint_count: 5 };
+  const provider = { reason: 'provider-not-allowed-by-guardrail', endpoint_count: 5 };
+  const deny = { 'x-codex-router-data-policy': 'deny' };
+  const cases = [
+    [[provider, model], deny, 'openrouter-request-refused', /guardrails block this model/, { dataPolicy: false, modelBlocked: true }],
+    [[model], {}, 'openrouter-request-refused', /guardrails block this model/, { dataPolicy: false, modelBlocked: true }],
+    // The deny can be what left out the endpoints these guardrails allow, so a new thread can still help.
+    [[provider], deny, 'openrouter-data-policy', /do not collect data/, { dataPolicy: true, modelBlocked: false }],
+    [[{ ...model, endpoint_count: 4 }], deny, 'openrouter-data-policy', /do not collect data/, { dataPolicy: true, modelBlocked: false }],
+  ];
+  mockUpstreamSequence(t, cases.map(([reasons]) => refusal(reasons)));
+  for (const [, headers, name, text, logged] of cases) {
+    const refused = await exchangeRaw(JSON.stringify({ model: 'openrouter/vendor/model', stream: true, input: 'Hello' }), headers);
+    assert.equal(refused.status, 200);
+    assert.equal(refused.headers['x-codex-router-diagnostic'], name);
+    assert.match(parseSse(refused.rawBody).find(event => event.type === 'response.output_item.done').item.content[0].text, text);
+    const { dataPolicy, modelBlocked } = parsedLogEntries().findLast(entry => entry.event === 'openrouter.refused');
+    assert.deepEqual({ dataPolicy, modelBlocked }, logged);
+  }
+});
+
 test('a protected session\'s data policy holds against a caller\'s own provider settings', async () => {
   await send({ model: 'openrouter/anthropic/claude-sonnet-5.5', input: 'Hello' }, inClaudeSession('policy-caller'));
   const overridden = await send({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello',

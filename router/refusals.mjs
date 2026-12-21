@@ -14,12 +14,25 @@ const judgedStatuses = {
 export const judgesStatus = (provider, status) => Boolean(judgedStatuses[provider]?.includes(status));
 
 const openrouterRefusedDiagnostic = status => `[router diagnostic] OpenRouter refused this request (HTTP ${status}). Check OPENROUTER_API_KEY, your OpenRouter credits, and your OpenRouter settings for this model.`;
+const openrouterBlockedDiagnostic = '[router diagnostic] OpenRouter refused this request (HTTP 404): your OpenRouter guardrails block this model. Allow it in your OpenRouter settings; a new thread does not change this.';
 const openrouterDataPolicyDiagnostic = '[router diagnostic] This session used an OpenAI or Claude model or Ultra Spark, or this request asked for the deny data policy, so its OpenRouter requests go only to endpoints that do not collect data, and your OpenRouter settings allow none for this model. Pin it to such an endpoint (CODEX_ROUTER_PROVIDER_ORDER and your OpenRouter guardrails), or start a new thread.';
 const anthropicRefusedDiagnostic = reason => `[router diagnostic] Anthropic's API refused this request (${reason}), and no OpenRouter key is configured to fall back to. Check ANTHROPIC_API_KEY and its organization's credits and limits.`;
 export const anthropicRefusedError = reason => ({ code: 'anthropic_refused', reason,
   message: `Anthropic's API refused this request (${reason}), and X-Codex-Router-Fallback: none keeps it off OpenRouter. Check ANTHROPIC_API_KEY and its organization's credits and limits.` });
 const openaiRefusedError = (reason, stay) => ({ code: 'openai_refused', reason,
   message: `OpenAI's API refused this request (${reason}), and ${stay ? 'X-Codex-Router-Fallback: none keeps it off OpenRouter' : 'no OpenRouter key is configured to fall back to'}. Check OPENAI_API_KEY and its organization's credits and model access.` });
+
+// OpenRouter's 404 speaks of guardrails and data policy together; its reasons
+// say whether a guardrail blocks the model itself, on every endpoint. A block
+// on providers alone can still come from the deny, which left the others out.
+function guardrailBlocksModel(body) {
+  try {
+    const { input_endpoint_count: endpoints, ineligibility_reasons: reasons } = JSON.parse(body.toString('utf8')).error.metadata;
+    return reasons.some(({ reason, endpoint_count: excluded }) => reason === 'model-ignored-by-guardrail' && excluded === endpoints);
+  } catch {
+    return false;
+  }
+}
 
 // Returns { verdict }, one of:
 // - fallback: no retry fixes it, and OpenRouter takes the request;
@@ -47,9 +60,10 @@ export function judgeRefusal({ provider, status, body, stay, openrouterKey, deni
   if (status === 429 || status >= 500) return { verdict: 'pass' };
   if (provider === 'openrouter' && [401, 402, 403, 404].includes(status)) {
     // OpenRouter finds no endpoint for a protected session when every allowed one collects data.
-    const dataPolicy = status === 404 && denied && /data policy/i.test(body.toString('utf8'));
-    return { verdict: 'diagnostic', dataPolicy, name: dataPolicy ? 'openrouter-data-policy' : 'openrouter-request-refused',
-      text: dataPolicy ? openrouterDataPolicyDiagnostic : openrouterRefusedDiagnostic(status) };
+    const modelBlocked = status === 404 && guardrailBlocksModel(body);
+    const dataPolicy = status === 404 && !modelBlocked && denied && /data policy/i.test(body.toString('utf8'));
+    return { verdict: 'diagnostic', dataPolicy, modelBlocked, name: dataPolicy ? 'openrouter-data-policy' : 'openrouter-request-refused',
+      text: modelBlocked ? openrouterBlockedDiagnostic : dataPolicy ? openrouterDataPolicyDiagnostic : openrouterRefusedDiagnostic(status) };
   }
   return { verdict: overflow ? 'overflow' : 'rejected' };
 }
