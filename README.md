@@ -37,6 +37,7 @@ config:
     flowchart:
         wrappingWidth: 220
         padding: 20
+        diagramPadding: 8
     themeCSS: >-
         foreignObject { overflow: visible; }
         [data-look="neo"] * { filter: none !important; }
@@ -81,28 +82,28 @@ flowchart TB
     subgraph TOP["This machine, loopback only"]
         direction LR
         CX["<b>Codex and local callers</b><br/>one Responses API endpoint"]
-        RT["<b>Unified Model Router</b><br/>127.0.0.1, local token<br/>names what served, on request"]
-        NO["<b>HTTP 409, nothing sent</b><br/>refused by isolation: a model the<br/>router declares training-tier, in a<br/>protected session or under deny"]
+        RT["<b>Unified Model Router</b><br/>127.0.0.1, local token<br/>names what served<br/>on request"]
+        NO["<b>HTTP 409, nothing sent</b><br/>refused by isolation: a<br/>model declared training-tier,<br/>in a protected session<br/>or under deny"]
     end
-    OA["<b>ChatGPT Codex backend</b><br/>native models"]
-    OAPI["<b>OpenAI API</b><br/>OpenAI's models, with an API key,<br/>for callers other than Codex"]
+    OAPI["<b>OpenAI API</b><br/>OpenAI's models, with a key,<br/>for callers other than Codex"]
     AN["<b>Anthropic API</b><br/>Claude, with an API key"]
-    FB("Claude or an OpenAI model<br/>when its API refuses the key,<br/>credits or a limit; never<br/>with Fallback:#160;none")
+    FB("<b>Fallback to OpenRouter</b><br/>Claude or an OpenAI model<br/>when its API refuses the key,<br/>credits or a limit; never<br/>with Fallback:#160;none")
     subgraph ORB["OpenRouter and its endpoints, each with its recorded data policy"]
         direction LR
         OR["<b>OpenRouter</b><br/>under <code>data_collection: deny</code>,<br/>only endpoints recorded as<br/>not collecting data"]
         CD["<b>Recorded as collecting data</b><br/>reached only without deny;<br/>excluded by OpenRouter's<br/>records, never by name"]
     end
+    OA["<b>ChatGPT Codex backend</b><br/>with the ChatGPT login"]
     CX --> RT
-    TOP -->|"native models"| OA
-    TOP -->|"openrouter/openai/ with an OpenAI key, except Codex"| OAPI
-    TOP -->|"anthropic/ with an Anthropic key"| AN
-    TOP -->|"Astra, Sol, Terra, Luna for Codex or without an OpenAI key, DeepSeek, Ultra Spark, Muse and other models, web search, and Claude when the router has no Anthropic key; protected requests carry the deny policy"| ORB
-    TOP -.- FB
+    TOP -->|"<b>Models on OpenRouter</b><br/>DeepSeek, Ultra Spark,<br/>Muse and other models;<br/>Astra, Sol, Terra, Luna<br/>from Codex, or from others<br/>without an OpenAI key;<br/>Claude without an<br/>Anthropic key; web search;<br/>protected requests carry<br/>the deny policy"| ORB
+    TOP -->|"<b>openrouter/openai/</b><br/>with an OpenAI key;<br/>Codex uses OpenRouter"| OAPI
+    TOP -->|"<b>anthropic/</b><br/>with an Anthropic key"| AN
+    TOP -->|"<b>Native models</b>"| OA
+    OAPI -.- FB
+    AN -.- FB
     FB -.-> ORB
     RT --x NO
     OR -.-> CD
-    AN ~~~ ORB
 
     classDef default fill:#8a96a82e,stroke:#8a96a8,stroke-width:1px
     classDef row fill:#2e9e5b0d,stroke:#2e9e5b,stroke-width:1px
@@ -123,7 +124,7 @@ flowchart TB
     class FB fallback
     class NO refused
     class CD excluded
-    linkStyle 7 stroke:#c94a4a,stroke-width:2px
+    linkStyle 8 stroke:#c94a4a,stroke-width:2px
 ```
 
 <p align="center"><em>All requests go through the router; labels show the route. A dotted line is a path taken only on that condition, and a line ending in a cross is a refusal that sends nothing on.</em></p>
