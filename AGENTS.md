@@ -12,6 +12,7 @@ Small loopback Responses API router for local clients; Codex is the first one, s
 | Task | Source |
 | --- | --- |
 | Request handling, recovery flow, diagnostics, health | `router/unified-router.mjs` |
+| Caller headers, choice of a request's route | `router/routing.mjs` |
 | Routes, upstream headers and transport, error bodies, usage tap | `router/upstream.mjs` |
 | History normalization, request shaping per upstream, recovery payloads | `router/adapt.mjs` |
 | Router-run web search, stream rewriter | `router/web-search.mjs` |

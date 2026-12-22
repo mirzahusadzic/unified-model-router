@@ -23,6 +23,7 @@ The installed router is a separate copy under your Codex home directory. Run `no
 | Path | Contents |
 | --- | --- |
 | `router/unified-router.mjs` | The router's entry: the local HTTP server, request handling, the recovery flow, and diagnostics. The installers copy it as `router.mjs`, with the modules below beside it. |
+| `router/routing.mjs` | What a caller's request headers ask, and the route a request takes: the direct APIs, OpenRouter, retired models, the data policy and the session rules. |
 | `router/upstream.mjs` | Routes from model slugs, retired models, upstream headers, the shared request opener, error bodies, and the usage tap. |
 | `router/adapt.mjs` | Request shaping for each upstream (history normalization, reasoning, structured output, caching) and the bounded recovery payload. |
 | `router/web-search.mjs` | Router-run web search and the stream rewriter that runs it and normalizes tool arguments. |

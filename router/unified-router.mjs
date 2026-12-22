@@ -4,44 +4,20 @@ import { pipeline } from 'node:stream';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { anthropicMaxTokens, anthropicMaxTokensLimit, messagesMaxTokens, thinkingOffModels } from './anthropic.mjs';
+import { thinkingOffModels } from './anthropic.mjs';
 import { isObject, routerRevision as sourceRevision } from './common.mjs';
 import { envFile, host, logEvent, modelCatalogFile, port, rejectedRequestDir, routerToken } from './config.mjs';
-import { claudeRoute, holdAnthropicRoute, holdOpenaiRoute, isolationRecords, openaiRoute, protectedSession, recordClaudeRoute, recordOpenaiRoute, sessionRefusal, sessionSide, trainingDeclaration, trainingDeclarations } from './sessions.mjs';
+import { holdAnthropicRoute, holdOpenaiRoute, isolationRecords, recordClaudeRoute, recordOpenaiRoute, trainingDeclaration, trainingDeclarations } from './sessions.mjs';
 import { costStream } from './openai-pricing.mjs';
-import { anthropicRefusedError, judgeRefusal, judgesStatus, refusesModelAlone, streamedRefusal } from './refusals.mjs';
+import { judgeRefusal, judgesStatus, refusesModelAlone, streamedRefusal } from './refusals.mjs';
+import { callerInstructions, chooseRoute, dataPolicies, fallbackPolicies, promptCacheModes } from './routing.mjs';
 import { generationReport, reportValues, servedByStream } from './served-by.mjs';
-import { contextOverflowMessage, effectiveAnthropicKey, effectiveOpenaiKey, effectiveOpenrouterKey, openaiApiCandidate, openaiApiTarget, openaiOnOpenrouter, openUpstream, openrouterTarget, parseUpstreamError, readUpstreamBody, retiredModels, routeFor, upstreamHeaders, upstreamModelFor, upstreamTrace, usageLogging, usageTap } from './upstream.mjs';
+import { contextOverflowMessage, effectiveAnthropicKey, effectiveOpenaiKey, effectiveOpenrouterKey, openUpstream, openrouterTarget, parseUpstreamError, readUpstreamBody, routeFor, upstreamHeaders, upstreamModelFor, upstreamTrace, usageLogging, usageTap } from './upstream.mjs';
 import { openRouterStream, runWebSearch, webSearchEffort } from './web-search.mjs';
 import { adaptForUpstream, prepareOpenRouterRecovery } from './adapt.mjs';
 
 const maxBodyBytes = 64 * 1024 * 1024;
 const routerRevision = sourceRevision(fileURLToPath(import.meta.url));
-// Values of X-Codex-Router-Prompt-Cache, where a caller places Claude's cache
-// breakpoint instead of the router; see messagesRequest. `none` also turns
-// caching off for OpenAI's models; see turnOffOpenAICaching.
-const promptCacheModes = ['instructions', 'none'];
-// Values of X-Codex-Router-Data-Policy: `deny` keeps a request, with or without
-// a session, off the training tier and off endpoints that collect data.
-const dataPolicies = ['deny'];
-// X-Codex-Router-Endpoints: OpenRouter endpoint tags, tried in that order with
-// no fallbacks, such as `deepinfra/fp8,fireworks`.
-const maxEndpoints = 16;
-const endpointTagPattern = /^[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9._-]+)*$/i;
-function parseEndpoints(value) {
-  const tags = String(value).split(',').map(tag => tag.trim());
-  return tags.length > 0 && tags.length <= maxEndpoints && tags.every(tag => endpointTagPattern.test(tag)) ? tags : null;
-}
-// Values of X-Codex-Router-Fallback: `none` keeps a Claude request on
-// Anthropic's API, and an OpenAI one on OpenAI's API when the router has its
-// key; a refusal there ends it instead of moving it to OpenRouter.
-const fallbackPolicies = ['none'];
-// X-Codex-Router-Thinking-Budget: Claude thinks on every response, up to that
-// many tokens, and the request stays on Anthropic's API, as with
-// X-Codex-Router-Fallback: none. Anthropic's minimum is 1,024, and the budget
-// must stay below the request's max_tokens.
-const minThinkingBudget = 1024;
-const thinkingBudgetPattern = /^[1-9][0-9]{3,5}$/;
 
 const openrouterRejectedDiagnostic = '[router diagnostic] OpenRouter rejected this step. The thread is intact; retry or start a new thread.';
 const anthropicRejectedDiagnostic = '[router diagnostic] Anthropic rejected this step. The thread is intact; retry or start a new thread.';
@@ -386,113 +362,28 @@ const server = http.createServer((request, response) => {
 
     const requestedModel = parsed.model;
     requestInfo.model = requestedModel;
-    const routingPolicy = request.headers['x-codex-routing-policy'];
-    if (routingPolicy !== undefined && routingPolicy !== 'preserve-model-v1') {
-      sendJson(response, 400, { error: { message: 'Unsupported routing policy' } });
+    const instructions = callerInstructions(request.headers, parsed);
+    if (instructions.error) {
+      sendJson(response, 400, { error: instructions.error });
       return;
     }
-    const promptCache = request.headers['x-codex-router-prompt-cache'];
-    if (promptCache !== undefined && !promptCacheModes.includes(promptCache)) {
-      sendJson(response, 400, { error: { message: 'Unsupported prompt cache mode' } });
-      return;
-    }
-    const requestDataPolicy = request.headers['x-codex-router-data-policy'];
-    if (requestDataPolicy !== undefined && !dataPolicies.includes(requestDataPolicy)) {
-      sendJson(response, 400, { error: { message: 'Unsupported data policy' } });
-      return;
-    }
-    const report = request.headers['x-codex-router-report'];
-    if (report !== undefined && !reportValues.includes(report)) {
-      sendJson(response, 400, { error: { message: 'Unsupported report' } });
-      return;
-    }
-    const endpointsHeader = request.headers['x-codex-router-endpoints'];
-    const endpoints = endpointsHeader === undefined ? null : parseEndpoints(endpointsHeader);
-    if (endpointsHeader !== undefined && !endpoints) {
-      sendJson(response, 400, { error: { message: 'X-Codex-Router-Endpoints must list 1 to 16 OpenRouter endpoint tags, separated by commas' } });
-      return;
-    }
-    if (endpoints && parsed.provider?.order !== undefined) {
-      sendJson(response, 400, { error: { message: 'Pin endpoints with X-Codex-Router-Endpoints or provider.order, not both' } });
-      return;
-    }
-    const fallbackPolicy = request.headers['x-codex-router-fallback'];
-    if (fallbackPolicy !== undefined && !fallbackPolicies.includes(fallbackPolicy)) {
-      sendJson(response, 400, { error: { message: 'Unsupported fallback policy' } });
-      return;
-    }
-    const budgetHeader = request.headers['x-codex-router-thinking-budget'];
-    const thinkingBudget = budgetHeader === undefined ? null : Number(budgetHeader);
-    if (budgetHeader !== undefined) {
-      if (routeFor(requestedModel).provider !== 'anthropic') {
-        sendJson(response, 400, { error: { message: 'X-Codex-Router-Thinking-Budget applies only to anthropic/ models on Anthropic\'s API' } });
-        return;
-      }
-      if (!thinkingBudgetPattern.test(budgetHeader) || thinkingBudget < minThinkingBudget || thinkingBudget >= messagesMaxTokens(parsed)) {
-        sendJson(response, 400, { error: { message: `X-Codex-Router-Thinking-Budget must be a whole number of tokens from ${minThinkingBudget} to below this request's max_tokens, ${messagesMaxTokens(parsed)}: its max_output_tokens up to ${anthropicMaxTokensLimit}, or ${anthropicMaxTokens} when unset` } });
-        return;
-      }
-    }
-    // A declared thinking budget cannot be expressed on OpenRouter, so it never falls back either.
-    const directFallback = fallbackPolicy !== 'none' && thinkingBudget === null;
-    // The router never substitutes another model, including for structured
-    // output; preserve-model-v1 remains accepted for clients that send it.
+    const { routingPolicy, promptCache, dataPolicy: requestDataPolicy, report, endpoints, thinkingBudget, directFallback } = instructions;
     const model = requestedModel;
-    let target = routeFor(model);
-    if (target.provider === 'anthropic' && claudeRoute(requestInfo.sessionId, { model, fallback: directFallback }) === 'openrouter') {
-      if (!directFallback) {
-        sendJson(response, 409, { error: { code: 'route', message: 'This session moved to OpenRouter after Anthropic\'s API refused it, and this request asks to stay on Anthropic\'s API. Start a new session.' } });
-        return;
-      }
-      target = openrouterTarget;
-    }
-    if (target.provider === 'anthropic' && !directFallback && !effectiveAnthropicKey()) {
-      sendJson(response, 502, { error: anthropicRefusedError('no_api_key') });
-      return;
-    }
-    // OpenAI's models run on OpenAI's API the same way while the router has
-    // its key, for requests that may take it (openaiApiCandidate).
-    const openaiCandidate = Boolean(effectiveOpenaiKey()) && openaiApiCandidate(model, request.headers, parsed, endpoints);
-    if (openaiCandidate) {
-      const route = openaiRoute(requestInfo.sessionId, {
-        model, fallback: directFallback, directKey: effectiveOpenaiKey(), openrouterKey: effectiveOpenrouterKey(),
-      });
-      if (route === 'openrouter' && !directFallback) {
-        sendJson(response, 409, { error: { code: 'route', message: 'This session moved to OpenRouter after OpenAI\'s API refused it, and this request asks to stay on OpenAI\'s API. Start a new session.' } });
-        return;
-      }
-      if (route === 'openai-api') target = openaiApiTarget;
-    }
-
-    let upstreamModel = upstreamModelFor(model, target.provider);
-    const replacement = target.provider === 'openrouter' ? retiredModels.get(upstreamModel) : undefined;
-    if (replacement) {
-      logEvent('error', 'model.retired', { requestId, sessionId: requestInfo.sessionId, model: requestedModel });
+    const route = chooseRoute({
+      requestId, sessionId: requestInfo.sessionId, threadId, headers: request.headers, body: parsed, instructions,
+    });
+    if (route.retired) {
       sendResponsesDiagnostic(response, requestId,
-        `[router diagnostic] ${requestedModel} was retired by its provider, and requests to it fail. Use ${replacement}.`,
+        `[router diagnostic] ${requestedModel} was retired by its provider, and requests to it fail. Use ${route.retired}.`,
         'model-retired');
       return;
     }
-    // A request under the deny data policy counts as the private side when
-    // its model has no side of its own, so its session stays off the training tier.
-    const side = sessionSide(requestedModel, target.provider, upstreamModel) ?? (requestDataPolicy === 'deny' ? 'private' : null);
-    if (requestDataPolicy === 'deny' && side === 'training') {
-      logEvent('error', 'data_policy.refused', { requestId, sessionId: requestInfo.sessionId, model: requestedModel });
-      sendJson(response, 409, { error: { code: 'data_policy', message: 'This request asks for endpoints that do not train on inputs, and this model\'s provider trains on them. Choose a model outside the training tier.' } });
+    if (route.error) {
+      sendJson(response, route.status, { error: route.error });
       return;
     }
-    const refusal = sessionRefusal({ requestId, sessionId: requestInfo.sessionId, threadId, requestedModel, side });
-    if (refusal) {
-      sendJson(response, 409, { error: refusal });
-      return;
-    }
-    if (side === 'anthropic') recordClaudeRoute(requestInfo.sessionId, target.provider);
-    // A session keeps the route its OpenAI model ran on, whichever request
-    // chose it: a request that must stay on OpenRouter moves the session there.
-    if (openaiOnOpenrouter(model)) recordOpenaiRoute(requestInfo.sessionId, target.provider);
-    // Ultra Spark and the deny data policy stay off collecting endpoints even
-    // without a session ID.
-    const sessionProtected = protectedSession(requestInfo.sessionId) || side === 'private' || requestDataPolicy === 'deny';
+    let { target, upstreamModel } = route;
+    const { sessionProtected } = route;
     let {
       stateReset, providerOrder, toolHistoryRepairs, structuredOutputInstruction, promptCachingAdded, webSearch, effortUpdates,
       untrustedContext,
