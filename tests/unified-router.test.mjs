@@ -5604,3 +5604,35 @@ test('each refusal gets its own answer, by route, moment and the caller\'s choic
     assert.deepEqual(seen, answers, name);
   }
 });
+
+test('a refusal of one model holds that model alone on OpenRouter, and a refusal of the account holds them all', async t => {
+  // Past every hold the tests before this one left.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 100 * 24 * 60 * 60 * 1000 });
+  await withOpenaiKey(t);
+  const refusal = (status, type) => ({ status, body: JSON.stringify({ error: { type, code: type, message: 'Refused.' } }) });
+  for (const { name, api, models: [refused, other], account } of [
+    { name: 'anthropic', api: 'api.anthropic.com', models: ['anthropic/claude-haiku-5-5', 'anthropic/claude-sonnet-5-6'], account: 401 },
+    { name: 'openai', api: 'api.openai.com', models: ['openrouter/openai/gpt-6.2-sol', 'openrouter/openai/gpt-6-luna'], account: 401 },
+  ]) {
+    let session = 0;
+    const served = async (model, ...answers) => {
+      const count = forwarded.length;
+      const before = parsedLogEntries().length;
+      mockUpstreamSequence(t, [...answers, { status: 200, body: JSON.stringify({ id: 'resp_held', output: [] }) }]);
+      const id = `held-${name}-${++session}`;
+      const result = await exchange(JSON.stringify({ model, input: 'Hello' }), { 'session-id': id, 'thread-id': id });
+      assert.equal(result.status, 200);
+      return { hosts: forwarded.slice(count).map(entry => entry.hostname),
+        held: parsedLogEntries().slice(before).find(entry => entry.event === `${name}.refused`)?.held };
+    };
+    for (const status of [404, 403]) {
+      assert.deepEqual(await served(refused, refusal(status, 'refused')), { hosts: [api, 'openrouter.ai'], held: 'model' });
+      assert.deepEqual(await served(refused), { hosts: ['openrouter.ai'], held: undefined });
+      assert.deepEqual(await served(other), { hosts: [api], held: undefined }, `${name} ${status}: another model keeps its own API`);
+      t.mock.timers.tick(61 * 60 * 1000);
+      assert.deepEqual(await served(refused), { hosts: [api], held: undefined });
+    }
+    assert.deepEqual(await served(refused, refusal(account, 'refused')), { hosts: [api, 'openrouter.ai'], held: 'account' });
+    assert.deepEqual(await served(other), { hosts: ['openrouter.ai'], held: undefined });
+  }
+});

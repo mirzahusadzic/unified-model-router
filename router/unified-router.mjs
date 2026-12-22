@@ -9,7 +9,7 @@ import { isObject, routerRevision as sourceRevision } from './common.mjs';
 import { envFile, host, logEvent, modelCatalogFile, port, rejectedRequestDir, routerToken } from './config.mjs';
 import { claudeRoute, holdAnthropicRoute, holdOpenaiRoute, isolationRecords, openaiRoute, protectedSession, recordClaudeRoute, recordOpenaiRoute, sessionRefusal, sessionSide, trainingDeclaration, trainingDeclarations } from './sessions.mjs';
 import { costStream } from './openai-pricing.mjs';
-import { anthropicRefusedError, judgeRefusal, judgesStatus, streamedRefusal } from './refusals.mjs';
+import { anthropicRefusedError, judgeRefusal, judgesStatus, refusesModelAlone, streamedRefusal } from './refusals.mjs';
 import { generationReport, reportValues, servedByStream } from './served-by.mjs';
 import { contextOverflowMessage, effectiveAnthropicKey, effectiveOpenaiKey, effectiveOpenrouterKey, openaiApiCandidate, openaiApiTarget, openaiOnOpenrouter, openUpstream, openrouterTarget, parseUpstreamError, readUpstreamBody, retiredModels, routeFor, upstreamHeaders, upstreamModelFor, upstreamTrace, usageLogging, usageTap } from './upstream.mjs';
 import { openRouterStream, runWebSearch, webSearchEffort } from './web-search.mjs';
@@ -439,7 +439,7 @@ const server = http.createServer((request, response) => {
     // output; preserve-model-v1 remains accepted for clients that send it.
     const model = requestedModel;
     let target = routeFor(model);
-    if (target.provider === 'anthropic' && claudeRoute(requestInfo.sessionId, { fallback: directFallback }) === 'openrouter') {
+    if (target.provider === 'anthropic' && claudeRoute(requestInfo.sessionId, { model, fallback: directFallback }) === 'openrouter') {
       if (!directFallback) {
         sendJson(response, 409, { error: { code: 'route', message: 'This session moved to OpenRouter after Anthropic\'s API refused it, and this request asks to stay on Anthropic\'s API. Start a new session.' } });
         return;
@@ -455,7 +455,7 @@ const server = http.createServer((request, response) => {
     const openaiCandidate = Boolean(effectiveOpenaiKey()) && openaiApiCandidate(model, request.headers, parsed, endpoints);
     if (openaiCandidate) {
       const route = openaiRoute(requestInfo.sessionId, {
-        fallback: directFallback, directKey: effectiveOpenaiKey(), openrouterKey: effectiveOpenrouterKey(),
+        model, fallback: directFallback, directKey: effectiveOpenaiKey(), openrouterKey: effectiveOpenrouterKey(),
       });
       if (route === 'openrouter' && !directFallback) {
         sendJson(response, 409, { error: { code: 'route', message: 'This session moved to OpenRouter after OpenAI\'s API refused it, and this request asks to stay on OpenAI\'s API. Start a new session.' } });
@@ -585,13 +585,16 @@ const server = http.createServer((request, response) => {
       provider: target.provider, status, body, searched, stay: !directFallback, openrouterKey: Boolean(effectiveOpenrouterKey()),
       denied: request.provider?.data_collection === 'deny',
     });
-    // A refusal no retry fixes keeps new sessions off that API for an hour.
+    // A refusal no retry fixes keeps new sessions off that API for an hour,
+    // with this model alone when it is the model that was refused.
     const holdRefusedRoute = ({ reason, verdict }, status, fields) => {
       const openai = target.provider === 'openai-api';
-      if (openai) holdOpenaiRoute();
-      else holdAnthropicRoute();
+      const held = refusesModelAlone(status) ? model : null;
+      if (openai) holdOpenaiRoute(held);
+      else holdAnthropicRoute(held);
       logEvent('error', openai ? 'openai.refused' : 'anthropic.refused', {
-        requestId, sessionId: requestInfo.sessionId, model, status, reason, fallback: verdict === 'fallback', ...fields,
+        requestId, sessionId: requestInfo.sessionId, model, status, reason, fallback: verdict === 'fallback',
+        held: held ? 'model' : 'account', ...fields,
       });
     };
     // A refused continuation ends the response Codex is already reading.

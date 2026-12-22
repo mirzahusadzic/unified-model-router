@@ -69,7 +69,7 @@ ANTHROPIC_API_KEY=<Anthropic API key>
 | --- | --- |
 | A new thread | Anthropic's API with `ANTHROPIC_API_KEY`, otherwise OpenRouter |
 | A thread that already ran | The same route; adding the key does not move a thread off OpenRouter |
-| Anthropic refuses the key, the credits, a spend limit, or the model | OpenRouter, for that thread from then on and for every Claude request in the next hour |
+| Anthropic refuses the key, the credits, a spend limit, or the model | OpenRouter, for that thread from then on, and for the next hour for every Claude request, or only that model's when the model was refused |
 | Anthropic rate-limits or is overloaded | Anthropic's API; Codex retries |
 | An `openrouter/anthropic/…` slug | OpenRouter |
 | Web search, on either route | OpenRouter, with its key |
@@ -79,7 +79,7 @@ Each route keeps its own cache and signed thinking:
 - **Why threads stay put:** Prompt caches and signed thinking belong to the route that made them, so a move costs a full cache write and the earlier reasoning.
 - **Route records:** Each session's route, without content, in `unified-router/claude-routes.json` for 30 days after its last request, so routes survive restarts.
 - **Progress notes:** The notes Claude writes between tool calls reach Codex inside its reasoning summaries, on both routes, since Anthropic's API is asked for summarized thinking and OpenRouter summarizes by default. With `model_reasoning_summary = "none"`, Anthropic's API returns none, and the notes stay hidden too.
-- **Fallback:** A refusal no retry fixes sends the same request to OpenRouter, or returns a `[router diagnostic]` without an OpenRouter key; `anthropic.refused` logs it. For the next hour, or until the router restarts, every Claude request goes to OpenRouter, and threads that move stay there. A caller can opt out with `X-Codex-Router-Fallback: none`, under Routing policy.
+- **Fallback:** A refusal no retry fixes sends the same request to OpenRouter, or returns a `[router diagnostic]` without an OpenRouter key; `anthropic.refused` logs it. For the next hour, or until the router restarts, every Claude request goes to OpenRouter, and threads that move stay there. A refusal that may concern the model alone (HTTP 403 or 404) holds only that model's requests. A caller can opt out with `X-Codex-Router-Fallback: none`, under Routing policy.
 - **The same model:** The router never uses Anthropic's server-side `fallbacks`, which can answer with another model.
 - **Prompt caching:** A top-level `cache_control` keeps the cache breakpoint on the last cacheable block as the thread grows. Cache writes cost 1.25 times the input price, and reads 5% of it, or 2.5% on Claude Fable 5.2; the cache expires after 5 idle minutes.
 - **A caller's breakpoint:** A caller other than Codex can send `X-Codex-Router-Prompt-Cache`: `instructions` puts the only breakpoint at the end of the system prompt, so one-shot calls that share it read it back, and `none` sets none.
@@ -143,7 +143,7 @@ OPENAI_API_KEY=<OpenAI API key>
 | A request that pins OpenRouter endpoints or sends OpenRouter's `provider` preferences | OpenRouter |
 | A thread that already ran | The same route; adding the key does not move a thread off OpenRouter |
 | A request from Codex, a pin or `provider` in a thread on OpenAI's API | OpenRouter, for that thread from then on |
-| OpenAI refuses the key, the credits, or the model | OpenRouter, for that thread from then on and for every such request in the next hour, or until the router restarts |
+| OpenAI refuses the key, the credits, or the model | OpenRouter, for that thread from then on, and for the next hour, or until the router restarts, for every such request, or only that model's when the model was refused |
 | OpenAI rate-limits | OpenAI's API; the 429 passes through with its `retry-after` |
 
 The request is already in OpenAI's format, so little changes on the way:

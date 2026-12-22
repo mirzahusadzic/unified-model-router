@@ -34,6 +34,12 @@ function guardrailBlocksModel(body) {
   }
 }
 
+// Whether a refusal no retry fixes may concern the requested model alone: a
+// 404 names it, and a 403 can mean the key lacks access to it. Where a 403
+// speaks for the whole account, each other model is refused once itself, which
+// costs a request and sends nothing elsewhere that its own API would have taken.
+export const refusesModelAlone = status => status === 403 || status === 404;
+
 // Returns { verdict }, one of:
 // - fallback: no retry fixes it, and OpenRouter takes the request;
 // - error: it ends in `error`, for a caller other than Codex or one that asked to stay;

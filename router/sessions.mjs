@@ -151,8 +151,9 @@ function clearWorkerModel(sessionId) {
 // Claude's signed thinking and OpenAI's encrypted reasoning stay with the route
 // that made them, so moving a thread costs a full cache write and its earlier
 // reasoning. Records follow the isolation records' retention and survive
-// restarts. After a refusal no retry can fix, such as spent credits, the API is
-// tried again for new sessions an hour later.
+// restarts. After a refusal no retry can fix, the API is tried again for new
+// sessions an hour later: for every model when the refusal was the account's,
+// such as spent credits, and otherwise for the refused model alone.
 const directRouteRetryMs = 60 * 60 * 1000;
 
 function routeRecords(name, direct, file) {
@@ -168,10 +169,13 @@ function routeRecords(name, direct, file) {
     }
   };
   const routes = load();
-  let unavailableUntil = 0;
+  // When each hold ends, by model; `null` holds every model.
+  const holds = new Map();
+  const held = model => [null, model].some(key => Date.now() < holds.get(key));
   return {
-    hold() {
-      unavailableUntil = Date.now() + directRouteRetryMs;
+    hold(model) {
+      for (const [key, until] of holds) if (Date.now() >= until) holds.delete(key);
+      holds.set(model, Date.now() + directRouteRetryMs);
     },
     record(sessionId, route) {
       if (!sessionId) return;
@@ -187,11 +191,11 @@ function routeRecords(name, direct, file) {
     // Without the fallback, the API unless the session moved and OpenRouter
     // can still take it; without an OpenRouter key, a moved session returns
     // to the API either way.
-    route(sessionId, { fallback, directKey, openrouterKey }) {
+    route(sessionId, { model, fallback, directKey, openrouterKey }) {
       const recorded = sessionId ? current(routes.get(sessionId))?.route : undefined;
       if (recorded === 'openrouter' && openrouterKey) return 'openrouter';
       if (!fallback) return direct;
-      if ((directKey && Date.now() >= unavailableUntil) || !openrouterKey) return direct;
+      if ((directKey && !held(model)) || !openrouterKey) return direct;
       return 'openrouter';
     },
   };
@@ -200,31 +204,31 @@ function routeRecords(name, direct, file) {
 const claudeRoutes = routeRecords('claude', 'anthropic', join(dirname(envFile), 'claude-routes.json'));
 const openaiRoutes = routeRecords('openai', 'openai-api', join(dirname(envFile), 'openai-routes.json'));
 
-export function holdAnthropicRoute() {
-  claudeRoutes.hold();
+export function holdAnthropicRoute(model = null) {
+  claudeRoutes.hold(model);
 }
 
 export function recordClaudeRoute(sessionId, route) {
   claudeRoutes.record(sessionId, route);
 }
 
-export function claudeRoute(sessionId, { fallback = true } = {}) {
-  return claudeRoutes.route(sessionId, { fallback, directKey: anthropicApiKey, openrouterKey: openrouterApiKey });
+export function claudeRoute(sessionId, { model, fallback = true } = {}) {
+  return claudeRoutes.route(sessionId, { model, fallback, directKey: anthropicApiKey, openrouterKey: openrouterApiKey });
 }
 
 // OpenAI's API: only for requests that may take it (openaiApiCandidate) while
 // the router has the key. Every request for an OpenAI model on OpenRouter
 // records where it ran, so a session that ran on OpenRouter stays there.
-export function holdOpenaiRoute() {
-  openaiRoutes.hold();
+export function holdOpenaiRoute(model = null) {
+  openaiRoutes.hold(model);
 }
 
 export function recordOpenaiRoute(sessionId, route) {
   openaiRoutes.record(sessionId, route);
 }
 
-export function openaiRoute(sessionId, { fallback = true, directKey, openrouterKey }) {
-  return openaiRoutes.route(sessionId, { fallback, directKey, openrouterKey });
+export function openaiRoute(sessionId, { model, fallback = true, directKey, openrouterKey }) {
+  return openaiRoutes.route(sessionId, { model, fallback, directKey, openrouterKey });
 }
 
 // A Claude thread's effort changes, so a change can go into the conversation
