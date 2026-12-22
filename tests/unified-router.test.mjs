@@ -5173,6 +5173,94 @@ test('with OPENAI_API_KEY, an OpenAI model on OpenRouter runs on OpenAI\'s API f
   assert.equal(health.body.openaiApi, true);
 });
 
+// GPT-5.6 and later write a prompt to the cache unless the request asks for
+// explicit breakpoints and marks none, so `none` sends exactly that.
+const noCaching = { 'x-codex-router-prompt-cache': 'none' };
+const cacheMarked = value => /prompt_cache_breakpoint|cache_control/.test(JSON.stringify(value));
+
+test('none turns off the OpenAI prompt cache on its own API', async t => {
+  await withOpenaiKey(t);
+  mockUpstreamSequence(t, [openaiAnswered('resp_uncached'), openaiAnswered('resp_instructions')]);
+  await exchange(openaiApiRequest(), noCaching);
+  const uncached = forwarded.at(-1);
+  assert.equal(uncached.hostname, 'api.openai.com');
+  assert.deepEqual(uncached.body.prompt_cache_options, { mode: 'explicit' });
+  assert.equal(uncached.headers['x-codex-router-prompt-cache'], undefined);
+  // `instructions` places Claude's breakpoint only.
+  await exchange(openaiApiRequest('Judge.', { instructions: 'Shared rubric.' }), { 'x-codex-router-prompt-cache': 'instructions' });
+  assert.equal(forwarded.at(-1).body.prompt_cache_options, undefined);
+});
+
+test('none turns off the OpenAI prompt cache on OpenRouter', async t => {
+  mockUpstreamSequence(t, [openaiAnswered('resp_keyless'), openaiAnswered('resp_versioned'), openaiAnswered('resp_other')]);
+  for (const model of ['openrouter/openai/gpt-6-luna', 'openrouter/openai/gpt-5.6-mini:batch']) {
+    await exchange(openaiApiRequest('Judge.', { model }), noCaching);
+    assert.equal(forwarded.at(-1).hostname, 'openrouter.ai');
+    assert.deepEqual(forwarded.at(-1).body.prompt_cache_options, { mode: 'explicit' }, model);
+  }
+  // Another vendor's model gets no OpenAI setting.
+  await exchange(openaiApiRequest('Judge.', { model: 'openrouter/meta/muse-ember-1.1' }), noCaching);
+  assert.equal(forwarded.at(-1).body.prompt_cache_options, undefined);
+});
+
+const cachedByCaller = [
+  { type: 'message', role: 'developer', content: [{ type: 'input_text', text: 'Rubric.', prompt_cache_breakpoint: { mode: 'explicit', ttl: '12h' } },
+    { type: 'input_text', text: 'Scale.' }] },
+  { role: 'user', content: 'Judge.' },
+  { type: 'function_call', call_id: 'read', name: 'read', arguments: '{}' },
+  { type: 'function_call_output', call_id: 'read', output: [{ type: 'input_text', text: 'Read.', cache_control: { type: 'ephemeral' } }] },
+];
+const callerCaching = { prompt_cache_options: { mode: 'implicit', ttl: '12h' }, cache_control: { type: 'ephemeral' } };
+
+test('none overrides OpenAI cache settings in the request', async t => {
+  const keys = await withOpenaiKey(t);
+  mockUpstreamSequence(t, [openaiAnswered('resp_own_api'), openaiAnswered('resp_own_openrouter')]);
+  for (const hostname of ['api.openai.com', 'openrouter.ai']) {
+    if (hostname === 'openrouter.ai') delete keys.openaiApiKey;
+    await exchange(openaiApiRequest(cachedByCaller, callerCaching), noCaching);
+    const { hostname: reached, body } = forwarded.at(-1);
+    assert.equal(reached, hostname);
+    assert.deepEqual(body.prompt_cache_options, { mode: 'explicit' });
+    assert.ok(!cacheMarked(body), hostname);
+    // Only the marks go: the text and the calls stay as they were.
+    assert.deepEqual(body.input[0].content, [{ type: 'input_text', text: 'Rubric.' }, { type: 'input_text', text: 'Scale.' }]);
+    assert.equal(body.input[1].content, 'Judge.');
+    assert.equal(body.input.at(-1).output[0].text, 'Read.');
+  }
+  // An item that is no object passes as it came, for the provider to refuse.
+  const { adaptForUpstream } = await import('../router/adapt.mjs');
+  const odd = { input: ['loose text', null] };
+  adaptForUpstream(odd, 'openai-api', 'gpt-6-luna', null, { promptCache: 'none' });
+  assert.deepEqual(odd.input, ['loose text', null]);
+});
+
+test('none leaves OpenAI models before GPT-5.6 alone', async t => {
+  await withOpenaiKey(t);
+  const models = ['gpt-5.5', 'gpt-5-mini', 'gpt-5-2025-08-07', 'gpt-4.1', 'gpt-4o', 'o3'];
+  mockUpstreamSequence(t, models.flatMap(id => [openaiAnswered(`resp_plain_${id}`), openaiAnswered(`resp_none_${id}`)]));
+  for (const id of models) {
+    const body = openaiApiRequest('Judge.', { model: `openrouter/openai/${id}` });
+    await exchange(body);
+    const plain = forwarded.at(-1).body;
+    await exchange(body, noCaching);
+    assert.deepEqual(forwarded.at(-1).body, plain, id);
+    assert.equal(plain.prompt_cache_options, undefined);
+  }
+});
+
+test('OpenAI cache settings pass unchanged without the header', async t => {
+  const keys = await withOpenaiKey(t);
+  mockUpstreamSequence(t, [openaiAnswered('resp_kept_api'), openaiAnswered('resp_kept_openrouter')]);
+  for (const hostname of ['api.openai.com', 'openrouter.ai']) {
+    if (hostname === 'openrouter.ai') delete keys.openaiApiKey;
+    await exchange(openaiApiRequest(cachedByCaller, { prompt_cache_options: callerCaching.prompt_cache_options }));
+    const { hostname: reached, body } = forwarded.at(-1);
+    assert.equal(reached, hostname);
+    assert.deepEqual(body.prompt_cache_options, callerCaching.prompt_cache_options);
+    assert.deepEqual(body.input[0].content, cachedByCaller[0].content);
+  }
+});
+
 test('a refusal on OpenAI\'s API that no retry fixes moves the request and its session to OpenRouter, and new sessions follow for an hour', async t => {
   await withOpenaiKey(t);
   const session = { 'session-id': 'openai-fallback', 'thread-id': 'openai-fallback' };
@@ -5183,7 +5271,8 @@ test('a refusal on OpenAI\'s API that no retry fixes moves the request and its s
     openaiAnswered('resp_stayed'),
   ]);
   const before = parsedLogEntries().length;
-  const result = await exchange(openaiApiRequest([{ role: 'user', content: 'Go.' }, nativeReasoning, { role: 'user', content: 'Again.' }]), session);
+  const result = await exchange(openaiApiRequest([{ role: 'user', content: 'Go.' }, nativeReasoning, { role: 'user', content: 'Again.' }]),
+    { ...session, ...noCaching });
   assert.equal(result.status, 200);
   const [refused, fallback] = forwarded.slice(-2);
   assert.equal(refused.hostname, 'api.openai.com');
@@ -5192,6 +5281,7 @@ test('a refusal on OpenAI\'s API that no retry fixes moves the request and its s
   assert.equal(fallback.headers.authorization, 'Bearer test-openrouter-key');
   // The request is shaped again from the caller's body, for OpenRouter.
   assert.equal(fallback.body.store, undefined);
+  assert.deepEqual(fallback.body.prompt_cache_options, { mode: 'explicit' });
   const log = parsedLogEntries().slice(before).find(entry => entry.event === 'openai.refused');
   assert.equal(log.reason, 'insufficient_quota');
   assert.equal(log.fallback, true);

@@ -43,7 +43,7 @@ On the way, the router adapts each request to its upstream:
 - **Reasoning in history:** Messages, tool calls, and tool results always pass. OpenAI gets encrypted reasoning but not OpenRouter's plaintext reasoning; Claude's signed thinking goes only to Anthropic's API, which gets no other provider's reasoning.
 - **Native tool declarations:** Left out of OpenRouter requests, which reject them: Codex 0.164 records `additional_tools` items in history for Responses Lite models such as GPT-6, and the request's `tools` field already lists the model's tools.
 - **Untrusted context:** Codex 0.170 sends context it does not trust, such as a thread goal's objective, as a named tool output without a call ID, which only OpenAI's API reads. OpenRouter and Claude get the user message Codex sends without that form, `<external_goal_objective>…</external_goal_objective>`; native OpenAI requests keep it.
-- **Prompt caching:** Claude requests get a top-level `cache_control`, unless the caller sets one (on OpenRouter) or picks another breakpoint with a header; see [Claude's two routes](#claudes-two-routes). Other models keep their providers' implicit caching.
+- **Prompt caching:** Claude requests get a top-level `cache_control`, unless the caller sets one (on OpenRouter) or picks another breakpoint with a header; see [Claude's two routes](#claudes-two-routes). Other models keep their providers' own caching, which a caller can turn off for OpenAI's.
 - **Tool arguments:** Codex rejects a float where it expects an integer, so for OpenRouter models, whole numbers such as DeepSeek's `"timeout_ms": 60000.0` become integers in the finished arguments Codex parses. Strings, other numbers, and the streamed deltas stay as sent.
 - **Response state:** OpenRouter keeps none, so the router removes `previous_response_id` and turns off `store: true`; Codex sends the full history in `input` anyway.
 - **Rejected steps:** A pre-stream 400 from OpenRouter or Anthropic's API never reaches Codex as HTTP 400. An overflow, HTTP 413, or a request over the router's 64 MiB limit ends with `context_length_exceeded`, so Codex compacts. Any other 400 gets one retry with less history, where that changes the request, then a completed `[router diagnostic]`; see [Rejected steps](operations.md#rejected-steps).
@@ -150,6 +150,9 @@ The request is already in OpenAI's format, so little changes on the way:
 
 - **Why threads stay put:** Prompt caches and OpenAI's encrypted reasoning belong to the route that made them. Each session's route, without content, stays in `unified-router/openai-routes.json` for 30 days after its last request.
 - **The request:** It goes as sent, apart from what native models also lose: Claude's thinking and plaintext reasoning. `store` is `false` unless the caller sets it, so OpenAI keeps no stored response, and OpenAI's own `web_search` tool runs there, at OpenAI's price.
+- **Prompt caching:** OpenAI caches each prompt by itself, and GPT-5.6 and later bill that write at 1.25 times the input price, read back or not. A long thread earns it back; a one-shot call does not.
+- **Turning it off:** With `X-Codex-Router-Prompt-Cache: none`, the router sends `prompt_cache_options` with `mode` set to `explicit`, and removes the caller's own breakpoints, on both routes. OpenAI's and OpenRouter's guides say such a request neither reads nor writes the cache.
+- **Where that header does nothing:** On models before GPT-5.6, which write for free, and on the native Codex backend. `instructions` places Claude's breakpoint only.
 - **Fallback:** A refusal no retry fixes sends the same request to OpenRouter, and `openai.refused` logs it. With `X-Codex-Router-Fallback: none`, or without an OpenRouter key, it ends in HTTP 502 with `error.code` `openai_refused` instead; other errors pass through as OpenAI sent them.
 - **Cost:** OpenAI's API names no cost, so the router adds `usage.cost`, in US dollars, to a streamed response's final event, as OpenRouter's responses carry. It prices cached input, cache writes, web searches, and the higher rates for long prompts. A response gets no cost when it is not streamed, ran on another service tier, used another hosted tool, or the list lacks its model.
 - **Where the prices come from:** OpenRouter lists OpenAI's models at OpenAI's own prices, and the router reads that public list, without a key, once a day. The first use waits up to 15 seconds for it; a later refresh runs while the held prices keep answering.
@@ -230,7 +233,7 @@ The headers a caller can send. An unknown or invalid value gets HTTP 400, or 401
 | --- | --- | --- |
 | `X-Codex-Router-Token` | The local token | Required on every request except `GET /health`. |
 | `X-Codex-Routing-Policy` | `preserve-model-v1` | Matches the default; sent by the OpenRouter-only profile. |
-| `X-Codex-Router-Prompt-Cache` | `instructions`, `none` | Places Claude's cache breakpoint, as described under Claude's two routes. |
+| `X-Codex-Router-Prompt-Cache` | `instructions`, `none` | Places Claude's cache breakpoint; `none` also turns caching off for OpenAI's models. See Claude's and OpenAI's two routes. |
 | `X-Codex-Router-Revision` | A SHA-256 from `/health` | Holds the router's revision, as described under Router capabilities. |
 | `X-Codex-Router-Data-Policy` | `deny` | Keeps the request off the training tier, and off endpoints that collect data. |
 | `X-Codex-Router-Endpoints` | Up to 16 OpenRouter endpoint tags, separated by commas, such as `deepinfra/fp8,fireworks` | Sends OpenRouter requests to those endpoints in that order, with no fallbacks. |
@@ -289,7 +292,7 @@ curl -s http://127.0.0.1:18766/health
 | `capabilities.thinkingOff` | The `reasoning.effort` that turns Claude's thinking off on Anthropic's API (`none`), and the `models` it does so for (`anthropic/claude-sonnet-5-5`). |
 | `capabilities.reports` | Values of `X-Codex-Router-Report` (`provider`). |
 | `capabilities.generationLookup` | Support for `GET /v1/generations/<id>`. |
-| `capabilities.promptCacheModes` | Values of `X-Codex-Router-Prompt-Cache` (`instructions`, `none`), which places Claude's cache breakpoint. |
+| `capabilities.promptCacheModes` | Values of `X-Codex-Router-Prompt-Cache` (`instructions`, `none`), which places Claude's cache breakpoint or, with `none`, turns OpenAI's caching off. |
 | `capabilities.revisionPrecondition` | Support for the `X-Codex-Router-Revision` header below. |
 | `capabilities.trainingDeclarations` | Values of `training` in `GET /v1/models`, below (`declared-training`, `endpoint`, `provider-terms`, `unknown`). |
 | `capabilities.modelTraining` | The meaning of those values (`training-v1`). A later version may change what a value means; a new value alone does not. |

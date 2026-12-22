@@ -138,6 +138,30 @@ function addClaudePromptCaching(request, model) {
   return true;
 }
 
+// GPT-5.6 and later bill a prompt's write to the cache above the input price,
+// read back or not; earlier models write for free and take no such setting.
+const openaiCacheWriter = /^(?:openai\/)?gpt-(?:5\.(?:[6-9]|\d{2,})|(?:[6-9]|\d{2,})(?:\.\d+)?)(?![\d.])/;
+
+// Explicit mode with no breakpoint marked neither reads nor writes the cache,
+// on OpenAI's API and on OpenRouter, which turns a block's cache_control into
+// a breakpoint for OpenAI's models. A caller's own marks and settings go.
+function turnOffOpenAICaching(request, model) {
+  if (!openaiCacheWriter.test(model)) return;
+  const unmarked = blocks => blocks.map(block => {
+    if (block?.prompt_cache_breakpoint === undefined && block?.cache_control === undefined) return block;
+    const { prompt_cache_breakpoint, cache_control, ...rest } = block;
+    return rest;
+  });
+  delete request.cache_control;
+  request.prompt_cache_options = { mode: 'explicit' };
+  if (!Array.isArray(request.input)) return;
+  for (const item of request.input) {
+    for (const part of ['content', 'output']) {
+      if (Array.isArray(item?.[part])) item[part] = unmarked(item[part]);
+    }
+  }
+}
+
 function normalizeStateForOpenRouter(request) {
   let changed = false;
   if (request.previous_response_id != null) {
@@ -308,7 +332,10 @@ export function adaptForUpstream(request, provider, upstreamModel, scope, {
   };
   if (provider === 'openai' || provider === 'openai-api') {
     request.input = normalizeInputForOpenAI(request.input);
-    if (provider === 'openai-api' && request.store === undefined) request.store = false;
+    if (provider === 'openai-api') {
+      if (request.store === undefined) request.store = false;
+      if (promptCache === 'none') turnOffOpenAICaching(request, upstreamModel);
+    }
     return adaptation;
   }
   request.input = untrustedContextAsMessages(request.input);
@@ -356,6 +383,7 @@ export function adaptForUpstream(request, provider, upstreamModel, scope, {
   // breakpoint in the caller's own body included.
   if (promptCache && upstreamModel.startsWith('anthropic/')) delete request.cache_control;
   adaptation.promptCachingAdded = !promptCache && addClaudePromptCaching(request, upstreamModel);
+  if (promptCache === 'none') turnOffOpenAICaching(request, upstreamModel);
   adaptation.effortUpdates = addEffortUpdates(request, provider, upstreamModel, thread);
   return adaptation;
 }

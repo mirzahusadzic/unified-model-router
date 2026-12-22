@@ -18,7 +18,8 @@ import { adaptForUpstream, prepareOpenRouterRecovery } from './adapt.mjs';
 const maxBodyBytes = 64 * 1024 * 1024;
 const routerRevision = sourceRevision(fileURLToPath(import.meta.url));
 // Values of X-Codex-Router-Prompt-Cache, where a caller places Claude's cache
-// breakpoint instead of the router; see messagesRequest.
+// breakpoint instead of the router; see messagesRequest. `none` also turns
+// caching off for OpenAI's models; see turnOffOpenAICaching.
 const promptCacheModes = ['instructions', 'none'];
 // Values of X-Codex-Router-Data-Policy: `deny` keeps a request, with or without
 // a session, off the training tier and off endpoints that collect data.
