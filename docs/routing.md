@@ -204,6 +204,7 @@ The rule covers models on either route, and whole agent trees:
 - **No such endpoint:** Codex receives a `[router diagnostic]` instead of OpenRouter's HTTP 404: allow such an endpoint in your OpenRouter settings, or start a new thread. A new thread does not help when your guardrails block the model itself, and the diagnostic then says that instead. `request.forwarded` logs `dataCollection`.
 - **Records:** Each session's side, without content, in `unified-router/session-sides.json` for 30 days after its last request, so the rule survives restarts.
 - **Records that never expire:** Those of `private` sessions, so their threads stay off the training tier however long they sit idle. A session becomes `private` when it uses Ultra Spark, or when a request in it asks for the deny data policy on a model with no side of its own, such as DeepSeek.
+- **Records that cannot be read:** Any session without a record may then have been protected, so it counts as protected: its OpenRouter requests carry the deny, and a training-tier model gets HTTP 409 (`isolation_unknown`). `/health` says `lost` until the file is restored or removed and the router restarted.
 - **Opt-out:** None; `CODEX_ROUTER_TRAINING_MODELS` can only add models to the training tier, and never moves an OpenAI or Claude model or Ultra Spark into it.
 
 The rule follows session IDs, not content, so three cases start a new record:
@@ -285,6 +286,7 @@ curl -s http://127.0.0.1:18766/health
 | `capabilities.routingPolicies` | Supported routing policies (`preserve-model-v1`). |
 | `capabilities.openrouterRejectionRecovery` | The bounded OpenRouter 400 recovery contract (`completed-diagnostic-v1`). |
 | `capabilities.providerIsolation` | The [provider isolation](#provider-isolation) rule (`session-v3`: `session-v2` added Claude to the protected side, and `session-v3` sends OpenRouter requests in protected sessions only to endpoints that do not collect data). |
+| `isolationRecords` | Whether the records behind that rule hold: `ok`; `unsaved`, when the last write failed, so a restart would forget the newest; or `lost`, when they could not be read. |
 | `capabilities.dataPolicies` | Values of `X-Codex-Router-Data-Policy` (`deny`). |
 | `capabilities.endpointPins` | Support for `X-Codex-Router-Endpoints`. |
 | `capabilities.fallbackPolicies` | Values of `X-Codex-Router-Fallback` (`none`). |

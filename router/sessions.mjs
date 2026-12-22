@@ -37,16 +37,35 @@ const ultraSparkWorkerModels = {
 const workerModelFor = requestedModel => Object.entries(ultraSparkWorkerModels)
   .find(([prefix]) => requestedModel.startsWith(prefix))?.[1] ?? null;
 
+// An unreadable file leaves nobody knowing which sessions were protected, so
+// every session without a record then counts as one: its OpenRouter requests
+// carry the deny, and the training tier is refused. The mark is saved among the
+// records under a key whose value no session's record has, so it outlives the
+// file it stands for, until someone restores or removes that file.
+const lostKey = '*';
+let sidesLost = false;
+let sidesSaved = true;
+
+// For GET /health: `ok`; `unsaved` while the last write failed, so a restart
+// would forget what memory holds; or `lost`.
+export const isolationRecords = () => (sidesLost ? 'lost' : sidesSaved ? 'ok' : 'unsaved');
+
 function loadSessionSides() {
   try {
     const stored = JSON.parse(readFileSync(sessionSidesFile, 'utf8'));
     const cutoff = Date.now() - sessionSideRetentionMs;
+    if (stored[lostKey]?.lost === true) {
+      sidesLost = true;
+      logEvent('error', 'session.isolation_lost', {});
+    }
     return new Map(Object.entries(stored).filter(([, entry]) => Object.hasOwn(sideNames, entry?.side)
       && (lasting(entry) || entry.at > cutoff)));
   } catch (error) {
-    // A missing record is a first start. An unreadable one forgets every
-    // session's side, so isolation starts over and the loss is logged.
-    if (error.code !== 'ENOENT') logEvent('error', 'session.isolation_load_failed', { errorCode: error.code || null });
+    // A missing file is a first start.
+    if (error.code !== 'ENOENT') {
+      sidesLost = true;
+      logEvent('error', 'session.isolation_load_failed', { errorCode: error.code || null });
+    }
     return new Map();
   }
 }
@@ -88,15 +107,19 @@ export function trainingDeclaration(requestedModel, provider, upstreamModel, { o
 
 // A session that used an OpenAI or Claude model, or Ultra Spark: its
 // OpenRouter requests go only to endpoints that do not collect data
-// (see adaptForUpstream).
+// (see adaptForUpstream). So do those of a session whose record may be lost.
 export function protectedSession(sessionId) {
-  return ['openai', 'anthropic', 'private'].includes(sessionId ? current(sessionSides.get(sessionId))?.side : undefined);
+  if (!sessionId) return false;
+  const recorded = current(sessionSides.get(sessionId));
+  return recorded ? recorded.side !== 'training' : sidesLost;
 }
 
 // The record helpers change the map and say whether they did; sessionRefusal
 // writes the file once per request, after all of a request's changes.
 function persistSessionSides() {
-  persistJson(sessionSidesFile, Object.fromEntries(sessionSides), 'session.isolation_persist_failed');
+  const records = Object.fromEntries(sessionSides);
+  if (sidesLost) records[lostKey] = { lost: true };
+  sidesSaved = persistJson(sessionSidesFile, records, 'session.isolation_persist_failed');
 }
 
 function recordSessionSide(sessionId, side) {
@@ -301,6 +324,13 @@ export function sessionRefusal({ requestId, sessionId, threadId, requestedModel,
         message: side === 'training'
           ? `This session already used ${sideNames[recorded.side]}, and this model's provider trains on its inputs. Start a new thread to use it.`
           : `This session already used ${sideNames.training}. Start a new thread to use ${sideNames[side]}.`,
+      };
+    }
+    if (!recorded && side === 'training' && sidesLost) {
+      logEvent('error', 'session.isolation_unknown', { requestId, sessionId, model: requestedModel });
+      return {
+        code: 'isolation_unknown',
+        message: 'The router could not read its isolation records, so this session may have used a protected model, and this model\'s provider trains on its inputs. Restore or remove session-sides.json in the router\'s folder and restart the router.',
       };
     }
     if (!recorded) changed = recordSessionSide(sessionId, side);

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { anthropicMaxTokens, anthropicMaxTokensLimit, messagesMaxTokens, thinkingOffModels } from './anthropic.mjs';
 import { isObject, routerRevision as sourceRevision } from './common.mjs';
 import { envFile, host, logEvent, modelCatalogFile, port, rejectedRequestDir, routerToken } from './config.mjs';
-import { claudeRoute, holdAnthropicRoute, holdOpenaiRoute, openaiRoute, protectedSession, recordClaudeRoute, recordOpenaiRoute, sessionRefusal, sessionSide, trainingDeclaration, trainingDeclarations } from './sessions.mjs';
+import { claudeRoute, holdAnthropicRoute, holdOpenaiRoute, isolationRecords, openaiRoute, protectedSession, recordClaudeRoute, recordOpenaiRoute, sessionRefusal, sessionSide, trainingDeclaration, trainingDeclarations } from './sessions.mjs';
 import { costStream } from './openai-pricing.mjs';
 import { anthropicRefusedError, judgeRefusal, judgesStatus, streamedRefusal } from './refusals.mjs';
 import { generationReport, reportValues, servedByStream } from './served-by.mjs';
@@ -276,6 +276,8 @@ const server = http.createServer((request, response) => {
       // The verifier compares it with the service's own process, so a stray
       // copy of the same code holding the port does not pass as the service.
       pid: process.pid,
+      // Whether the records of protected sessions can be read and saved.
+      isolationRecords: isolationRecords(),
       capabilities: {
         routingPolicies: ['preserve-model-v1'],
         openrouterRejectionRecovery: 'completed-diagnostic-v1',

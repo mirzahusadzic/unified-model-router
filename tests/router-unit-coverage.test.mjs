@@ -1750,7 +1750,7 @@ test('config provider orders reject empty provider lists', async () => {
   rmSync(home, { recursive: true, force: true });
 });
 
-test('sessions load failures forget state and log once', async () => {
+test('sessions load failures are logged once, and unreadable isolation records protect sessions without one', async () => {
   const home = mkdtempSync(join(tmpdir(), 'codex-router-sess-load-'));
   const envFile = join(home, 'openrouter.env');
   writeFileSync(envFile, `CODEX_ROUTER_TOKEN=${'a'.repeat(64)}\n`);
@@ -1782,7 +1782,7 @@ test('sessions load failures forget state and log once', async () => {
   });
   const parsed = JSON.parse(stdout.trim().split('\n').at(-1));
   assert.equal(parsed.side, null);
-  assert.equal(parsed.protected, false);
+  assert.equal(parsed.protected, true);
   // The records start empty, so the router keeps working from memory: the
   // unwritten route still holds while it runs.
   assert.equal(parsed.openaiRoute, 'openrouter');
@@ -1793,6 +1793,43 @@ test('sessions load failures forget state and log once', async () => {
     assert.ok(events.includes(event), `${event} in ${events}`);
   }
   rmSync(home, { recursive: true, force: true });
+});
+
+test('lost isolation records stay lost across a restart until their file is removed, and a failed save shows', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'codex-router-sess-lost-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const file = join(home, 'session-sides.json');
+  const run = async code => {
+    const { stdout, stderr } = await runChild(`
+      const { mkdirSync, rmdirSync } = await import('node:fs');
+      const { isolationRecords, protectedSession, sessionRefusal } = await import(${JSON.stringify(moduleUrl('sessions.mjs'))});
+      const record = sessionId => sessionRefusal({ requestId: 'r', sessionId, threadId: null, requestedModel: 'gpt-6-astra', side: 'openai' });
+      const seen = [];
+      ${code}
+      console.log(JSON.stringify(seen));
+    `, {
+      CODEX_ROUTER_ENV_FILE: join(home, 'openrouter.env'), CODEX_ROUTER_TOKEN: 'a'.repeat(64), CODEX_ROUTER_LOG_LEVEL: 'error',
+      CODEX_ROUTER_PROVIDER_ORDER: '', CODEX_ROUTER_TRAINING_MODELS: '', CODEX_MODEL_CATALOG: join(home, 'models.json'),
+    });
+    return { seen: JSON.parse(stdout.trim().split('\n').at(-1)), events: stderr.trim().split('\n').filter(Boolean).map(line => JSON.parse(line).event) };
+  };
+  const look = "seen.push(isolationRecords(), protectedSession('unknown'), protectedSession(null));";
+
+  writeFileSync(file, JSON.stringify({ '*': { lost: true }, kept: { side: 'openai', at: Date.now() } }));
+  assert.deepEqual(await run(`${look} seen.push(protectedSession('kept'));`),
+    { seen: ['lost', true, false, true], events: ['session.isolation_lost'] });
+  // A session of that name is an ordinary record, not the mark.
+  writeFileSync(file, JSON.stringify({ '*': { side: 'openai', at: Date.now() } }));
+  assert.deepEqual(await run(look), { seen: ['ok', false, false], events: [] });
+  rmSync(file);
+  assert.deepEqual(await run(`${look}
+    mkdirSync(${JSON.stringify(file)});
+    record('unsaved');
+    seen.push(isolationRecords(), protectedSession('unsaved'));
+    rmdirSync(${JSON.stringify(file)});
+    record('saved');
+    seen.push(isolationRecords());
+  `), { seen: ['ok', false, false, 'unsaved', true, 'ok'], events: ['session.isolation_persist_failed'] });
 });
 
 test('served-by lookup timeout leaves the generation pending', async t => {

@@ -77,14 +77,16 @@ export const providerOrders = parseProviderOrders(String(
 
 // Private state survives restarts through an atomic rename, so a crash never
 // leaves a half-written file. A failed write is logged and the router keeps
-// working from memory.
+// working from memory. Returns whether the file was written.
 export function persistJson(file, value, failureEvent) {
   try {
     const temporary = `${file}.${process.pid}.tmp`;
     writeFileSync(temporary, JSON.stringify(value), { mode: 0o600 });
     renameSync(temporary, file);
+    return true;
   } catch (error) {
     logEvent('error', failureEvent, { errorCode: error.code || null });
+    return false;
   }
 }
 

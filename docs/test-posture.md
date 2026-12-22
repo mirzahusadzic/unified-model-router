@@ -92,6 +92,7 @@ The inventory below is the full `node --test` suite; keep it in step with the `t
 | `tests/log-level.test.mjs` | Router startup: log levels, endpoint preferences, corrupt state files, and a taken or invalid port. | All |
 | `tests/verify-health.test.mjs` | The health verifier's capability, revision, redirect, and service-process checks. | All |
 | `tests/session-retention.test.mjs` | Session sides and Claude routes expiring 30 days after their last request while the router keeps running, `private` sides that never expire, and Ultra Spark worker pins across restarts. | All |
+| `tests/isolation-records.test.mjs` | A start beside unreadable isolation records: sessions without a record stay protected, and the loss is saved and shown in `/health`. | All |
 | `tests/openai-pricing.test.mjs` | OpenRouter's price list, the cost of a response at its rates, and the step that adds `usage.cost`. | All |
 | `tests/service-pids.test.mjs` | The Unix service-process lookup and the installers' readiness wait, with fake `launchctl`, `systemctl`, and `pgrep`. | macOS, Linux |
 | `tests/prompt-budget.test.mjs` | What the installed Codex sends router models under the installer's configuration, through a local fake upstream: the tool list, request and tool-definition sizes, the features it turns on, and that apps and guardian stay off. Skips without the tested Codex CLI or reviewed expectations for the platform. | macOS (reviewed); others skip |

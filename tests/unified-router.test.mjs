@@ -324,6 +324,7 @@ test('routing capabilities and implementation revision are discoverable; unknown
   assert.deepEqual(health.body.capabilities.routingPolicies, ['preserve-model-v1']);
   assert.equal(health.body.capabilities.openrouterRejectionRecovery, 'completed-diagnostic-v1');
   assert.equal(health.body.capabilities.providerIsolation, 'session-v3');
+  assert.equal(health.body.isolationRecords, 'ok');
   assert.match(health.body.revision, /^[a-f0-9]{64}$/);
   assert.equal(health.body.capabilities.revisionPrecondition, true);
   // The verifier matches it against the service's own process.
