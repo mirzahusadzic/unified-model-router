@@ -242,6 +242,8 @@ The headers a caller can send. An unknown or invalid value gets HTTP 400, or 401
 | `X-Codex-Router-Thinking-Budget` | Tokens, from 1,024 to below the request's `max_tokens` | Makes Claude think on every response, within that budget. |
 | `X-Codex-Router-Report` | `provider` | Names the provider and the route in a streamed response's final event. |
 
+An effect is one of three kinds. The router enforces the token, the revision, `X-Codex-Router-Fallback`, and the training-tier half of the data policy. It can only request the rest from a provider: endpoints that do not collect data, pinned endpoints, a thinking budget and a cache breakpoint. The report repeats what a provider or OpenRouter says.
+
 What five of them do in full:
 
 - **Data policy:** A training-tier model gets HTTP 409 (`data_policy`). OpenRouter requests, searches included, go only to endpoints that do not collect data, in the router's endpoint order when the request has no `provider` field. On a model with no side of its own, it makes the session `private`; an OpenAI or Claude model keeps its own side.
