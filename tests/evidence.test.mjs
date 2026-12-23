@@ -271,12 +271,44 @@ test('evidence: the example in the docs is a test that can release its answer', 
     last.trials.map(({ id }) => id),
     ['baseline', 'repeat', 'ablation', 'sham-1', 'sham-2', 'presentation', 'bypass'],
   );
-  // The page and the replies name the same codes, and the page has them all.
+});
+
+test('evidence: the API page names every code, and every key of every reply', async () => {
+  const page = readFileSync(new URL('../docs/api.md', import.meta.url), 'utf8');
   const source =
     readFileSync(new URL('../router/evidence.mjs', import.meta.url), 'utf8') +
     readFileSync(new URL('../router/evidence-frame.mjs', import.meta.url), 'utf8');
-  const named = text => [...new Set(text.match(/\bevidence_[a-z]+\b/g))].sort();
-  assert.deepEqual(named(page), named(source));
+  const codes = text => [...new Set(text.match(/\bevidence_[a-z]+\b/g))].sort();
+  assert.deepEqual(codes(page), codes(source));
+
+  const replies = [];
+  const take = async body => replies.push(...(await ask(body)).lines);
+  for (const mode of ['check', 'judge', 'records']) await take({ mode, frame });
+  await take({ mode: 'judge', frame, limits: { calls: 1 } });
+  await take({ mode: 'judge', frame: { ...frame, interventions: { ablation: true }, allowed: { ablation: ['yes'] } } });
+  const lines = { body: frame.body, inputs: frame.inputs, battery: { ...frame.battery, reasoning: 'low' } };
+  answer = call => call.send(ended('no list'));
+  await take({ mode: 'point', frame: lines });
+  answer = call => call.refuse(401, { error: { message: 'Bad key', code: 'invalid_api_key' } });
+  await take({ mode: 'judge', frame });
+  // A frame, its trials' levels and a provider's counts have names of their own.
+  const keys = value =>
+    Array.isArray(value)
+      ? value.flatMap(keys)
+      : value !== null && typeof value === 'object'
+        ? Object.entries(value).flatMap(([name, held]) => [
+            name,
+            ...(['frame', 'levels', 'usage'].includes(name) ? [] : keys(held)),
+          ])
+        : [];
+  const section = page.slice(page.indexOf('\n### Evidence\n'), page.indexOf('\n### What stays the same\n'));
+  const answered = new Set(keys(replies));
+  for (const name of ['open', 'needed', 'route', 'cut', 'upstreamModel', 'opening', 'notNamed', 'served', 'reason'])
+    assert.ok(answered.has(name), `no reply here has ${name}`);
+  assert.deepEqual(
+    [...answered].filter(name => !section.includes(`\`${name}\``)),
+    [],
+  );
 });
 
 test('evidence: judge releases an answer that rests on its evidence', async () => {

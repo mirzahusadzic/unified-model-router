@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 // The tests of the callers' instructions, the X-Codex-Router-* headers, as they
@@ -58,4 +58,24 @@ test("the tests of the callers' instructions stand as they were written", () => 
       `changed: ${title}. A caller that relies on this instruction must see no difference. Add a test beside it for new behavior, and change its digest here only when the edit leaves the instruction as it was.`,
     );
   }
+});
+
+test('the API page names every header, error code and diagnostic of the router', () => {
+  const page = readFileSync(new URL('../docs/api.md', import.meta.url), 'utf8');
+  const folder = new URL('../router/', import.meta.url);
+  const source = readdirSync(folder)
+    .map(name => readFileSync(new URL(name, folder), 'utf8'))
+    .join('\n');
+  const headers = text =>
+    [...new Set(text.match(/\bx-codex-rout(?:er|ing)-[a-z-]+\b/gi).map(name => name.toLowerCase()))].sort();
+  assert.deepEqual(headers(page), headers(source));
+  const named = [
+    ...source.matchAll(/\bcode: '([a-z_]+)'/g),
+    ...source.matchAll(/'((?:openrouter|anthropic|router)-(?:request|data)-[a-z-]+|model-retired)'/g),
+  ].map(([, name]) => name);
+  assert.ok(named.includes('data_policy') && named.includes('openrouter-request-rejected'));
+  assert.deepEqual(
+    [...new Set(named)].filter(name => !page.includes(`\`${name}\``)),
+    [],
+  );
 });

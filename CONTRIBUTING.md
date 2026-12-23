@@ -44,7 +44,7 @@ The installed router is a separate copy under your Codex home directory. Run `no
 | `platform/`                 | Per-OS installers and verifiers in `unix/` and `windows/`, plus the Windows access-control helper; see the [platform index](platform/README.md).                                                                                                      |
 | `scripts/`                  | Verifiers, installer helpers, and development tools; see [Scripts](#scripts).                                                                                                                                                                         |
 | `tests/`                    | `node --test` suites, plus a Windows access-control test; see [Tests](#tests).                                                                                                                                                                        |
-| `docs/`                     | [Setup and configuration](docs/setup.md), [how routing works](docs/routing.md), [services and troubleshooting](docs/operations.md), [the evidence gate](docs/evidence.md), and [test posture](docs/test-posture.md).                                  |
+| `docs/`                     | [Setup and configuration](docs/setup.md), [how routing works](docs/routing.md), [the API](docs/api.md), [services and troubleshooting](docs/operations.md), [the evidence gate](docs/evidence.md), and [test posture](docs/test-posture.md).          |
 
 #### Scripts
 

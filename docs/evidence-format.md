@@ -1,15 +1,13 @@
-# The evidence gate's format
+# The evidence gate's frame
 
-What a program sends to `POST /v1/evidence`, and what comes back. [The evidence gate](evidence.md) says when to use it and what it promises.
+How a program writes a test for `POST /v1/evidence`: what is asked, what is changed, and how the answers are read. [The evidence gate](evidence.md) says when to use it and what it promises. [The API page](api.md#evidence) has the limits, the replies and the errors.
 
-- [Send a test](#send-a-test): a whole example, and the limits
+- [Send a test](#send-a-test): a whole example
 - [The frame](#the-frame): the question, its evidence, and the line the answer should rest on
 - [Point at the lines](#point-at-the-lines): which lines bear on a question, before a frame names its evidence
 - [The trials](#the-trials): what is changed, and what each change has to show
 - [How the answers are read](#how-the-answers-are-read): the rules, in their order
 - [Which models answer](#which-models-answer): the three routes, and the level of thinking
-- [What comes back](#what-comes-back): in each mode
-- [Errors](#errors): the codes, and what to do about each
 - [If you come from Gadfly](#if-you-come-from-gadfly): what the gate takes of its frames, and what it refuses
 
 ---
@@ -73,20 +71,7 @@ curl -s http://127.0.0.1:18766/v1/evidence \
 
 `check` asks no model. Change the mode to `judge` to run the test. It makes at most 35 calls: seven trials, two of them shams, of five calls each.
 
-Each limit may be left out:
-
-| Limit                                      | Default                       | Most       |
-| ------------------------------------------ | ----------------------------- | ---------- |
-| `calls`, in the whole test                 | 100                           | 1,000      |
-| `inputBytes`, over all its calls together  | 2,000,000                     | 67,108,864 |
-| `outputTokens`, for each call, at least 16 | 512, and 16,000 under `point` | 128,000    |
-| `seconds`, from the test's first call      | 600                           | 3,600      |
-
-- **`calls` and `inputBytes` count every planned call,** also one that turns out not to be needed. So a test that starts never runs into them.
-- **An answer cut short:** The provider gets `outputTokens` as its own limit. An answer that is not finished by then is cut off, and that call counts as no answer.
-- **Thinking counts too:** For any level above `none`, raise `outputTokens`, or the model may spend it all before it answers.
-- **A provider that spends more** than `outputTokens` on a call ends the test with an error.
-- **Each call of a test has two minutes.** One that takes longer counts as failed. The one call of `point` has all of `seconds`.
+`limits` may be left out, and so may each limit in it. [The body of a test](api.md#the-body-of-a-test) has them all, with what holds when a test names none.
 
 ---
 
@@ -177,7 +162,7 @@ This is part of a possible reply, which names two rules by their ids and passes 
 }
 ```
 
-[What comes back](#what-comes-back) has the rest of it.
+[The API page](api.md#point) has the rest of it.
 
 - **`battery.reasoning` is required,** and `null` does not count: how much the model thinks decides which lines it finds. `battery.output` is refused.
 - **`point.kinds`** says which lines may be named, by their `kind`. Left out, all of them may. A kind that no line has is refused.
@@ -254,57 +239,9 @@ A trial's agreed label is the one that at least `standing.agree` of its calls ga
 | Any other, and OpenAI's without that key or with an endpoint | OpenRouter                                        | Exactly one endpoint under `battery.endpoints`, such as `["deepinfra/fp8"]` |
 
 - **One endpoint:** OpenRouter would otherwise pick one for each call, and the trials would not compare. Name the tag of a single endpoint; a tag that stands for several leaves the choice to OpenRouter.
-- **The level of thinking** goes under `battery.reasoning`; without it, the model's own default holds, except under `point`, which requires one. A level that the catalog does not list for the model is refused. So is one the router would change on the way, such as `medium` for DeepSeek.
+- **The level of thinking** goes under `battery.reasoning`; without it, the model's own default holds, except under `point`, which requires one. A level that the catalog does not list for the model is refused, and the message names those it takes. So is one the router would change on the way, such as `medium` for DeepSeek.
 - **Not served here:** native OpenAI models, which need Codex's sign-in, and any model an operator lists as training on its inputs.
 - **Data:** On OpenRouter, every call asks for an endpoint that does not collect data. OpenAI's and Anthropic's APIs take no such request, and their own terms hold there.
-- **Request headers:** `X-Codex-Router-Prompt-Cache`, `X-Codex-Router-Endpoints` and `X-Codex-Router-Thinking-Budget` are refused, since they would change the test without its hash saying so. The router's [other headers](routing.md#routing-policy) are taken, and `X-Codex-Router-Revision` still refuses a router of another revision.
-
----
-
-### What comes back
-
-Every result names the `limits` and the `conditions`, and all but `point` the `hash` and the whole `frame`. The conditions are the model and its upstream name, the level of thinking, the route, the endpoint, the data policy and the router's revision. After a call, `conditions.served` also lists who answered.
-
-| Mode      | Reply                                                                                                                                                                         |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `check`   | One object: `releasable`, the checks that stay `open` whatever the answers are, `warnings`, the most `calls` and `inputBytes` a test could need, and each trial with its text |
-| `judge`   | One object: `verdict`, then `answer` when it is `released` or `reason` when it is `held`, with `calls`, `skippedCalls` and `failedCalls`                                      |
-| `records` | One JSON object a line: each answer as it arrives, then a last line with what the rules found                                                                                 |
-| `point`   | One object: `named` and `notNamed`, each in the frame's order, with `calls`, `failedCalls`, `usage`, `cost` and the `instruction`                                             |
-
-- **HTTP 200 comes first.** Every mode but `check` sends it before the result is known, so read the last object, never the status alone.
-- **`calls` and `skippedCalls`** are the calls that were made, and those that were not needed. Together they are the `calls` of `check`.
-- **Signs of life:** a blank line goes out at once and then every 15 seconds. A JSON parser skips those under `judge` and `point`; under `records`, skip empty lines.
-- **The queue:** at most eight calls run at once, over all requests at the gate, and earlier ones go first. `X-Codex-Router-Evidence-Ahead` in the reply says how many were ahead.
-
-**The lines of `records`:**
-
-- **Each answer** has its `trial` and `run`, and the label as `observation`, or an `opening` that says why there is none. Beside them are up to 2,000 characters of the answer as `raw`, its `usage`, and who `served` it.
-- **The last line** has the `category` the rules gave, and `levels`, the agreed label of each trial. `evidence` says in words what decided, and `obligations` lists the checks still open. It also has `calls`, `skippedCalls`, `failedCalls`, `usage` and `cost`, and what every result names.
-- **`cost`** is in US dollars, or `null` when a call has no known price, as on Anthropic's API or after a call that broke off. A call the provider turned away, such as at a rate limit, cost nothing.
-- **The order:** the baseline's answers come before any other trial. A program that has seen enough can hang up, and the calls still running are stopped.
-
-**The lists of `point`** are both `null` when the call failed or its answer could not be read, and an `opening` says why. A failed call counts under `failedCalls`, a rate limit included; an unreadable answer does not. The answer is read strictly: a line left out or decided twice, a word beside them, or an end at the limit of `outputTokens` makes it unreadable.
-
----
-
-### Errors
-
-A request that cannot be tested is refused before any call, with HTTP 400 unless the table names another status. A test that breaks off has already sent HTTP 200, so its last object carries `error` in place of a result. An `error` has a `code` and a `message`.
-
-The router's own checks come first, as at its other addresses. A wrong token gets HTTP 401, another content type 415, and another revision than the one asked for 409.
-
-| `code`                 | Means                                                                                                                | Do                                                                                           |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `evidence_request`     | The body, a limit or a header is not as described here; HTTP 413 for a body over 4 MiB                               | Correct the request                                                                          |
-| `evidence_frame`       | The frame says something wrong                                                                                       | Correct the frame                                                                            |
-| `evidence_unsupported` | The gate does not test this part of the frame                                                                        | Leave the part out                                                                           |
-| `evidence_model`       | The gate cannot ask this model as named; HTTP 503 when its key is missing                                            | Follow the message                                                                           |
-| `evidence_open`        | `judge` could never release this frame; `open` lists why                                                             | Add what it names                                                                            |
-| `evidence_limit`       | `limit` names the limit that was too low, before the first call or on the way; `lines` is the fixed 1,000 of `point` | Raise it, or ask less; for `lines`, give fewer `kinds` or split the lines over several calls |
-| `evidence_refused`     | The provider refused in a way no retry fixes; `reason` and `status` say how                                          | Check the key, the credits or the model                                                      |
-| `data_policy`          | HTTP 409: the model trains on its inputs                                                                             | Choose another model                                                                         |
-| `evidence_failed`      | HTTP 500: a fault of the router                                                                                      | Look for `evidence.failed` in the log                                                        |
 
 ---
 

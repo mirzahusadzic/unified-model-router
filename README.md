@@ -9,7 +9,7 @@
 
 A loopback-only Responses API router: local programs get one endpoint for OpenAI, DeepSeek, Claude, Muse Spark and other OpenRouter models, with each session's history and privacy boundaries kept across model switches. Codex is its first client: the installer sets Codex up to switch models from its own picker within one thread, and Codex's requests are what the tests replay.
 
-- **Claude on Anthropic's API:** With `ANTHROPIC_API_KEY`, Claude runs on the Messages API with prompt caching and signed thinking; without it, on OpenRouter. If the key, credits, spend limit or model access fail, it moves to OpenRouter, unless the caller sends `X-Codex-Router-Fallback: none` ([details](docs/routing.md#routing-policy)).
+- **Claude on Anthropic's API:** With `ANTHROPIC_API_KEY`, Claude runs on the Messages API with prompt caching and signed thinking; without it, on OpenRouter. If the key, credits, spend limit or model access fail, it moves to OpenRouter, unless the caller sends `X-Codex-Router-Fallback: none` ([details](docs/api.md#request-headers)).
 - **OpenAI's models on OpenAI's API:** With `OPENAI_API_KEY`, programs other than Codex reach the `openrouter/openai/` models on OpenAI's own API; Codex's own requests stay on OpenRouter. If the key, credits or model access fail, those programs move to OpenRouter too ([details](docs/routing.md#openais-two-routes)).
 - **Agent orchestration:** Ultra Spark lets DeepSeek coordinate up to 10 Muse workers with `fork_context: false`, on endpoints that do not train: Muse Spark 1.3, or the cheaper Muse Ember 1.1 as Ultra Spark Ember. The router pins each lead's worker model.
 - **Privacy boundaries:** After an OpenAI, Claude, or Ultra Spark model, a session reaches only the OpenRouter endpoints that OpenRouter's records count as not collecting data, and a model an operator lists as training-tier cannot join it.
@@ -24,7 +24,7 @@ A loopback-only Responses API router: local programs get one endpoint for OpenAI
 
 ### How it works
 
-Codex talks to the router as one model provider, and other programs call the same endpoint. The router picks the upstream from the model slug, adapts each request to that provider, and streams the response back. Once a session has used an OpenAI or Claude model, it never reaches a model an operator lists as training on its inputs, and its OpenRouter requests go only to endpoints that do not collect data ([details](docs/routing.md#routing-and-compatibility)).
+Codex talks to the router as one model provider, and other programs call the same endpoint ([the API](docs/api.md#every-request)). The router picks the upstream from the model slug, adapts each request to that provider, and streams the response back. Once a session has used an OpenAI or Claude model, it never reaches a model an operator lists as training on its inputs, and its OpenRouter requests go only to endpoints that do not collect data ([details](docs/routing.md#routing-and-compatibility)).
 
 **Key:** 🟢 router · 🔵 OpenRouter, for Astra, Sol, Terra, Luna, DeepSeek, Ultra Spark, Muse and other models · 🟡 OpenRouter's endpoints · 🟠 Anthropic · ⚪ callers and OpenAI · 🔴 refused or excluded; dashed lines are conditional.
 
@@ -247,4 +247,4 @@ CI tests Linux, macOS, and Windows, checks script syntax, and validates the mode
 
 ---
 
-[Configuration](docs/setup.md) · [How routing works](docs/routing.md) · [Evidence gate](docs/evidence.md) · [Services & troubleshooting](docs/operations.md) · [Test posture](docs/test-posture.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Apache-2.0](LICENSE) · [Notices](NOTICE)
+[Configuration](docs/setup.md) · [How routing works](docs/routing.md) · [API](docs/api.md) · [Evidence gate](docs/evidence.md) · [Services & troubleshooting](docs/operations.md) · [Test posture](docs/test-posture.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Apache-2.0](LICENSE) · [Notices](NOTICE)

@@ -4,7 +4,7 @@ A program sends a question, its evidence, and the line the answer should rest on
 
 Each change is a **trial**. The part of a request that lists the question, the evidence and the trials is a **frame**. One more mode, [pointing](#pointing), only helps to find the evidence.
 
-[The evidence gate's format](evidence-format.md) has a whole example, every field, and the replies.
+[The evidence gate's frame](evidence-format.md) has a whole example and every key of a test. [The API page](api.md#evidence) has the limits, the replies and the errors.
 
 - [When to use it](#when-to-use-it): the four modes, and which one holds an answer back
 - [What it promises](#what-it-promises): what the router enforces, what it requests from a provider, and what it only reports
@@ -38,7 +38,7 @@ The router enforces the first list below, since it makes every call and holds ev
 
 **The router enforces:**
 
-- **The answer is held.** Under `judge`, an answer that did not pass is not handed over. The reply gives one of two reasons. It leaves out the output tokens and the cost, which differ with the answer and could give it away.
+- **The answer is held.** Under `judge`, an answer that did not pass is not handed over. The reply gives one of two reasons. It leaves out the tokens and the cost, which differ with the answer and could give it away.
 - **Fixed rules decide.** Models answer the trials, and no model reads the results. The same results always give the same verdict.
 - **Nothing left open passes.** A trial with no agreed answer holds the answer, and a frame that lacks a trial the rules need is refused.
 - **Only calls that cannot matter are left out.** A trial ends once no further answer could change its label. `judge` ends the whole test once the answer can only be held as not steady. The verdict and the reason are the ones all the calls would have given.
@@ -88,7 +88,7 @@ Where both lists are `null`, the program can send the request again, since no ve
 - **Before it asks:** `GET /health` lists the modes it knows under `capabilities.evidenceModes`. An older router has no such key, and answers HTTP 404 at the address. A program that relies on the gate must not act then.
 - **From the verdict,** under `judge`: `released` comes with the answer. `held` comes with its reason: a trial had no agreed answer or the repeat differed, or the answer was not shown to rest on its evidence.
 - **From the failed calls:** `failedCalls` counts the calls that brought no response. Only where there are some is a held request worth sending again; repeating it until it is released would pick the answer by luck.
-- **From the conditions:** Every result but that of `point` repeats the frame and its hash. All of them name the model, the level of thinking, the route, who answered, the data policy, and the router's revision.
+- **From the conditions:** Every result but that of `point` repeats the frame and its hash. All of them name the model, the level of thinking, the route, the data policy, and the router's revision, and after a call who answered.
 
 ---
 

@@ -1,13 +1,14 @@
 # How routing works
 
-What the router does with each request once it is [set up](setup.md): which upstream serves it, what changes on the way, and which models never share a session. Everyday use needs none of this; the [README](../README.md) covers it.
+What the router does with each request once it is [set up](setup.md): which upstream serves it, what changes on the way, and which models never share a session. Everyday use needs none of this; the [README](../README.md) covers it. For a program that calls the router, [the API page](api.md) has every address, header and reply.
 
 - [Routing and compatibility](#routing-and-compatibility): which upstream serves each model, and how requests are adapted
 - [Claude's two routes](#claudes-two-routes): Anthropic's API or OpenRouter, fallback, caching, [effort changes](#effort-changes), and the translation
 - [OpenAI's two routes](#openais-two-routes): OpenAI's API or OpenRouter, for programs other than Codex
 - [Web search](#web-search): searches the router runs for OpenRouter models and Claude
 - [Provider isolation](#provider-isolation): models that never share a session
-- [Routing policy](#routing-policy), [router capabilities](#router-capabilities), and [credentials and logging](#credentials-and-logging)
+- [Routing policy](#routing-policy): no model is ever replaced, and what happens to structured output
+- [Router capabilities](#router-capabilities) and [credentials and logging](#credentials-and-logging)
 
 ---
 
@@ -79,7 +80,7 @@ Each route keeps its own cache and signed thinking:
 - **Why threads stay put:** Prompt caches and signed thinking belong to the route that made them, so a move costs a full cache write and the earlier reasoning.
 - **Route records:** Each session's route, without content, in `unified-router/claude-routes.json` for 30 days after its last request, so routes survive restarts.
 - **Progress notes:** The notes Claude writes between tool calls reach Codex inside its reasoning summaries, on both routes, since Anthropic's API is asked for summarized thinking and OpenRouter summarizes by default. With `model_reasoning_summary = "none"`, Anthropic's API returns none, and the notes stay hidden too.
-- **Fallback:** A refusal no retry fixes sends the same request to OpenRouter, or returns a `[router diagnostic]` without an OpenRouter key; `anthropic.refused` logs it. For the next hour, or until the router restarts, every Claude request goes to OpenRouter, and threads that move stay there. A refusal that may concern the model alone (HTTP 403 or 404) holds only that model's requests. A caller can opt out with `X-Codex-Router-Fallback: none`, under Routing policy.
+- **Fallback:** A refusal no retry fixes sends the same request to OpenRouter, or returns a `[router diagnostic]` without an OpenRouter key; `anthropic.refused` logs it. For the next hour, or until the router restarts, every Claude request goes to OpenRouter, and threads that move stay there. A refusal that may concern the model alone (HTTP 403 or 404) holds only that model's requests. A caller can opt out with `X-Codex-Router-Fallback: none`.
 - **The same model:** The router never uses Anthropic's server-side `fallbacks`, which can answer with another model.
 - **Prompt caching:** A top-level `cache_control` keeps the cache breakpoint on the last cacheable block as the thread grows. Cache writes cost 1.25 times the input price, and reads 5% of it, or 2.5% on Claude Fable 5.2; the cache expires after 5 idle minutes.
 - **A caller's breakpoint:** A caller other than Codex can send `X-Codex-Router-Prompt-Cache`: `instructions` puts the only breakpoint at the end of the system prompt, so one-shot calls that share it read it back, and `none` sets none.
@@ -196,7 +197,7 @@ The rule covers models on either route, and whole agent trees:
 - **OpenAI:** Counts on either route, `openrouter/openai/…` slugs included.
 - **Claude:** Counts on either route, `openrouter/anthropic/…` slugs included.
 - **Ultra Spark:** Both modes, Ultra Spark and Ultra Spark Ember, count with OpenAI and Claude, and their leads' requests stay off collecting endpoints even without a session ID.
-- **The deny data policy:** A request with `X-Codex-Router-Data-Policy: deny` counts with them too, with or without a session ID; see Routing policy.
+- **The deny data policy:** A request with `X-Codex-Router-Data-Policy: deny` counts with them too, with or without a session ID.
 - **Spawned agents:** Share their parent's session, so the rule covers whole agent trees: a training-tier worker spawned by an OpenAI thread is refused.
 - **Ultra Spark's workers:** A lead pins spawned threads to its worker model: `ultra-spark/` to `openrouter/meta/muse-ember-1.1`, and `ultra-spark-private/` to `openrouter/meta/muse-spark-1.3`. Another worker model gets HTTP 409 before forwarding: `provider_isolation` when isolation already refuses it, as for a training-tier worker, and `subagent_model_mismatch` otherwise. The pin follows the main thread's model: switching it off Ultra Spark lifts the pin, and switching back sets it again.
 - **DeepSeek and other OpenRouter models:** Work with either side. After an OpenAI or Claude model or Ultra Spark, a session's OpenRouter requests, the router's own searches included, carry `provider.data_collection: "deny"`. They reach only the endpoints OpenRouter's own records count as not collecting data, whatever the router's list says; today that leaves out DeepSeek's own endpoint.
@@ -228,107 +229,13 @@ DeepSeek's replies follow the schema, but the provider does not enforce it. The 
 
 On Anthropic's API, Claude 5.6 can fail to match a schema. The response then ends in `response.failed` with `schema_enforcement_failed`: discard what arrived, and send the request again.
 
-The headers a caller can send. An unknown or invalid value gets HTTP 400, or 401 for the token:
-
-| Header                           | Values                                                                                    | Effect                                                                                                                          |
-| -------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `X-Codex-Router-Token`           | The local token                                                                           | Required on every request except `GET /health`.                                                                                 |
-| `X-Codex-Routing-Policy`         | `preserve-model-v1`                                                                       | Matches the default; sent by the OpenRouter-only profile.                                                                       |
-| `X-Codex-Router-Prompt-Cache`    | `instructions`, `none`                                                                    | Places Claude's cache breakpoint; `none` also turns caching off for OpenAI's models. See Claude's and OpenAI's two routes.      |
-| `X-Codex-Router-Revision`        | A SHA-256 from `/health`                                                                  | Holds the router's revision, as described under Router capabilities.                                                            |
-| `X-Codex-Router-Data-Policy`     | `deny`                                                                                    | Keeps the request off the training tier, and off endpoints that collect data.                                                   |
-| `X-Codex-Router-Endpoints`       | Up to 16 OpenRouter endpoint tags, separated by commas, such as `deepinfra/fp8,fireworks` | Sends OpenRouter requests to those endpoints in that order, with no fallbacks.                                                  |
-| `X-Codex-Router-Fallback`        | `none`                                                                                    | Keeps an `anthropic/` request on Anthropic's API, and an `openrouter/openai/` one on OpenAI's API while the router has its key. |
-| `X-Codex-Router-Thinking-Budget` | Tokens, from 1,024 to below the request's `max_tokens`                                    | Makes Claude think on every response, within that budget.                                                                       |
-| `X-Codex-Router-Report`          | `provider`                                                                                | Names the provider and the route in a streamed response's final event.                                                          |
-
-An effect is one of three kinds. The router enforces the token, the revision, `X-Codex-Router-Fallback`, and the training-tier half of the data policy. It can only request the rest from a provider: endpoints that do not collect data, pinned endpoints, a thinking budget and a cache breakpoint. The report repeats what a provider or OpenRouter says.
-
-What five of them do in full:
-
-- **Data policy:** A training-tier model gets HTTP 409 (`data_policy`). OpenRouter requests, searches included, go only to endpoints that do not collect data, in the router's endpoint order when the request has no `provider` field. On a model with no side of its own, it makes the session `private`; an OpenAI or Claude model keeps its own side.
-- **Endpoints:** The pins take the place of the router's endpoint order, and hold for the router's own searches too. On Anthropic's API, only the searches use them. A request that also sets `provider.order` gets HTTP 400.
-- **Fallback:** Holds after a refusal and in the hour after one. Without an OpenAI key, it changes nothing for an `openrouter/openai/` request, which runs on OpenRouter. The router's searches still run through OpenRouter.
-- **Refusals under `none`:** A refusal no retry fixes gets HTTP 502, with `error.code` `anthropic_refused` or `openai_refused` and the cause in `error.reason`; without an Anthropic key, the reason is `no_api_key`. On the step after a router search, it ends in `response.failed` with `anthropic_refused` instead. A session already on OpenRouter gets HTTP 409 (`route`).
-- **Thinking budget:** On an `anthropic/` model, sends `thinking: {"type": "enabled", "budget_tokens": N}` in place of adaptive thinking and `reasoning.effort`, and implies `X-Codex-Router-Fallback: none`. The request's `max_tokens` is its `max_output_tokens` up to 128,000, or 64,000 when unset. Any other model gets HTTP 400.
-- **Models that take a budget:** Only those that still accept one, such as Claude Sonnet 4.6, Opus 4.6 and Haiku 4.5. Later ones answer 400, which ends in a `[router diagnostic]`.
-- **Report:** `provider` is `Anthropic` or `OpenAI` on those routes, and `unknown` on OpenRouter, which records the provider only some seconds after the stream ends. `route` names the upstream the request went to: `anthropic`, `openrouter`, `openai` (Codex's backend) or `openai-api` (OpenAI's API).
-- **More in a report:** On `anthropic`, `thinking` says how Claude was asked to think: `adaptive`, `off` or `budget`. A request pinned to one endpoint also gets `endpoint`, its tag, when an upstream produced the final event.
-- **Reports on the router's own events:** A final event the router writes after its search, a `[router diagnostic]` included, carries `provider` `unknown` beside `route`. A diagnostic it answers with before any upstream streams, such as after a rejected step, carries neither.
-
-`GET /v1/generations/<id>`, with the router token, names the provider later, for the final response's `id` of a call made with the report in the last day. It answers `{"id", "status", "provider"}`, or HTTP 404 for a generation the router no longer holds:
-
-| `status`   | Meaning                                            |
-| ---------- | -------------------------------------------------- |
-| `resolved` | `provider` is the provider's name.                 |
-| `pending`  | OpenRouter has no record yet.                      |
-| `unknown`  | OpenRouter still had no record after half an hour. |
-
-The router asks OpenRouter only then, with its own key, at most once every few seconds per generation. It keeps only the ID, the provider and a time, in memory: the last 50,000 generations, for a day.
-
-A one-shot client that shares its instructions across calls, and must keep its inputs off endpoints that train, sends:
-
-```http
-X-Codex-Router-Prompt-Cache: instructions
-X-Codex-Router-Data-Policy: deny
-```
+[Request headers](api.md#request-headers) has each one, and says which the router enforces and which it can only request.
 
 ---
 
 ### Router capabilities
 
-`GET /health` (also `/v1/health`) reports the running router's capabilities, whether its OpenRouter, Anthropic and OpenAI API keys are set (`openrouter`, `anthropic`, `openaiApi`), and `revision`, a SHA-256 over its source files. Clients can check compatibility and spot outdated installed copies without an inference request.
-
-```sh
-curl -s http://127.0.0.1:18766/health
-```
-
-| Field                                      | Meaning                                                                                                                                                                                                                                                               |
-| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `capabilities.routingPolicies`             | Supported routing policies (`preserve-model-v1`).                                                                                                                                                                                                                     |
-| `capabilities.openrouterRejectionRecovery` | The bounded OpenRouter 400 recovery contract (`completed-diagnostic-v1`).                                                                                                                                                                                             |
-| `capabilities.providerIsolation`           | The [provider isolation](#provider-isolation) rule (`session-v3`: `session-v2` added Claude to the protected side, and `session-v3` sends OpenRouter requests in protected sessions only to endpoints that do not collect data).                                      |
-| `isolationRecords`                         | Whether the records behind that rule hold: `ok`; `unsaved`, when the last write failed, so a restart would forget the newest; or `lost`, when they could not be read.                                                                                                 |
-| `capabilities.dataPolicies`                | Values of `X-Codex-Router-Data-Policy` (`deny`).                                                                                                                                                                                                                      |
-| `capabilities.endpointPins`                | Support for `X-Codex-Router-Endpoints`.                                                                                                                                                                                                                               |
-| `capabilities.fallbackPolicies`            | Values of `X-Codex-Router-Fallback` (`none`).                                                                                                                                                                                                                         |
-| `capabilities.thinkingBudgets`             | Support for `X-Codex-Router-Thinking-Budget`.                                                                                                                                                                                                                         |
-| `capabilities.thinkingOff`                 | The `reasoning.effort` that turns Claude's thinking off on Anthropic's API (`none`), and the `models` it does so for (`anthropic/claude-sonnet-5-5`).                                                                                                                 |
-| `capabilities.reports`                     | Values of `X-Codex-Router-Report` (`provider`).                                                                                                                                                                                                                       |
-| `capabilities.generationLookup`            | Support for `GET /v1/generations/<id>`.                                                                                                                                                                                                                               |
-| `capabilities.promptCacheModes`            | Values of `X-Codex-Router-Prompt-Cache` (`instructions`, `none`), which places Claude's cache breakpoint or, with `none`, turns OpenAI's caching off.                                                                                                                 |
-| `capabilities.revisionPrecondition`        | Support for the `X-Codex-Router-Revision` header below.                                                                                                                                                                                                               |
-| `capabilities.trainingDeclarations`        | Values of `training` in `GET /v1/models`, below (`declared-training`, `endpoint`, `provider-terms`, `unknown`).                                                                                                                                                       |
-| `capabilities.modelTraining`               | The meaning of those values (`training-v1`). A later version may change what a value means; a new value alone does not.                                                                                                                                               |
-| `capabilities.evidenceModes`               | Modes of `POST /v1/evidence`, the [evidence gate](evidence.md) (`check`, `judge`, `records`, `point`).                                                                                                                                                                |
-| `revision`                                 | SHA-256 over the running router's entry file and the modules beside it.                                                                                                                                                                                               |
-| `pid`                                      | The router's process ID, self-reported. The installer and the verifier accept it only from the service's process or one that process started, such as the real node under a version manager's shim. This catches a stray copy of the router, not a process that lies. |
-
-These fields do not attest upstream model identity, account access, or the whole runtime configuration. To hold a revision across requests, a client can send:
-
-```http
-X-Codex-Router-Revision: <lowercase-sha256-from-health>
-```
-
-| Header               | Result                                                                |
-| -------------------- | --------------------------------------------------------------------- |
-| Malformed digest     | HTTP 400, after local authentication                                  |
-| A different revision | HTTP 409 (`router_revision_mismatch`), before contacting any upstream |
-| Matching, or absent  | Routing unchanged; the header is never forwarded                      |
-
-- **Check the capability first:** older routers may ignore the header.
-- **Scope:** the precondition detects a changed source, not a restart of identical code or a service configuration change.
-
-`GET /v1/models`, with the router token, lists the catalog's models as `{"id", "object": "model", "training"}`. `training` is a string, never a boolean: what the router itself declares about the model's training, for the weakest route a request for it can take, also without a session ID. A client treats a value it does not know as `unknown` and fails closed.
-
-| `training`          | Meaning                                                                                                                                                          | Models                                                                                                                                                                                       |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `declared-training` | The router counts it as training-tier.                                                                                                                           | Each `CODEX_ROUTER_TRAINING_MODELS` entry other than an OpenAI or Claude model or Ultra Spark; none in the shipped catalog                                                                   |
-| `endpoint`          | OpenRouter picks the endpoint, and the router does not restrict it to endpoints that do not collect data; `X-Codex-Router-Report` names the provider afterwards. | DeepSeek, Muse Spark 1.3, Muse Ember 1.1, other OpenRouter models, Claude through OpenRouter, and `anthropic/` models whenever an OpenRouter key is set, since a refusal can move them there |
-| `provider-terms`    | One provider, or endpoints restricted to those that do not collect data, so that provider's terms decide.                                                        | Native OpenAI models, both Ultra Spark modes, and `anthropic/` models without an OpenRouter key                                                                                              |
-| `unknown`           | A route the router does not classify.                                                                                                                            | None in the shipped catalog                                                                                                                                                                  |
-
-The listing follows the router's configuration: its training-tier list and its keys. Headers only make a request stricter: `X-Codex-Router-Data-Policy: deny` restricts OpenRouter requests to endpoints that do not collect data, and `X-Codex-Router-Fallback: none` keeps Claude on Anthropic's API, and OpenAI's models on OpenAI's API while the router has its key.
+`GET /health` says what the running router can do, which keys it has, and the SHA-256 of its source. A program can check there for a feature, or spot an outdated installed copy, without asking a model. [Health](api.md#health) has every field, and [Models](api.md#models) what `GET /v1/models` declares about each model's training.
 
 ---
 

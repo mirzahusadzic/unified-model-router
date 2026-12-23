@@ -344,6 +344,25 @@ test('preserve-model policy leaves native structured output on the requested nat
   assert.equal(upstream.headers['x-codex-routing-policy'], undefined);
 });
 
+test('the API page names every key of /health, and every value a caller may send', async () => {
+  const page = readFileSync(new URL('../docs/api.md', import.meta.url), 'utf8');
+  const { body } = await exchange('', {}, { method: 'GET', url: '/health' });
+  const { thinkingOff, ...capabilities } = body.capabilities;
+  const names = [
+    ...Object.keys(body),
+    ...Object.keys(body.capabilities),
+    ...Object.keys(thinkingOff),
+    ...Object.values(capabilities)
+      .flat()
+      .filter(value => typeof value === 'string'),
+  ];
+  assert.ok(['isolationRecords', 'evidenceModes', 'session-v3', 'judge'].every(name => names.includes(name)));
+  assert.deepEqual(
+    names.filter(name => !page.includes(`\`${name}\``)),
+    [],
+  );
+});
+
 test('routing capabilities and implementation revision are discoverable; unknown policies fail closed', async () => {
   const health = await exchange('', {}, { method: 'GET', url: '/health' });
   assert.deepEqual(health.body.capabilities.routingPolicies, ['preserve-model-v1']);
