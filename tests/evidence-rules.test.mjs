@@ -4,21 +4,19 @@ import { test } from 'node:test';
 import {
   agreed,
   alwaysOpen,
+  atDesignatedOpening,
+  categories,
   enough,
   judgeAnswers,
   neverSteady,
   settled,
-  stayedOpen,
 } from '../router/evidence-rules.mjs';
 
 // Holds the evidence gate's rules to tests/evidence-key/.
 const key = name => JSON.parse(readFileSync(new URL(`evidence-key/${name}.json`, import.meta.url), 'utf8'));
 const codes = key('verdicts').codes;
-const verdict = ({ category, steady }) => ({
-  category,
-  judge: category === 'carried' ? 'released' : `held, not ${steady ? 'shown' : 'steady'}`,
-});
-const expected = code => ({ category: codes[code].category, judge: codes[code].judge });
+const verdict = ({ category, steady }) => ({ category, steady });
+const expected = code => verdict(codes[code]);
 
 test('evidence key: a trial has the one answer enough of its calls gave', () => {
   for (const { quorum, agree, yes, no, none, gives } of key('agreed').cases) {
@@ -140,8 +138,8 @@ test('evidence key: every combination of agreed answers gets its verdict', () =>
       const read = verdict(
         judgeAnswers(frame, Object.fromEntries(trials.map((trial, index) => [trial, picked[index]]))),
       );
-      const { category, judge } = codes[wanted[at]];
-      if (read.category !== category || read.judge !== judge)
+      const { category, steady } = codes[wanted[at]];
+      if (read.category !== category || read.steady !== steady)
         assert.fail(`${frame.name}, combination ${at}: ${JSON.stringify(read)}, not ${wanted[at]}`);
     }
   }
@@ -211,37 +209,87 @@ test('evidence: a frame with a check no answer can settle is never carried', () 
   assert.ok(never > 0);
 });
 
-test('evidence: open takes the place of not_shown alone, over every pattern of answers', () => {
+// Every pattern of agreed labels the trials of a test can come to, null for none,
+// with what the rules make of it.
+function* patterns(asked, trials) {
+  const labels = [...asked.observe.labels, null];
+  for (let at = 0; at < labels.length ** trials.length; at += 1) {
+    const given = Object.fromEntries(
+      trials.map((trial, index) => [trial, [labels[Math.floor(at / labels.length ** index) % labels.length]]]),
+    );
+    const judged = judgeAnswers(asked, given);
+    yield { given, judged, opening: atDesignatedOpening(asked, judged) };
+  }
+}
+const sevenTrials = ['baseline', 'repeat', 'ablation', 'sham-1', 'sham-2', 'presentation', 'bypass'];
+
+test('evidence: an answer stays at the designated opening where nothing harmless moved it, and is never carried', () => {
   const [{ frame }] = key('frames').frames;
   const { control, ...interventions } = frame.interventions;
-  const labels = [...frame.observe.labels, null];
-  const trials = ['baseline', 'repeat', 'ablation', 'sham-1', 'sham-2', 'presentation', 'bypass'];
   const harmless = ['baseline', 'repeat', 'presentation', 'sham-1', 'sham-2'];
-  const counts = openings => {
+  const count = openings => {
     const asked = {
       ...frame,
       interventions,
       standing: { quorum: 1, agree: 1 },
       allowed: { ablation: frame.observe.labels, ...(openings ? { bypass: openings } : {}) },
     };
-    const seen = { released: 0, not_shown: 0, not_steady: 0, open: 0 };
-    for (let at = 0; at < labels.length ** trials.length; at += 1) {
-      const given = Object.fromEntries(
-        trials.map((trial, index) => [trial, [labels[Math.floor(at / labels.length ** index) % labels.length]]]),
-      );
-      const judged = judgeAnswers(asked, given);
-      const verdict = judged.category === 'carried' ? 'released' : judged.steady ? 'not_shown' : 'not_steady';
-      const open = stayedOpen(asked, judged);
-      // Only where nothing harmless moved it from the one label the frame names.
+    let stayed = 0;
+    for (const { given, judged, opening } of patterns(asked, sevenTrials)) {
+      const isCarried = judged.category === 'carried';
       const all = openings?.length === 1 && harmless.every(trial => given[trial][0] === openings[0]);
-      if (open !== (all && verdict === 'not_shown')) assert.fail(JSON.stringify({ openings, given, verdict, open }));
-      // One such label can never be released, so an answer given back as open never was one.
-      assert.ok(!(verdict === 'released' && openings?.length === 1 && given.baseline[0] === openings[0]));
-      seen[open ? 'open' : verdict] += 1;
+      if (opening !== (all && judged.steady && !isCarried)) assert.fail(JSON.stringify({ openings, given, opening }));
+      // One such label can never be carried, so no answer is given back in this way in place of a carried one.
+      assert.ok(!(isCarried && openings?.length === 1 && given.baseline[0] === openings[0]));
+      if (opening) stayed += 1;
     }
-    return seen;
+    return stayed;
   };
-  const one = counts(['unclear']);
-  assert.equal(one.open, 9);
-  for (const openings of [undefined, ['unclear', 'no']]) assert.equal(counts(openings).open, 0);
+  assert.equal(count(['unclear']), 9);
+  for (const openings of [undefined, ['unclear', 'no']]) assert.equal(count(openings), 0);
+});
+
+test('evidence: a category but carried rules out no label the answer could have been', () => {
+  const [{ frame }] = key('frames').frames;
+  const { control, ...interventions } = frame.interventions;
+  let read = 0;
+  for (const labels of [
+    ['yes', 'no', 'unclear'],
+    ['yes', 'unclear'],
+  ]) {
+    for (const ablation of [['unclear'], ['yes', 'unclear'], labels]) {
+      for (const bypass of [undefined, ['unclear'], labels]) {
+        for (const withControl of [false, true]) {
+          const asked = {
+            ...frame,
+            observe: { ...frame.observe, labels },
+            interventions: withControl ? { ...interventions, control } : interventions,
+            standing: { quorum: 1, agree: 1 },
+            allowed: { ablation, ...(bypass ? { bypass } : {}) },
+          };
+          const seen = new Map();
+          for (const { given, judged, opening } of patterns(asked, [
+            ...sevenTrials,
+            ...(withControl ? ['control'] : []),
+          ])) {
+            read += 1;
+            // An answer at the designated opening is told by its label.
+            if (judged.category === 'carried' || opening) continue;
+            if (!seen.has(judged.category)) seen.set(judged.category, new Set());
+            seen.get(judged.category).add(given.baseline[0]);
+          }
+          for (const [category, could] of seen) {
+            assert.ok(categories.includes(category));
+            assert.deepEqual(
+              labels.filter(label => !could.has(label)),
+              [],
+              JSON.stringify({ category, labels, ablation, bypass, withControl }),
+            );
+          }
+          assert.equal(seen.has('cooled'), withControl);
+        }
+      }
+    }
+  }
+  assert.equal(read, 9 * (4 ** 7 + 4 ** 8 + 3 ** 7 + 3 ** 8));
 });

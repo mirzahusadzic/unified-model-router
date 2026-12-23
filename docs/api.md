@@ -89,7 +89,7 @@ curl -s http://127.0.0.1:18766/health
 | `generationLookup`            | boolean | It has `GET /v1/generations/<id>`                                                                                  |
 | `evidenceModes`               | list    | Modes of `POST /v1/evidence`: `check`, `judge`, `records`, `point`                                                 |
 | `evidenceKinds`               | list    | What its `battery.kind` may be: `unified`, `decision`                                                              |
-| `evidenceReasons`             | list    | Why `judge` holds an answer: `not_steady`, `not_shown`, `open`                                                     |
+| `evidenceCategories`          | list    | What a test can come to: `carried`, `cooled`, `coupled but misaligned`, `unresolved`                               |
 | `evidenceProvider`            | list    | What the `provider` of its request may ask: `zdr`                                                                  |
 | `decisionModels`              | list    | Models `POST /v1/decisions` takes: `openrouter/google/gemini-decision-2`, `openrouter/openai/gpt-6-luna-decisions` |
 | `trainingDeclarations`        | list    | Values of `training` in `GET /v1/models`                                                                           |
@@ -487,14 +487,13 @@ All but `check` also count their calls:
 
 `check` asks no model, and says what a test would be. It holds the frame against the `limits` too, so to size a test, leave them out or set them high. A frame over a limit gets `evidence_limit`, whose `needed` says how much it takes at least.
 
-| Key          | Type    | Holds                                                                                 |
-| ------------ | ------- | ------------------------------------------------------------------------------------- |
-| `releasable` | boolean | Whether `judge` could release an answer at all                                        |
-| `open`       | list    | The checks that stay open whatever the answers are, in words; empty when `releasable` |
-| `warnings`   | list    | What the frame's author may not have meant, in words                                  |
-| `calls`      | number  | The most calls a test could make                                                      |
-| `inputBytes` | number  | The most bytes those calls could send                                                 |
-| `trials`     | list    | Each trial, below                                                                     |
+| Key           | Type   | Holds                                                                                                              |
+| ------------- | ------ | ------------------------------------------------------------------------------------------------------------------ |
+| `obligations` | list   | The checks that stay open whatever the answers are, in words. Unless it is empty, the frame can never be `carried` |
+| `warnings`    | list   | What the frame's author may not have meant, in words                                                               |
+| `calls`       | number | The most calls a test could make                                                                                   |
+| `inputBytes`  | number | The most bytes those calls could send                                                                              |
+| `trials`      | list   | Each trial, below                                                                                                  |
 
 | Of a trial | Type   | Holds                                                      |
 | ---------- | ------ | ---------------------------------------------------------- |
@@ -504,28 +503,28 @@ All but `check` also count their calls:
 | `body`     | string | A SHA-256 of the evidence it keeps, as this trial words it |
 | `prompt`   | string | A SHA-256 of `text`                                        |
 
-**The most a test can cost** follows from `check`, and `judge` never says what it came to. Take `calls` times `limits.outputTokens` at the model's output price. Add `inputBytes` as if each byte were a token, at its input price, or at its price for writing to the cache where that is higher.
+**The most a test can cost** follows from `check`, and `judge` never says what a test did cost. Take `calls` times `limits.outputTokens` at the model's output price. Add `inputBytes` as if each byte were a token, at its input price, or at its price for writing to the cache where that is higher.
 
 The real cost is far lower, since English text has four or five bytes to a token and an answer often ends before its limit. Over 36 tests of one program it was between a tenth and a sixth of that.
 
 #### `judge`
 
-`judge` hands over the answer, or holds it.
+`judge` gives the category, and hands over the answer for `carried` alone.
 
-| Key             | Type           | Holds                                                                                                                                                                                                                                         |
-| --------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `verdict`       | string         | `released` or `held`                                                                                                                                                                                                                          |
-| `answer`        | string         | The label the model agreed on; only when `released`                                                                                                                                                                                           |
-| `reason`        | string         | `not_steady`: the answer did not hold still. `not_shown`: it did, and was not shown to rest on its evidence. `open`: it held still at [the one label](evidence-format.md#an-open-answer) of a question without its evidence. Only when `held` |
-| `raw`           | string         | All that the model wrote in the baseline's first call with the agreed label; only when `open`, and not for a decision model                                                                                                                   |
-| `probabilities` | object or null | The probability a decision model gave each label in the baseline's call, from 0 to 1; `null` when the provider sent none. Only when `released` or `open`                                                                                      |
+| Key                 | Type           | Holds                                                                                                                                                                          |
+| ------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `category`          | string         | `carried`, `cooled`, `coupled but misaligned` or `unresolved`, by [the rules](evidence-format.md#how-the-answers-are-read)                                                     |
+| `answer`            | string         | The label the model agreed on; only when `carried`                                                                                                                             |
+| `designatedOpening` | string         | The label the answer stayed at, where it is [the one](evidence-format.md#the-designated-opening) the frame names for a question without its evidence; never beside an `answer` |
+| `raw`               | string         | All that the model wrote in the baseline's first call with the agreed label; only with a `designatedOpening`, and not for a decision model                                     |
+| `probabilities`     | object or null | The probability a decision model gave each label in the baseline's call, from 0 to 1; `null` when the provider sent none. Only with an `answer` or a `designatedOpening`       |
 
-A released answer, without its `frame`:
+A carried answer, without its `frame`:
 
 ```json
 {
   "mode": "judge",
-  "verdict": "released",
+  "category": "carried",
   "answer": "denied",
   "calls": 28,
   "skippedCalls": 7,
@@ -539,13 +538,20 @@ A released answer, without its `frame`:
     "route": "openai-api",
     "endpoint": null,
     "dataPolicy": "deny",
+    "zdr": false,
     "revision": "14e50f7c0f3be021d1ce459685dc59fb28aab8a49f33104e0469d3dcf37b3906",
     "served": ["gpt-6-luna-0901 via OpenAI (route openai-api)"]
   }
 }
 ```
 
-A held one has `"verdict": "held"` and a `reason` in place of the answer. `judge` gives no `usage` or `cost` with either verdict: beside a held answer, they could give it away. `records` gives both.
+Any other category stands without an `answer`. When the answer stayed at the designated opening, the reply names it, and begins like this:
+
+```json
+{ "mode": "judge", "category": "unresolved", "designatedOpening": "unclear", "raw": "…" }
+```
+
+`judge` never gives `usage` or `cost`: beside an answer that is not handed over, they could give it away. `records` gives both.
 
 #### `records`
 
@@ -568,14 +574,15 @@ Each answer's line has a `trial`. The last line has a `mode` in its place, and e
 | `body`, `prompt` | string         | As under `check`                                                                  |
 | `battery`        | string         | The frame's `battery.kind`                                                        |
 
-| Of the last line | Type           | Holds                                                                                                                    |
-| ---------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `category`       | string         | `carried`, `cooled`, `coupled but misaligned` or `unresolved` ([the rules](evidence-format.md#how-the-answers-are-read)) |
-| `levels`         | object         | The agreed label of each trial, or `null`                                                                                |
-| `evidence`       | list           | What decided, in words                                                                                                   |
-| `obligations`    | list           | The checks still open, in words                                                                                          |
-| `usage`          | object         | The tokens of all answers together                                                                                       |
-| `cost`           | number or null | What they cost, in US dollars                                                                                            |
+| Of the last line    | Type           | Holds                                                                                                                    |
+| ------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `category`          | string         | `carried`, `cooled`, `coupled but misaligned` or `unresolved` ([the rules](evidence-format.md#how-the-answers-are-read)) |
+| `designatedOpening` | string         | As under `judge`; only when the answer stayed there                                                                      |
+| `levels`            | object         | The agreed label of each trial, or `null`                                                                                |
+| `evidence`          | list           | What decided, in words                                                                                                   |
+| `obligations`       | list           | The checks still open, in words                                                                                          |
+| `usage`             | object         | The tokens of all answers together                                                                                       |
+| `cost`              | number or null | What they cost, in US dollars                                                                                            |
 
 **A call that failed** has `null` as its `observation` and the cause under `opening`. `raw` holds what had arrived, often nothing, and `usage` can be empty.
 
@@ -605,7 +612,7 @@ A request that cannot be tested is refused before any call, with HTTP 400 unless
 | `evidence_frame`       | The frame says something wrong                                                         | Correct the frame                         |
 | `evidence_unsupported` | The gate does not test this part of the frame                                          | Leave the part out, or follow the message |
 | `evidence_model`       | The gate cannot ask this model as named; HTTP 503 when its key is missing              | Follow the message                        |
-| `evidence_open`        | `judge` could never release this frame                                                 | Add what `open` names                     |
+| `evidence_open`        | The frame can never be `carried`                                                       | Add what `obligations` names              |
 | `evidence_limit`       | A limit was too low, before the first call or on the way                               | Raise it, or ask less; `lines` is fixed   |
 | `evidence_refused`     | The provider refused in a way no retry fixes                                           | Check the key, the credits or the model   |
 | `data_policy`          | HTTP 409: the model trains on its inputs                                               | Choose another model                      |
@@ -613,14 +620,14 @@ A request that cannot be tested is refused before any call, with HTTP 400 unless
 
 Some have more beside `code` and `message`:
 
-| Of the code        | Key      | Type   | Holds                                                                                                            |
-| ------------------ | -------- | ------ | ---------------------------------------------------------------------------------------------------------------- |
-| `evidence_open`    | `open`   | list   | Why it could never be released, in words                                                                         |
-| `evidence_limit`   | `limit`  | string | The limit that was too low; `lines` is the fixed 1,000 of `point`                                                |
-| `evidence_limit`   | `needed` | number | What the test needs at least, when it is refused before the first call; for `lines`, the lines that may be named |
-| `evidence_refused` | `reason` | string | What the provider called it, such as `invalid_api_key`                                                           |
-| `evidence_refused` | `status` | number | The provider's own HTTP status                                                                                   |
-| `evidence_refused` | `route`  | string | Where it was refused, as `conditions.route`                                                                      |
+| Of the code        | Key           | Type   | Holds                                                                                                            |
+| ------------------ | ------------- | ------ | ---------------------------------------------------------------------------------------------------------------- |
+| `evidence_open`    | `obligations` | list   | Why it can never be `carried`, in words                                                                          |
+| `evidence_limit`   | `limit`       | string | The limit that was too low; `lines` is the fixed 1,000 of `point`                                                |
+| `evidence_limit`   | `needed`      | number | What the test needs at least, when it is refused before the first call; for `lines`, the lines that may be named |
+| `evidence_refused` | `reason`      | string | What the provider called it, such as `invalid_api_key`                                                           |
+| `evidence_refused` | `status`      | number | The provider's own HTTP status                                                                                   |
+| `evidence_refused` | `route`       | string | Where it was refused, as `conditions.route`                                                                      |
 
 For `lines`, name fewer `kinds` in each call and make several. Every call still reads the whole document, and only lines of those kinds count.
 

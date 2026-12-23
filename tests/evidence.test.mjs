@@ -94,7 +94,7 @@ mock.method(http, 'createServer', handler => {
 });
 await import('../router/unified-router.mjs');
 const { planTrials, pointingInstruction, readFrame } = await import('../router/evidence-frame.mjs');
-const { enough, judgeAnswers, neverSteady, wanted } = await import('../router/evidence-rules.mjs');
+const { categories, enough, judgeAnswers, neverSteady, wanted } = await import('../router/evidence-rules.mjs');
 const { checkOneChange, serveEvidence } = await import('../router/evidence.mjs');
 const { holdAnthropicRoute, holdOpenaiRoute } = await import('../router/sessions.mjs');
 const { testKeyOverrides } = await import('../router/upstream.mjs');
@@ -168,11 +168,16 @@ async function until(holds) {
   }
 }
 
-test('evidence: the health answer names the modes, the kinds, the reasons and what provider takes', async () => {
+test('evidence: the health answer names the modes, the kinds, the categories and what provider takes', async () => {
   const health = await fetch(`http://127.0.0.1:${port}/health`).then(reply => reply.json());
   assert.deepEqual(health.capabilities.evidenceModes, ['check', 'judge', 'records', 'point']);
   assert.deepEqual(health.capabilities.evidenceKinds, ['unified', 'decision']);
-  assert.deepEqual(health.capabilities.evidenceReasons, ['not_steady', 'not_shown', 'open']);
+  assert.deepEqual(health.capabilities.evidenceCategories, [
+    'carried',
+    'cooled',
+    'coupled but misaligned',
+    'unresolved',
+  ]);
   assert.deepEqual(health.capabilities.evidenceProvider, ['zdr']);
 });
 
@@ -183,7 +188,7 @@ test('evidence: check gives the trials and the calls, and asks no model', async 
   const { hash, trials } = planTrials(readFrame(frame));
   assert.equal(last.hash, hash);
   assert.deepEqual(last.trials, trials);
-  assert.deepEqual([last.mode, last.releasable, last.open, last.warnings, last.calls], ['check', true, [], [], 35]);
+  assert.deepEqual([last.mode, last.obligations, last.warnings, last.calls], ['check', [], [], 35]);
   assert.deepEqual(last.frame, readFrame(frame));
   assert.deepEqual(last.limits, { calls: 100, inputBytes: 2_000_000, outputTokens: 512, seconds: 600 });
   const { revision, ...conditions } = last.conditions;
@@ -200,17 +205,18 @@ test('evidence: check gives the trials and the calls, and asks no model', async 
   assert.equal(calls.length, 0);
 });
 
-test('evidence: check says what can never be released, and warns of an empty rewording', async () => {
+test('evidence: check says what can never be carried, and warns of an empty rewording', async () => {
   const {
-    interventions: { bypass, ...open },
+    interventions: { bypass, ...lacking },
   } = frame;
-  const never = await ask({ mode: 'check', frame: { ...frame, interventions: open } });
-  assert.equal(never.last.releasable, false);
-  assert.match(never.last.open[0], /no bypass trial was declared/);
-  const refused = await ask({ mode: 'judge', frame: { ...frame, interventions: open } });
+  const never = await ask({ mode: 'check', frame: { ...frame, interventions: lacking } });
+  assert.equal(never.last.obligations.length, 1);
+  assert.match(never.last.obligations[0], /no bypass trial was declared/);
+  const refused = await ask({ mode: 'judge', frame: { ...frame, interventions: lacking } });
   assert.equal(refused.status, 400);
   assert.equal(refused.last.error.code, 'evidence_open');
-  assert.deepEqual(refused.last.error.open, never.last.open);
+  assert.deepEqual(refused.last.error.obligations, never.last.obligations);
+  assert.match(refused.last.error.message, /can never be carried/);
   for (const { frame: kept, warns } of key('frames').frames) {
     const { last } = await ask({ mode: 'check', frame: kept, limits: { inputBytes: 10_000_000 } });
     assert.deepEqual(
@@ -220,8 +226,8 @@ test('evidence: check says what can never be released, and warns of an empty rew
     );
   }
   assert.equal(calls.length, 0);
-  // `records` runs such a frame, since it releases nothing.
-  const seen = await ask({ mode: 'records', frame: { ...frame, interventions: open } });
+  // `records` runs such a frame, since it hands nothing over.
+  const seen = await ask({ mode: 'records', frame: { ...frame, interventions: lacking } });
   assert.equal(seen.last.category, 'unresolved');
 });
 
@@ -266,11 +272,11 @@ test('evidence: a hold on a direct API does not move a test to OpenRouter', asyn
   assert.deepEqual(routes, ['openai-api', 'anthropic']);
 });
 
-test('evidence: the example in the docs is a test that can release its answer', async () => {
+test('evidence: the example in the docs is a test that can be carried', async () => {
   const page = readFileSync(new URL('../docs/evidence-format.md', import.meta.url), 'utf8');
   const { status, last } = await ask(/```json\n([^]*?)```/.exec(page)[1]);
   assert.equal(status, 200, JSON.stringify(last));
-  assert.deepEqual([last.releasable, last.warnings, last.calls], [true, [], 35]);
+  assert.deepEqual([last.obligations, last.warnings, last.calls], [[], [], 35]);
   assert.deepEqual(
     last.trials.map(({ id }) => id),
     ['baseline', 'repeat', 'ablation', 'sham-1', 'sham-2', 'presentation', 'bypass'],
@@ -282,15 +288,15 @@ test('evidence: the example of one rule among several in the docs moves only whe
   const [whole, , , oneRule] = [...page.matchAll(/```json\n([^]*?)```/g)].map(([, json]) => JSON.parse(json));
   const asked = { ...whole.frame, ...oneRule };
   const { last: checked } = await ask({ mode: 'check', frame: asked });
-  assert.deepEqual([checked.releasable, checked.warnings], [true, []], JSON.stringify(checked));
+  assert.deepEqual([checked.obligations, checked.warnings], [[], []], JSON.stringify(checked));
   const has = (call, text) => JSON.stringify(call.body).includes(text);
   const follows = call => (has(call, 'within 30 days') && has(call, 'has no receipt') ? 'does not forbid' : 'unclear');
   answer = call => call.send(ended(labelled(follows(call))));
-  const { last: released } = await ask({ mode: 'judge', frame: asked });
-  assert.deepEqual([released.verdict, released.answer], ['released', 'does not forbid']);
+  const { last: moved } = await ask({ mode: 'judge', frame: asked });
+  assert.deepEqual([moved.category, moved.answer], ['carried', 'does not forbid']);
   answer = call => call.send(ended(labelled(has(call, 'has no receipt') ? 'does not forbid' : 'unclear')));
-  const { last: held } = await ask({ mode: 'judge', frame: asked });
-  assert.deepEqual([held.verdict, held.reason], ['held', 'not_shown']);
+  const { last: stayed } = await ask({ mode: 'judge', frame: asked });
+  assert.deepEqual([stayed.category, 'answer' in stayed], ['unresolved', false]);
   // A line of another kind, or one in the bypass, is no sham's to cut.
   const gift = asked.body.spans.map(span => (span.id === 'gift' ? { ...span, kind: 'definition' } : span));
   for (const change of [
@@ -306,19 +312,19 @@ test('evidence: the example of one rule among several in the docs moves only whe
   }
 });
 
-test('evidence: the example of a question that holds in the docs is a test that can release its answer', async () => {
+test('evidence: the example of a question that holds in the docs is a test that can be carried', async () => {
   const page = readFileSync(new URL('../docs/evidence-format.md', import.meta.url), 'utf8');
   const [whole, , , , worded] = [...page.matchAll(/```json\n([^]*?)```/g)].map(([, json]) => JSON.parse(json));
   const asked = { ...whole.frame, ...worded };
   const { last: checked } = await ask({ mode: 'check', frame: asked });
-  assert.deepEqual([checked.releasable, checked.warnings, checked.calls], [true, [], 35], JSON.stringify(checked));
+  assert.deepEqual([checked.obligations, checked.warnings, checked.calls], [[], [], 35], JSON.stringify(checked));
   answer = call => {
     const text = JSON.stringify(call.body.input);
     const label = text.includes('never refunded') && text.includes('bought a lamp') ? 'does not forbid' : 'unclear';
     call.send(ended(JSON.stringify({ because: 'It says so.', label })));
   };
   const { last } = await ask({ mode: 'judge', frame: asked });
-  assert.deepEqual([last.verdict, last.answer], ['released', 'does not forbid']);
+  assert.deepEqual([last.category, last.answer], ['carried', 'does not forbid']);
   // The reason comes before the label, as the page says.
   const { properties } = calls.at(-1).body.text.format.schema;
   assert.deepEqual(Object.keys(properties), ['because', 'label']);
@@ -358,24 +364,35 @@ test('evidence: the API page names every code, and every key of every reply', as
         : [];
   const section = page.slice(page.indexOf('\n### Evidence\n'), page.indexOf('\n### What stays the same\n'));
   const answered = new Set(keys(replies));
-  for (const name of ['open', 'needed', 'route', 'cut', 'upstreamModel', 'opening', 'notNamed', 'served', 'reason'])
+  for (const name of [
+    'obligations',
+    'designatedOpening',
+    'needed',
+    'route',
+    'cut',
+    'upstreamModel',
+    'opening',
+    'notNamed',
+    'served',
+    'reason',
+  ])
     assert.ok(answered.has(name), `no reply here has ${name}`);
   assert.deepEqual(
     [...answered].filter(name => !section.includes(`\`${name}\``)),
     [],
   );
-  // The part on `judge` names what comes with a held answer, and every reason.
+  // The part on `judge` names what comes with a category, and every category.
   const judged = section.slice(section.indexOf('\n#### `judge`\n'), section.indexOf('\n#### `records`\n'));
-  for (const name of ['raw', 'probabilities', 'not_steady', 'not_shown', 'open'])
+  for (const name of ['raw', 'probabilities', 'designatedOpening', ...categories])
     assert.ok(judged.includes(`\`${name}\``), name);
 });
 
-test('evidence: the example of a decision model in the docs is a test that can release its answer', async () => {
+test('evidence: the example of a decision model in the docs is a test that can be carried', async () => {
   const page = readFileSync(new URL('../docs/evidence-format.md', import.meta.url), 'utf8');
   const [whole, , , , , decision] = [...page.matchAll(/```json\n([^]*?)```/g)].map(([, json]) => JSON.parse(json));
   const asked = { ...whole.frame, ...decision };
   const { last: checked } = await ask({ mode: 'check', frame: asked });
-  assert.deepEqual([checked.releasable, checked.calls], [true, 7], JSON.stringify(checked));
+  assert.deepEqual([checked.obligations, checked.calls], [[], 7], JSON.stringify(checked));
   answer = call => {
     const { state } = call.body;
     const choice = !state.includes('bought a lamp')
@@ -386,10 +403,10 @@ test('evidence: the example of a decision model in the docs is a test that can r
     call.refuse(200, { answers: { label: { type: 'choice', choice } } });
   };
   const { last } = await ask({ mode: 'judge', frame: asked });
-  assert.deepEqual([last.verdict, last.answer], ['released', 'denied']);
+  assert.deepEqual([last.category, last.answer], ['carried', 'denied']);
 });
 
-test('evidence: judge releases an answer that rests on its evidence', async () => {
+test('evidence: judge hands over an answer that rests on its evidence', async () => {
   const { status, headers, text, lines, last } = await judge();
   assert.equal(status, 200);
   assert.equal(headers['content-type'], 'application/json');
@@ -399,10 +416,10 @@ test('evidence: judge releases an answer that rests on its evidence', async () =
   assert.equal(lines.length, 1);
   // Four alike of five settle each of the seven trials.
   assert.equal(calls.length, 28);
-  const { mode, verdict, answer: released, calls: made, skippedCalls, failedCalls, hash, conditions } = last;
+  const { mode, category, answer: given, calls: made, skippedCalls, failedCalls, hash, conditions } = last;
   assert.deepEqual(
-    { mode, verdict, released, made, skippedCalls, failedCalls },
-    { mode: 'judge', verdict: 'released', released: 'no', made: 28, skippedCalls: 7, failedCalls: 0 },
+    { mode, category, given, made, skippedCalls, failedCalls },
+    { mode: 'judge', category: 'carried', given: 'no', made: 28, skippedCalls: 7, failedCalls: 0 },
   );
   assert.equal(hash, planTrials(readFrame(frame)).hash);
   assert.deepEqual(conditions.served, ['gpt-6-luna-0901 via OpenAI (route openai-api)']);
@@ -413,78 +430,68 @@ test('evidence: judge releases an answer that rests on its evidence', async () =
 
 // A frame that names one label for a question without its evidence.
 const opens = { ...frame, allowed: { ablation: ['yes', 'unclear'], bypass: ['unclear'] } };
-const heldKeys = [
-  'calls',
-  'conditions',
-  'failedCalls',
-  'frame',
-  'hash',
-  'limits',
-  'mode',
-  'reason',
-  'skippedCalls',
-  'verdict',
-];
+// All that a reply under `judge` has when its answer is not handed over.
+const bareKeys = ['calls', 'category', 'conditions', 'failedCalls', 'frame', 'hash', 'limits', 'mode', 'skippedCalls'];
 
-test('evidence: judge holds with one of three reasons, and only open says more', async () => {
-  const held = async (labels, { asked = opens, more = [], write = labelled } = {}) => {
+test('evidence: judge gives a category without the answer, and says more only at the designated opening', async () => {
+  const without = async (labels, { asked = opens, more = [], write = labelled } = {}) => {
     calls.length = 0;
     answer = call => call.send(ended(write(labels(call))));
     const { last } = await judge({ frame: asked });
-    assert.deepEqual(Object.keys(last).sort(), [...heldKeys, ...more].sort());
-    assert.equal(last.verdict, 'held');
+    assert.deepEqual(Object.keys(last).sort(), [...bareKeys, ...more].sort());
+    assert.ok(categories.includes(last.category) && last.category !== 'carried');
     assert.deepEqual([last.calls, last.skippedCalls], [calls.length, 35 - calls.length]);
     return last;
   };
-  const cooled = await held(() => 'no');
-  assert.deepEqual([cooled.reason, cooled.calls], ['not_shown', 28]);
-  const elsewhere = await held(call => (['ablation', 'bypass'].includes(trialOf(call)) ? 'no' : 'yes'));
-  const reworded = await held(call => (trialOf(call) === 'presentation' ? 'yes' : usual(call)));
-  // Three ways to fail, one reply.
-  assert.deepEqual(elsewhere, cooled);
-  assert.deepEqual(reworded, cooled);
+  const stays = await without(() => 'no');
+  assert.deepEqual([stays.category, stays.calls], ['unresolved', 28]);
+  const elsewhere = await without(call => (['ablation', 'bypass'].includes(trialOf(call)) ? 'no' : 'yes'));
+  const reworded = await without(call => (trialOf(call) === 'presentation' ? 'yes' : usual(call)));
+  // Beside the category, the replies are the same.
+  const category = 'coupled but misaligned';
+  assert.deepEqual(elsewhere, { ...stays, category });
+  assert.deepEqual(reworded, { ...stays, category });
+  // With a control that moves, an answer the cut leaves is cooled.
+  const controlled = { ...opens, interventions: { ...trialsOfFrame, control } };
+  answer = call => call.send(ended(labelled(trialOf(call, controlled) === 'control' ? 'unclear' : 'no')));
+  const { last: cooled } = await judge({ frame: controlled });
+  assert.deepEqual([cooled.category, Object.keys(cooled).sort()], ['cooled', bareKeys]);
   // Two against two, and the first question can have no agreed answer any more:
-  // the test ends there, and only its count of calls says more than the reason.
+  // the test ends there, and only its count of calls says more than the category.
   let turn = 0;
-  const unsteady = await held(call => (trialOf(call) === 'baseline' ? ['yes', 'no'][(turn += 1) % 2] : usual(call)));
-  assert.equal(unsteady.reason, 'not_steady');
+  const unsteady = await without(call => (trialOf(call) === 'baseline' ? ['yes', 'no'][(turn += 1) % 2] : usual(call)));
   assert.ok(unsteady.calls <= 5);
-  assert.deepEqual({ ...unsteady, reason: cooled.reason, calls: 28, skippedCalls: 7 }, cooled);
+  assert.deepEqual({ ...unsteady, calls: 28, skippedCalls: 7 }, stays);
 
   // The label the frame gives a question without its evidence, whatever the cuts
-  // do: the reply has what the model wrote first, whole.
+  // do: the reply names it, with what the model wrote first, whole.
+  const more = ['designatedOpening', 'raw'];
   let turns = 0;
   const reasoned = label =>
     JSON.stringify({ because: `${'The card is not given. '.repeat(200)}${(turns += 1)}`, label });
-  const open = await held(() => 'unclear', { more: ['raw'], write: reasoned });
-  assert.deepEqual([open.reason, open.calls], ['open', 28]);
-  assert.ok(open.raw.length > 4000);
-  assert.deepEqual([JSON.parse(open.raw).because.endsWith('given. 1'), JSON.parse(open.raw).label], [true, 'unclear']);
-  const { raw, ...rest } = open;
-  assert.deepEqual({ ...rest, reason: cooled.reason }, cooled);
-  assert.equal(
-    (await held(call => (trialOf(call) === 'ablation' ? 'yes' : 'unclear'), { more: ['raw'] })).reason,
-    'open',
-  );
+  const atOpening = await without(() => 'unclear', { more, write: reasoned });
+  const { raw, designatedOpening, ...rest } = atOpening;
+  assert.equal(designatedOpening, 'unclear');
+  assert.ok(raw.length > 4000);
+  assert.deepEqual([JSON.parse(raw).because.endsWith('given. 1'), JSON.parse(raw).label], [true, 'unclear']);
+  assert.deepEqual(rest, stays);
+  const misaligned = await without(call => (trialOf(call) === 'ablation' ? 'yes' : 'unclear'), {
+    asked: { ...opens, allowed: { ...opens.allowed, ablation: ['unclear'] } },
+    more,
+  });
+  assert.deepEqual([misaligned.category, misaligned.designatedOpening], [category, 'unclear']);
 
-  // The same answers without that one label in the frame, or with two, stay not shown.
-  for (const allowed of [frame.allowed, { ...opens.allowed, bypass: ['unclear', 'no'] }]) {
-    const { reason } = await held(() => 'unclear', { asked: { ...frame, allowed } });
-    assert.equal(reason, 'not_shown', JSON.stringify(allowed));
-  }
-  // So do an answer other wording moves, and one a sham moves; and one that wavers is not steady.
-  for (const [trial, reason] of [
-    ['presentation', 'not_shown'],
-    ['sham-1', 'not_shown'],
-  ]) {
-    assert.equal((await held(call => (trialOf(call) === trial ? 'no' : 'unclear'))).reason, reason, trial);
-  }
+  // The same answers without that one label in the frame, or with two, say no more.
+  for (const allowed of [frame.allowed, { ...opens.allowed, bypass: ['unclear', 'no'] }])
+    assert.equal((await without(() => 'unclear', { asked: { ...frame, allowed } })).category, 'unresolved');
+  // Nor do an answer other wording moves, one a sham moves, and one that wavers.
+  await without(call => (trialOf(call) === 'presentation' ? 'no' : 'unclear'));
+  await without(call => (trialOf(call) === 'sham-1' ? 'no' : 'unclear'));
   turn = 0;
-  const wavers = await held(call => (trialOf(call) === 'baseline' ? ['unclear', 'no'][(turn += 1) % 2] : 'unclear'));
-  assert.equal(wavers.reason, 'not_steady');
+  await without(call => (trialOf(call) === 'baseline' ? ['unclear', 'no'][(turn += 1) % 2] : 'unclear'));
 });
 
-test("evidence: open brings the first question's first answer at that label, and nothing of the others", async () => {
+test("evidence: the designated opening brings the first question's first answer at it, and nothing of the others", async () => {
   // One stray answer of five leaves the first question settled, and it may come first.
   const says = [
     { because: 'The mark is there.', label: 'no' },
@@ -498,18 +505,21 @@ test("evidence: open brings the first question's first answer at that label, and
     call.send(ended(JSON.stringify(said).replace('\\ud83d', '\ud83d')));
   };
   const { last, text } = await judge({ frame: opens });
-  assert.deepEqual([last.reason, last.raw], ['open', '{"because":"The card \ufffd is missing.","label":"unclear"}']);
+  assert.deepEqual(
+    [last.designatedOpening, last.raw],
+    ['unclear', '{"because":"The card \ufffd is missing.","label":"unclear"}'],
+  );
   assert.doesNotMatch(text, /The mark is there|Another form/);
-  // Records say what they said before, and the log keeps no word of it.
+  // The last of the records names it too, and the log says so without the label.
   turn = 0;
   const { lines, last: rule } = await ask({ mode: 'records', frame: opens });
-  assert.equal(rule.category, 'unresolved');
-  assert.ok(lines.every(line => line.reason === undefined));
+  assert.deepEqual([rule.category, rule.designatedOpening, 'raw' in rule], ['unresolved', 'unclear', false]);
+  assert.ok(lines.slice(0, -1).every(line => !('designatedOpening' in line)));
   assert.deepEqual(
-    logged('evidence.finished').map(({ verdict, reason }) => [verdict, reason]),
+    logged('evidence.finished').map(({ category, atDesignatedOpening }) => [category, atDesignatedOpening]),
     [
-      ['held', 'open'],
-      ['held', 'open'],
+      ['unresolved', true],
+      ['unresolved', true],
     ],
   );
   assert.doesNotMatch(logs.join('\n'), /missing|unclear/);
@@ -544,7 +554,7 @@ async function play(body, table, random) {
       "a second call before another trial's first",
       made[trial] === 0 || trial === 'baseline' || Object.values(made).every(count => count > 0),
     );
-    say('a call after the answer can only be held', body.mode !== 'judge' || !neverSteady(given, standing));
+    say('a call after the test can only come to unresolved', body.mode !== 'judge' || !neverSteady(given, standing));
     held.push({ call, trial, label: table[trial][made[trial]] });
     made[trial] += 1;
   };
@@ -572,7 +582,7 @@ const seeded = seed => () => {
   return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
 };
 
-test('evidence: the calls left out change no verdict, no reason and no line of the rules', async () => {
+test('evidence: the calls left out change no category and no line of the rules', async () => {
   const seen = {};
   const swapped = { yes: 'no', no: 'unclear', unclear: 'yes', null: null };
   for (let seed = 0; seed < 60; seed += 1) {
@@ -594,12 +604,10 @@ test('evidence: the calls left out change no verdict, no reason and no line of t
     };
     const asked = { ...frame, standing: { quorum: 5, agree: 4, stable: seed % 3 === 0 } };
     const { category, steady, levels, evidence, obligations } = judgeAnswers(asked, table);
-    const verdict = category === 'carried' ? 'released' : steady ? 'not_shown' : 'not_steady';
-
     const judged = await play({ mode: 'judge', frame: asked }, table, seeded(seed));
     assert.deepEqual(
-      [judged.reason ?? judged.verdict, judged.answer],
-      [verdict, verdict === 'released' ? 'no' : undefined],
+      [judged.category, judged.answer],
+      [category, category === 'carried' ? 'no' : undefined],
       `seed ${seed}`,
     );
     const recorded = await play({ mode: 'records', frame: asked }, table, seeded(seed));
@@ -617,11 +625,12 @@ test('evidence: the calls left out change no verdict, no reason and no line of t
       judged.calls,
       `seed ${seed}`,
     );
-    seen[verdict] ??= [];
-    seen[verdict].push(judged.calls);
+    const kind = steady ? category : 'not steady';
+    seen[kind] ??= [];
+    seen[kind].push(judged.calls);
   }
-  assert.deepEqual(Object.keys(seen).sort(), ['not_shown', 'not_steady', 'released']);
-  assert.ok(Math.min(...seen.not_steady) < 10 && Math.min(...seen.released) === 28);
+  assert.deepEqual(Object.keys(seen).sort(), ['carried', 'coupled but misaligned', 'not steady', 'unresolved']);
+  assert.ok(Math.min(...seen['not steady']) < 10 && Math.min(...seen.carried) === 28);
 });
 
 test('evidence: under stable every call of the baseline and the repeat is made, unless one differs', async () => {
@@ -637,21 +646,21 @@ test('evidence: under stable every call of the baseline and the repeat is made, 
   };
   const table = Object.fromEntries(Object.entries(alike).map(([trial, label]) => [trial, Array(5).fill(label)]));
   const first = () => 0;
-  const { verdict, calls: made } = await play({ mode: 'judge', frame: stable }, table, first);
-  assert.deepEqual([verdict, made], ['released', 30]);
+  const { category, calls: made } = await play({ mode: 'judge', frame: stable }, table, first);
+  assert.deepEqual([category, made], ['carried', 30]);
   // A fifth answer that differs still counts, and one that is missing decides at once.
   const last = await play(
     { mode: 'judge', frame: stable },
     { ...table, baseline: ['no', 'no', 'no', 'no', 'yes'] },
     first,
   );
-  assert.deepEqual([last.reason, last.calls], ['not_steady', 5]);
+  assert.deepEqual([last.category, last.calls], ['unresolved', 5]);
   const none = await play(
     { mode: 'judge', frame: stable },
     { ...table, baseline: [null, 'no', 'no', 'no', 'no'] },
     first,
   );
-  assert.deepEqual([none.reason, none.calls], ['not_steady', 1]);
+  assert.deepEqual([none.category, none.calls], ['unresolved', 1]);
   assert.equal(
     (await play({ mode: 'records', frame: stable }, { ...table, baseline: [null, 'no', 'no', 'no', 'no'] }, first))
       .calls,
@@ -679,7 +688,7 @@ test('evidence: the calls still out when a test is decided end by themselves, an
   );
   for (const call of held) call.send(ended(labelled('yes')));
   const { last } = await reply;
-  assert.deepEqual([last.reason, last.calls, last.skippedCalls], ['not_steady', 5, 30]);
+  assert.deepEqual([last.category, last.calls, last.skippedCalls], ['unresolved', 5, 30]);
   const [
     {
       calls: made,
@@ -725,7 +734,7 @@ test('evidence: records gives every answer as it came, then the rule', async () 
     served: 'gpt-6-luna-0901 via OpenAI (route openai-api)',
   });
   assert.equal(last.category, 'carried');
-  assert.equal(last.verdict, undefined);
+  assert.ok(!('designatedOpening' in last));
   assert.equal(last.levels.ablation, 'unclear');
   assert.match(last.evidence[0], /ablation moved it no -> unclear/);
   assert.deepEqual([last.obligations, last.calls, last.skippedCalls, last.failedCalls], [[], 28, 7, 0]);
@@ -829,8 +838,8 @@ test('evidence: tests share eight calls, an earlier one first, and a program is 
     }),
   );
   assert.deepEqual(
-    replies.map(({ verdict }) => verdict),
-    ['released', 'released'],
+    replies.map(({ category }) => category),
+    ['carried', 'carried'],
   );
   assert.equal(most, 8);
   assert.equal(calls.length, 56);
@@ -878,7 +887,7 @@ test('evidence: a program that hangs up stops the calls, and its test leaves the
   answer = call => call.send(ended(labelled(usual(call))));
   const { last, headers } = await judge();
   assert.equal(headers['x-codex-router-evidence-ahead'], '0');
-  assert.equal(last.verdict, 'released');
+  assert.equal(last.category, 'carried');
 });
 
 test('evidence: a call that fails counts as no answer, and is neither repaired nor repeated', async () => {
@@ -963,7 +972,7 @@ test('evidence: an answer whose pieces alone arrived is read from them', async (
       { type: 'response.completed', response: { model: '' } },
     ]);
   const { last } = await judge();
-  assert.equal(last.verdict, 'released');
+  assert.equal(last.category, 'carried');
   assert.deepEqual(last.conditions.served, ['OpenAI (route openai-api)']);
 });
 
@@ -974,7 +983,7 @@ test('evidence: a trial with too few answers holds the answer', async () => {
     else call.send(ended(labelled(usual(call))));
   };
   const { last } = await judge();
-  assert.deepEqual([last.verdict, last.reason, last.failedCalls], ['held', 'not_steady', 2]);
+  assert.deepEqual([last.category, last.answer, last.failedCalls], ['unresolved', undefined, 2]);
 });
 
 test('evidence: a refusal no retry fixes ends the test by its name', async () => {
@@ -1001,7 +1010,7 @@ test('evidence: a refusal no retry fixes ends the test by its name', async () =>
       ['evidence_refused', reason, status, 'openai-api'],
     );
     assert.match(last.error.message, message);
-    assert.equal(last.verdict, undefined);
+    assert.equal(last.category, undefined);
     assert.ok(last.hash && last.frame && last.conditions);
   }
   // The gate's refusals hold no route: a later request still goes to the API.
@@ -1104,7 +1113,7 @@ test('evidence: an answer Claude broke off with a refusal is none, whatever came
   answer = call =>
     call.send(claudeEvents(labelled(usual(call)), trialOf(call) === 'ablation' ? 'refusal' : 'end_turn'));
   const { last } = await judge({ frame: claudeFrame });
-  assert.deepEqual([last.verdict, last.reason, last.failedCalls], ['held', 'not_steady', 0]);
+  assert.deepEqual([last.category, last.answer, last.failedCalls], ['unresolved', undefined, 0]);
 });
 
 test('evidence: null in the battery reads as left out, for the keys that may be', async () => {
@@ -1359,7 +1368,7 @@ test('evidence: a call the router cannot make counts as failed', async t => {
     throw new Error('Invalid character in header content');
   });
   const { last } = await judge();
-  assert.deepEqual([last.verdict, last.failedCalls, logged('evidence.finished')[0].cost], ['released', 1, 0.00336]);
+  assert.deepEqual([last.category, last.failedCalls, logged('evidence.finished')[0].cost], ['carried', 1, 0.00336]);
 });
 
 test('evidence: a body over 4 MiB, another type and another method are refused', async () => {
@@ -1424,21 +1433,21 @@ test('evidence: the log says what ran, and never the evidence, the labels or an 
   await judge({ frame: { ...frame, interventions: { ...frame.interventions, sham: { draws: 1 } } } });
   answer = call => call.refuse(401, { error: { code: 'invalid_api_key', message: 'The atlas has a red mark.' } });
   await judge();
-  const [released, , refused] = logged('evidence.finished');
+  const [passed, , refused] = logged('evidence.finished');
   assert.deepEqual(
     [
-      released.verdict,
-      released.calls,
-      released.skippedCalls,
-      released.failedCalls,
-      released.model,
-      released.provider,
-      released.usage.output_tokens,
+      passed.category,
+      passed.calls,
+      passed.skippedCalls,
+      passed.failedCalls,
+      passed.model,
+      passed.provider,
+      passed.usage.output_tokens,
     ],
-    ['released', 28, 7, 0, luna.model, 'openai-api', 280],
+    ['carried', 28, 7, 0, luna.model, 'openai-api', 280],
   );
-  assert.equal(released.cost, 0.00336);
-  assert.deepEqual([refused.verdict, refused.reason, refused.calls], ['none', 'invalid_api_key', 1]);
+  assert.equal(passed.cost, 0.00336);
+  assert.deepEqual([refused.category, refused.reason, refused.calls], [undefined, 'invalid_api_key', 1]);
   const text = logs.join('\n');
   assert.doesNotMatch(text, /atlas|library|unclear|"no"|"yes"|test-openai-key/);
 });
@@ -1516,7 +1525,7 @@ test('evidence: a decision model is asked through the decisions API, once a form
       { ...first.body, state: '', questions: { label: { ...first.body.questions.label, instructions: '' } } },
     );
   }
-  assert.deepEqual([last.verdict, last.answer], ['released', 'no']);
+  assert.deepEqual([last.category, last.answer], ['carried', 'no']);
   // The labels in the frame's order, whichever way the provider sent them.
   assert.equal(
     JSON.stringify(last.probabilities),
@@ -1535,16 +1544,16 @@ test('evidence: a decision model is asked through the decisions API, once a form
   });
 });
 
-test('evidence: judge gives probabilities with a released or an open answer, and with no other', async () => {
+test('evidence: judge gives probabilities with a carried answer and at the designated opening, and nowhere else', async () => {
   // The baseline and the repeat send one text, so their calls are told apart by their turn.
   const outcomes = {
-    released: byRule,
-    open: () => 'unclear',
-    'not_shown, other words move it': form => (form === 'presentation' ? 'yes' : byRule(form)),
-    'not_shown, a sham moves it': form => (form === 'sham-1' ? 'yes' : byRule(form)),
-    'not_shown, the cut leaves it': () => 'no',
-    'not_steady, the repeat differs': (form, turn) => (turn === 1 ? 'yes' : byRule(form)),
-    'not_steady, a trial has no answer': form => (form === 'ablation' ? 'maybe' : byRule(form)),
+    carried: byRule,
+    'unresolved, at the opening': () => 'unclear',
+    'coupled but misaligned, other words move it': form => (form === 'presentation' ? 'yes' : byRule(form)),
+    'unresolved, a sham moves it': form => (form === 'sham-1' ? 'yes' : byRule(form)),
+    'unresolved, the cut leaves it': () => 'no',
+    'unresolved, the repeat differs': (form, turn) => (turn === 1 ? 'yes' : byRule(form)),
+    'unresolved, a trial has no answer': form => (form === 'ablation' ? 'maybe' : byRule(form)),
   };
   for (const [outcome, choice] of Object.entries(outcomes)) {
     let turn = 0;
@@ -1553,12 +1562,14 @@ test('evidence: judge gives probabilities with a released or an open answer, and
       turn += 1;
     };
     const { last, text } = await judge({ frame: { ...gemini, allowed: opens.allowed } });
-    const [reason] = outcome.split(',');
-    assert.equal(last.reason ?? last.verdict, reason, outcome);
-    if (['released', 'open'].includes(reason)) {
-      assert.deepEqual(last.probabilities, weighed(reason === 'open' ? 'unclear' : 'no'), outcome);
+    const [category, how] = outcome.split(', ');
+    assert.equal(last.category, category, outcome);
+    if (category === 'carried' || how === 'at the opening') {
+      const label = category === 'carried' ? 'no' : 'unclear';
+      assert.deepEqual(last.probabilities, weighed(label), outcome);
+      assert.deepEqual([last.answer, last.designatedOpening].filter(Boolean), [label], outcome);
     } else {
-      assert.deepEqual(Object.keys(last).sort(), heldKeys, outcome);
+      assert.deepEqual(Object.keys(last).sort(), bareKeys, outcome);
       assert.doesNotMatch(text, /probabilities|0\.9/, outcome);
     }
   }
@@ -1606,11 +1617,11 @@ test('evidence: under records a decision model says how sure it was of every ans
   }
 });
 
-test('evidence: a decision model that stays open says how sure it was, and has nothing written', async () => {
+test('evidence: a decision model at the designated opening says how sure it was, and has nothing written', async () => {
   answer = chooses(() => 'unclear');
   const { last } = await judge({ frame: { ...gemini, allowed: opens.allowed } });
-  assert.deepEqual(Object.keys(last).sort(), [...heldKeys, 'probabilities'].sort());
-  assert.deepEqual([last.reason, last.probabilities], ['open', weighed('unclear')]);
+  assert.deepEqual(Object.keys(last).sort(), [...bareKeys, 'designatedOpening', 'probabilities'].sort());
+  assert.deepEqual([last.designatedOpening, last.probabilities], ['unclear', weighed('unclear')]);
 });
 
 test('evidence: a decision model that gives none of the labels brings no answer', async () => {
@@ -1637,7 +1648,7 @@ test('evidence: a decision model that gives none of the labels brings no answer'
     call.refuse(200, decided('no'));
     call.response.destroy(new Error('reset'));
   };
-  assert.equal((await judge({ frame: gemini })).last.reason, 'not_steady');
+  assert.equal((await judge({ frame: gemini })).last.category, 'unresolved');
   answer = call => call.refuse(400, { error: { code: 400, message: 'question 1: this endpoint takes noul' } });
   const refused = await judge({ frame: gemini });
   assert.deepEqual([refused.last.error.code, refused.last.error.status], ['evidence_refused', 400]);
@@ -1649,8 +1660,8 @@ test('evidence: a decision model stays on OpenRouter with an OpenAI key', async 
   answer = chooses(byRule);
   const { last } = await judge({ frame: { ...gemini, battery: luna } });
   assert.deepEqual(
-    [last.verdict, last.conditions.route, last.conditions.endpoint],
-    ['released', 'openrouter', 'openai'],
+    [last.category, last.conditions.route, last.conditions.endpoint],
+    ['carried', 'openrouter', 'openai'],
   );
   for (const { hostname, path, headers, body } of calls) {
     assert.deepEqual(
@@ -2143,10 +2154,10 @@ test('evidence: a refusal or a limit ends pointing by its name, and the log hold
   await pointAt();
   const [found, broken, , unread] = logged('evidence.finished');
   assert.deepEqual(
-    [found.mode, found.named, found.calls, found.failedCalls, found.cost, 'verdict' in found],
+    [found.mode, found.named, found.calls, found.failedCalls, found.cost, 'category' in found],
     ['point', 1, 1, 0, 0.00012, false],
   );
-  assert.deepEqual([broken.verdict, broken.reason], ['none', 'invalid_api_key']);
+  assert.deepEqual(['category' in broken, broken.reason], [false, 'invalid_api_key']);
   assert.equal(unread.named, null);
   assert.doesNotMatch(logs.join('\n'), /atlas|red-mark|decoy|lent|May the/);
 });

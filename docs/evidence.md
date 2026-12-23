@@ -4,7 +4,7 @@ A program sends a question, its evidence, and the line the answer should rest on
 
 Each change is a **trial**. The part of a request that lists the question, the evidence and the trials is a **frame**. One more mode, [pointing](#pointing), only helps to find the evidence.
 
-The chart shows a test under `judge`, the mode that holds an answer back:
+The chart shows a test under `judge`, the mode that hands over a tested answer or none:
 
 ```mermaid
 ---
@@ -65,8 +65,8 @@ flowchart TB
         V["<b>The answer should move</b><br/>that line cut<br/>any other line that could<br/>give the answer cut"]
     end
     F["<b>Fixed rules compare</b><br/><b>the answers</b><br/>no model reads the results"]
-    R["<b>released</b><br/>with the answer, which<br/>rested on that line"]
-    H["<b>held</b>, with a reason<br/><code>not_steady</code>: the answer<br/>did not hold still<br/><code>not_shown</code>: it did not show<br/>that it rests on that line<br/><code>open</code>: it says that<br/>something is missing"]
+    R["<b>carried</b><br/>with the answer, which<br/>rested on that line"]
+    H["<b>cooled</b>, <b>unresolved</b> or<br/><b>coupled but misaligned</b><br/>with no answer to act on;<br/>the reply says when<br/>evidence is missing"]
     Q --> T
     T --> F
     F -->|"it stays and moves<br/>as it should"| R
@@ -77,21 +77,21 @@ flowchart TB
     classDef row fill:#2e9e5b14,stroke:#2e9e5b,stroke-width:2px
     classDef router fill:#2e9e5b4d,stroke:#2e9e5b,stroke-width:2px
     classDef caller fill:#b5bcc633,stroke:#b5bcc6,stroke-width:2px
-    classDef held fill:#c94a4a4d,stroke:#c94a4a,stroke-width:2px
+    classDef without fill:#c94a4a4d,stroke:#c94a4a,stroke-width:2px
     class T row
     class S,V,F,R router
     class Q caller
-    class H held
+    class H without
 ```
 
 [The evidence gate's frame](evidence-format.md) has a whole example and every key of a test. [The API page](api.md#evidence) has the limits, the replies and the errors.
 
-- [When to use it](#when-to-use-it): the four modes, and which one holds an answer back
+- [When to use it](#when-to-use-it): the four modes, and which one is the gate
 - [What it promises](#what-it-promises): what the router enforces, what it requests from a provider, and what it only reports
 - [Pointing](#pointing): finding the lines before a frame names them, and what that does not show
-- [How a program learns whether it held](#how-a-program-learns-whether-it-held): the verdict, the conditions, and an older router
+- [How a program learns whether it held](#how-a-program-learns-whether-it-held): the category, the conditions, and an older router
 - [When the router cannot keep it](#when-the-router-cannot-keep-it): failed calls, refusals, and a reply that breaks off
-- [What it does not promise](#what-it-does-not-promise): what a released answer still leaves open
+- [What it does not promise](#what-it-does-not-promise): what a carried answer still leaves open
 
 ---
 
@@ -101,12 +101,16 @@ Use it where a program is about to act on a model's answer. Everywhere else one 
 
 The gate has an address of its own, `POST /v1/evidence`, and four modes:
 
-| Mode      | Gives                                                                                               | For                    |
-| --------- | --------------------------------------------------------------------------------------------------- | ---------------------- |
-| `check`   | Whether `judge` could release an answer at all, and the most calls it could make; no model is asked | Writing a frame        |
-| `judge`   | `released` with the answer, or `held` with a reason                                                 | A program about to act |
-| `records` | Every answer as it arrives, then what the rules found in them                                       | Seeing why             |
-| `point`   | The names of the lines that bear on a question, from one call, and no answer                        | Finding the evidence   |
+| Mode      | Gives                                                                                              | For                    |
+| --------- | -------------------------------------------------------------------------------------------------- | ---------------------- |
+| `check`   | What no answer could settle in this frame, and the most calls a test could make; no model is asked | Writing a frame        |
+| `judge`   | The category, with the answer when it is `carried`                                                 | A program about to act |
+| `records` | Every answer as it arrives, then what the rules found in them                                      | Seeing why             |
+| `point`   | The names of the lines that bear on a question, from one call, and no answer                       | Finding the evidence   |
+
+**The category** is `carried`, `cooled`, `coupled but misaligned` or `unresolved`. It says whether the answer was shown to rest on its evidence, and never whether it is true. [The rules](evidence-format.md#how-the-answers-are-read) say when each one applies.
+
+The method, its words and its rules come from Gadfly. Its page on [reading a verdict](https://github.com/mirzahusadzic/gadfly/blob/main/docs/reading-a-verdict.md) explains the categories, and the one on [interventions](https://github.com/mirzahusadzic/gadfly/blob/main/docs/interventions.md) says what each trial can show.
 
 Only `judge` is a gate. `records` shows the first answer before any test has run, so a program that acts on it has skipped the test.
 
@@ -120,11 +124,11 @@ The router enforces the first list below, since it makes every call and holds ev
 
 **The router enforces:**
 
-- **The answer is held.** Under `judge`, an answer that did not pass is not handed over. The reply gives one of three reasons. It leaves out the tokens and the cost, which differ with the answer and could give it away.
-- **One held answer says more.** A frame can name one label for a question without its evidence, such as `unclear`. An answer that stays there through every harmless change is held as `open`, and [what the model wrote](evidence-format.md#an-open-answer) comes along. Give such a frame at least two other labels: with only one, `not_shown` would point at it.
-- **Fixed rules decide.** Models answer the trials, and no model reads the results. The same results always give the same verdict.
-- **Nothing left open passes.** A trial with no agreed answer holds the answer, and a frame that lacks a trial the rules need is refused.
-- **Only calls that cannot matter are left out.** A trial ends once no further answer could change its label. `judge` ends the whole test once the answer can only be held as not steady. The verdict and the reason are the ones all the calls would have given.
+- **Only a carried answer is handed over.** For any other, `judge` gives the category and no answer. It leaves out the tokens and the cost, which differ with the answer and could give it away. No category rules a label out, though one can make a label likelier.
+- **Missing evidence is named.** A frame can name one label for a question without its evidence, such as `unclear`. When the answer stays there through every harmless change, the reply names that label as its [`designatedOpening`](evidence-format.md#the-designated-opening), and what the model wrote comes along.
+- **Fixed rules decide.** Models answer the trials, and no model reads the results. The same results always give the same category.
+- **Nothing left open passes.** With a trial that has no agreed answer, the test is `unresolved`. A frame that lacks a trial the rules need is refused.
+- **Only calls that cannot matter are left out.** A trial ends once no further answer could change its label. `judge` ends the whole test once the answer wavers so much that `unresolved` is certain. The category is the one all the calls would have given.
 - **The number of calls gives no answer away.** It shows how evenly the answers fell, and never what they were.
 - **One change at a time.** Each trial differs from the first question by its own change alone. The router compares what it would send before the first call.
 - **One model, one route.** Every call of a test goes to the same model on the same route. No refusal moves it to another.
@@ -157,7 +161,7 @@ With a short list of rules, ten for instance, skip it and make a frame for each 
 
 The rest is as for a test: one model on one route, none that trains on its inputs, the program's limits, and the same requests to a provider. A refusal no retry fixes, or the end of the time, brings an error and no lists.
 
-Where both lists are `null`, the program can send the request again, since no verdict hangs on it. Where `opening` names `limits.outputTokens`, it raises that first.
+Where both lists are `null`, the program can send the request again, since no category hangs on it. Where `opening` names `limits.outputTokens`, it raises that first.
 
 **It does not promise:**
 
@@ -169,31 +173,31 @@ Where both lists are `null`, the program can send the request again, since no ve
 
 ### How a program learns whether it held
 
-- **Before it asks:** `GET /health` lists the modes it knows under `capabilities.evidenceModes`. An older router has no such key, and answers HTTP 404 at the address. A program that relies on the gate must not act then.
-- **Before it relies on `open` or on a decision model,** it looks for `evidenceReasons` and `evidenceKinds` there. Without them, an older router holds an open answer as `not_shown`, and refuses a decision model as `evidence_unsupported`.
-- **From the verdict,** under `judge`: `released` comes with the answer. `held` comes with its reason: a trial had no agreed answer or the repeat differed, the answer was not shown to rest on its evidence, or it stayed open. No held answer is one to act on, whatever its reason.
-- **From the failed calls:** `failedCalls` counts the calls that brought no response. Only where there are some is a held request worth sending again; repeating it until it is released would pick the answer by luck. Trying [new wordings](evidence-format.md#word-a-question-that-holds) can do the same.
+- **Before it asks:** `GET /health` lists the modes it knows under `capabilities.evidenceModes`, and the categories under `evidenceCategories`. An older router has neither, and answers HTTP 404 at the address. A program that relies on the gate must not act then.
+- **Before it relies on a decision model or on `zdr`,** it looks for `evidenceKinds` and `evidenceProvider` there. A router without them refuses such a test.
+- **From the category,** under `judge`: `carried` comes with the `answer`, and no other category does. Without an `answer` there is nothing to act on. A `designatedOpening` says that evidence is missing, so the program can ask a person for it.
+- **From the failed calls:** `failedCalls` counts the calls that brought no response. Only where there are some is a request worth sending again. Repeating one until it is carried would pick the answer by luck. Trying [new wordings](evidence-format.md#word-a-question-that-holds) can do the same.
 - **From the conditions:** Every result but that of `point` repeats the frame and its hash. All of them name the model, the level of thinking, the route, the data policy, whether `zdr` was asked, and the router's revision, and after a call who answered.
 
 ---
 
 ### When the router cannot keep it
 
-The gate fails closed: whatever goes wrong, no answer is released.
+The gate fails closed: whatever goes wrong, no answer is handed over.
 
-- **A call fails or breaks off,** a rate limit included. The call counts as no answer, and the router does not repair or repeat it. A trial without enough equal answers has no agreed answer, and that holds the answer.
+- **A call fails or breaks off,** a rate limit included. The call counts as no answer, and the router does not repair or repeat it. A trial without enough equal answers has no agreed answer, and the test is then `unresolved`.
 - **A refusal no retry fixes,** such as a bad key, no credit, or an endpoint that keeps data where the program asked for none. The test ends there with an error that names the cause.
 - **A limit is reached.** Too many calls or bytes are refused before the first call. When the time runs out, or a provider spends more output tokens than a call may, the test ends with an error that names the limit.
-- **The reply ends without a verdict.** The program counts it as `held`.
+- **The reply ends without a category.** The program counts it as not carried.
 - **The program hangs up.** The router stops the calls that are running, and the provider may still bill them.
 
 ---
 
 ### What it does not promise
 
-- **`released` is not "yes".** It means the answer rests on its evidence. The answer may be "no" or "unclear", and the program decides what each one leads to.
+- **`carried` is not "yes".** It means the answer rests on its evidence. The answer may be "no" or "unclear", and the program decides what each one leads to.
 - **The permission stays with the program.** Whether an action is allowed at all is its own rule, tested or not.
 - **The evidence may be wrong.** The gate tests whether the answer rests on the line, never whether the line is true. A line that someone planted passes.
-- **The answer may be wrong.** A model can misread the evidence the same way every time. A release shows that the answer needed the line, and not that it follows from what the line says.
-- **What the model wrote may be wrong.** The trials compare labels, and never read the text that comes with an open answer. It is a hint for what to ask a person, and no evidence.
+- **The answer may be wrong.** A model can misread the evidence the same way every time. `carried` shows that the answer needed the line, and not that it follows from what the line says.
+- **What the model wrote may be wrong.** The trials compare labels, and never read the text that comes with a designated opening. It is a hint for what to ask a person, and no evidence.
 - **One test is one run.** Another run of the same request can come out differently.

@@ -18,10 +18,10 @@ import {
 } from './sessions.mjs';
 import { decisionModels, serveDecision } from './decisions.mjs';
 import {
+  evidenceCategories,
   evidenceKinds,
   evidenceModes,
   evidenceProvider,
-  evidenceReasons,
   maxEvidenceBytes,
   serveEvidence,
 } from './evidence.mjs';
@@ -310,11 +310,11 @@ const server = http.createServer((request, response) => {
         // Each GET /v1/models entry's `training`; see trainingDeclaration.
         trainingDeclarations,
         modelTraining: 'training-v1',
-        // The modes of POST /v1/evidence, what its battery.kind may name, why
-        // `judge` holds an answer, and what its `provider` may ask.
+        // The modes of POST /v1/evidence, what its battery.kind may name, what a
+        // test can come to, and what its `provider` may ask.
         evidenceModes,
         evidenceKinds,
-        evidenceReasons,
+        evidenceCategories,
         evidenceProvider,
         // The models POST /v1/decisions asks.
         decisionModels,

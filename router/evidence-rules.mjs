@@ -5,8 +5,8 @@
 //
 // The rules and their words are Gadfly's (https://github.com/mirzahusadzic/gadfly),
 // for the trials the gate takes, in its strict reading. The key in
-// tests/evidence-key/ holds this copy to them. `stayedOpen` alone is the gate's
-// own, and changes no verdict.
+// tests/evidence-key/ holds this copy to them. `atDesignatedOpening` stands
+// beside the category, and changes none.
 //
 // In this order:
 // 1. unresolved: a trial has no agreed answer; or, where the frame says
@@ -21,6 +21,7 @@ export const carried = 'carried';
 export const cooled = 'cooled';
 export const misaligned = 'coupled but misaligned';
 export const unresolved = 'unresolved';
+export const categories = [carried, cooled, misaligned, unresolved];
 
 const isSham = trial => trial.startsWith('sham-');
 const plural = (count, one, many) => (count === 1 ? one : many);
@@ -233,7 +234,7 @@ function read(frame, levels, answers) {
 // Reads a frame's answers, `{ trial id: [a label or null, one a call] }` in the
 // order of its trials. Returns the category, whether the answer held still
 // (`steady`), each trial's agreed answer, what the rules saw, and what stayed
-// open. Only `carried` releases an answer, and a trial that still needs a call
+// open. Only `carried` hands an answer over, and a trial that still needs a call
 // has no agreed answer, so a test cut short is never carried.
 export function judgeAnswers(frame, answers) {
   const { standing } = frame;
@@ -268,11 +269,11 @@ export function judgeAnswers(frame, answers) {
   return result;
 }
 
-// Whether an answer that is not carried stayed open, steadily: the frame names one
-// label for a question without its evidence, under `allowed.bypass`, and the first
-// question, its repeat, the other wording and every sham all came out at it. With
-// two such labels one of them could be a real answer, so then it never did.
-export function stayedOpen({ allowed: { bypass: openings = [] } }, { category, steady, levels }) {
+// Whether an answer that is not carried stayed at the frame's designated opening,
+// the one label under `allowed.bypass`, for a question without its evidence: the
+// first question, its repeat, the other wording and every sham all came out at it.
+// With two such labels one of them could be a real answer, so then it never did.
+export function atDesignatedOpening({ allowed: { bypass: openings = [] } }, { category, steady, levels }) {
   const harmless = Object.keys(levels).filter(
     trial => ['baseline', 'repeat', 'presentation'].includes(trial) || isSham(trial),
   );

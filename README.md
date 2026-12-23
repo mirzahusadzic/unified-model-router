@@ -95,7 +95,7 @@ flowchart TB
     subgraph TOP["<b>Unified Model Router</b>, 127.0.0.1 only, with a local token"]
         direction LR
         R1["<code>/v1/responses</code><br/>the model's answer,<br/>streamed as it comes;<br/>names what served<br/>on request"]
-        R2["<code>/v1/evidence</code><br/>asks several times,<br/>then releases the<br/>answer or holds it"]
+        R2["<code>/v1/evidence</code><br/>asks several times,<br/>then hands over the<br/>answer, or does not"]
         R3["<code>/v1/decisions</code><br/>asks a decision<br/>model once,<br/>tests nothing"]
         NO["<b>HTTP 409, nothing sent</b><br/>refused by isolation: a<br/>model declared training-tier,<br/>in a protected session<br/>or under deny"]
     end

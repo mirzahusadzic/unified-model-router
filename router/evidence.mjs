@@ -24,7 +24,16 @@ import {
   readPointing,
   readStrictJson,
 } from './evidence-frame.mjs';
-import { alwaysOpen, carried, enough, judgeAnswers, neverSteady, stayedOpen, wanted } from './evidence-rules.mjs';
+import {
+  alwaysOpen,
+  atDesignatedOpening,
+  carried,
+  categories,
+  enough,
+  judgeAnswers,
+  neverSteady,
+  wanted,
+} from './evidence-rules.mjs';
 import { openaiPrices, responseCost } from './openai-pricing.mjs';
 import { judgeRefusal, providerSaid, refusalReason } from './refusals.mjs';
 import { callerInstructions, chooseRoute, parseEndpoints } from './routing.mjs';
@@ -35,8 +44,8 @@ export const evidenceModes = ['check', 'judge', 'records', 'point'];
 // What battery.kind may name: a model that writes its answer, or a decision
 // model, which picks one of the frame's labels and writes nothing.
 export const evidenceKinds = ['unified', 'decision'];
-// Why `judge` holds an answer.
-export const evidenceReasons = ['not_steady', 'not_shown', 'open'];
+// What a test can come to, in Gadfly's words. The answer comes with the first alone.
+export const evidenceCategories = categories;
 // What a request's `provider` may ask of OpenRouter.
 export const evidenceProvider = ['zdr'];
 export const maxEvidenceBytes = 4 * 1024 * 1024;
@@ -461,7 +470,7 @@ function planJudging(frame, limits, route) {
     instruction,
     schema,
     read: text => readLabel(text, frame),
-    open: alwaysOpen(
+    obligations: alwaysOpen(
       frame,
       trials.map(({ id }) => id),
     ),
@@ -485,7 +494,7 @@ function planPointing({ text, instruction, pointable }) {
     instruction,
     schema: pointingSchema(pointable),
     read: answer => readPointed(answer, pointable),
-    open: [],
+    obligations: [],
     about: { instruction },
     pointable: [...pointable.values()],
   };
@@ -746,8 +755,8 @@ function fillQueue() {
 }
 
 // Runs the calls a test needs, and no more. A trial makes none after its last
-// answer that could change it, and under `judge` nothing starts once the answer
-// can only be held as not steady. `done` resolves with `calls`, how many were
+// answer that could change it, and under `judge` nothing starts once the test can
+// only come to `unresolved`. `done` resolves with `calls`, how many were
 // made, and { records, costs, whole }, or { error } when the test broke off, or nothing
 // more when it was stopped.
 function runTest(test, { log, onRecord }) {
@@ -914,10 +923,10 @@ function concludePointing({ mode, pointable, about }, outcome) {
   };
 }
 
-// The last line of a reply: under `judge`, the verdict, and for a held answer
-// nothing that could give it away, unless it is the label the frame itself gives a
-// question without its evidence: that one comes with what the model wrote. Under
-// `records`, what the rules saw. How many calls were skipped shows how evenly the
+// The last line of a reply: under `judge`, the category, and the answer when it is
+// carried. For any other, nothing more that could tell the answer, unless it stayed
+// at the frame's designated opening: that label comes with what the model wrote.
+// Under `records`, what the rules saw. How many calls were skipped shows how evenly the
 // answers fell, and never which they were: the rules that skip a call compare
 // labels, and read none.
 function conclude({ mode, frame, trials, calls: planned, about }, outcome) {
@@ -933,35 +942,37 @@ function conclude({ mode, frame, trials, calls: planned, about }, outcome) {
     ]),
   );
   const judged = judgeAnswers(frame, answers);
-  const { category, steady, levels, evidence, obligations } = judged;
+  const { category, levels, evidence, obligations } = judged;
   const { spent, failedCalls, conditions } = tallied(outcome, about);
-  const released = category === carried;
-  const open = stayedOpen(frame, judged);
-  const verdict = released
-    ? { verdict: 'released' }
-    : { verdict: 'held', reason: open ? 'open' : steady ? 'not_shown' : 'not_steady' };
-  // How sure a decision model was, and what any other wrote, would tell a held
-  // answer, so nothing but these two verdicts brings it.
-  const said = released ? { answer: levels.baseline } : {};
-  if (released || open) {
+  const isCarried = category === carried;
+  const atOpening = atDesignatedOpening(frame, judged);
+  const opening = atOpening ? { designatedOpening: levels.baseline } : {};
+  // How sure a decision model was, and what any other wrote, would tell an answer
+  // that is not handed over, so nothing but these two cases brings it.
+  const said = isCarried ? { answer: levels.baseline } : { ...opening };
+  if (isCarried || atOpening) {
     const [first] = records
       .filter(({ trial, observation }) => trial === 'baseline' && observation === levels.baseline)
       .sort((a, b) => a.run - b.run);
     if (isDecision(frame)) said.probabilities = first.probabilities;
-    else if (open) said.raw = whole[first.run];
+    else if (atOpening) said.raw = whole[first.run];
   }
   const answer =
     mode === 'records'
-      ? { mode, category, levels, evidence, obligations, calls, skippedCalls, failedCalls, ...spent }
+      ? { mode, category, ...opening, levels, evidence, obligations, calls, skippedCalls, failedCalls, ...spent }
       : {
           mode,
-          ...verdict,
+          category,
           ...said,
           calls,
           skippedCalls,
           failedCalls,
         };
-  return { answer: { ...answer, ...about, conditions }, summary: { ...verdict, skippedCalls, failedCalls, ...spent } };
+  return {
+    answer: { ...answer, ...about, conditions },
+    // The log says that it stayed at the opening, and never the label.
+    summary: { category, atDesignatedOpening: atOpening, skippedCalls, failedCalls, ...spent },
+  };
 }
 
 const trialView = ({ id, cut, body, prompt, text }) => ({ id, cut, body, prompt, text });
@@ -976,16 +987,16 @@ function warnings({ frame, trials }) {
 
 // Answers one request at the gate. A test that cannot run gets an HTTP error
 // before any call. One that runs is answered in lines: blank ones as signs of
-// life, each answer under `records`, and last the verdict or an error.
+// life, each answer under `records`, and last the category or an error.
 export async function serveEvidence({ request, response, requestId, requestInfo, rawBody, revision }) {
   let test;
   try {
     test = prepareTest({ requestId, headers: request.headers, rawBody, revision, requestInfo });
-    if (test.mode === 'judge' && test.open.length > 0) {
+    if (test.mode === 'judge' && test.obligations.length > 0) {
       refuse(
         'evidence_open',
-        `This frame can never be released, so no call was made. Open whatever the answers are: ${test.open.join('; ')}`,
-        { open: test.open },
+        `This frame can never be carried, so no call was made. Open whatever the answers are: ${test.obligations.join('; ')}`,
+        { obligations: test.obligations },
       );
     }
   } catch (error) {
@@ -999,12 +1010,11 @@ export async function serveEvidence({ request, response, requestId, requestInfo,
     }
     return;
   }
-  const { mode, trials, calls, inputBytes, open, about } = test;
+  const { mode, trials, calls, inputBytes, obligations, about } = test;
   if (mode === 'check') {
     sendJson(response, 200, {
       mode,
-      releasable: open.length === 0,
-      open,
+      obligations,
       warnings: warnings(test),
       calls,
       inputBytes,
@@ -1051,8 +1061,8 @@ export async function serveEvidence({ request, response, requestId, requestInfo,
     finished('info', summary);
     writeLine(answer);
   } else if (outcome.error) {
-    finished('error', { verdict: 'none', reason: outcome.error.reason ?? outcome.error.limit });
+    finished('error', { reason: outcome.error.reason ?? outcome.error.limit });
     writeLine({ mode, error: outcome.error, ...about });
-  } else finished('info', { verdict: 'none', reason: 'stopped' });
+  } else finished('info', { reason: 'stopped' });
   response.end();
 }
