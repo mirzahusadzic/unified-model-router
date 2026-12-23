@@ -28,6 +28,7 @@ const health = {
     thinkingOff: { effort: 'none', models: ['anthropic/claude-sonnet-5-5'] },
     trainingDeclarations: ['declared-training', 'endpoint', 'provider-terms', 'unknown'],
     modelTraining: 'training-v1',
+    evidenceModes: ['check', 'judge', 'records'],
   },
 };
 
@@ -91,6 +92,8 @@ test('health verifier requires the complete caller-advertised capability contrac
     ['trainingDeclarations', { ...health.capabilities, trainingDeclarations: ['declared-training', 'endpoint', 'provider-terms'] }],
     ['modelTraining', { ...health.capabilities, modelTraining: 'training-v0' }],
     ['modelTraining', { ...health.capabilities, modelTraining: undefined }],
+    ['evidenceModes', { ...health.capabilities, evidenceModes: ['check', 'records'] }],
+    ['evidenceModes', { ...health.capabilities, evidenceModes: undefined }],
     ['ok', null],
     ['openai', null],
   ];

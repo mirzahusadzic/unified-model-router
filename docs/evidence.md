@@ -2,9 +2,6 @@
 
 A program sends a question, its evidence, and the line the answer should rest on. The router asks a model several times, with that line cut and with other things changed. It hands the answer over only when fixed rules find that the answer rested on the line.
 
-> [!IMPORTANT]
-> The router does not serve this yet. This page states the promise first, and the code follows it.
-
 - [When to use it](#when-to-use-it): the three modes, and which one holds an answer back
 - [What it promises](#what-it-promises): what the router enforces, what it requests from a provider, and what it only reports
 - [How a program learns whether it held](#how-a-program-learns-whether-it-held): the verdict, the conditions, and an older router

@@ -18,7 +18,7 @@ export const dataPolicies = ['deny'];
 // no fallbacks, such as `deepinfra/fp8,fireworks`.
 const maxEndpoints = 16;
 const endpointTagPattern = /^[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9._-]+)*$/i;
-function parseEndpoints(value) {
+export function parseEndpoints(value) {
   const tags = String(value).split(',').map(tag => tag.trim());
   return tags.length > 0 && tags.length <= maxEndpoints && tags.every(tag => endpointTagPattern.test(tag)) ? tags : null;
 }

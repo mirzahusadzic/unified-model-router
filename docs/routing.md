@@ -300,6 +300,7 @@ curl -s http://127.0.0.1:18766/health
 | `capabilities.revisionPrecondition` | Support for the `X-Codex-Router-Revision` header below. |
 | `capabilities.trainingDeclarations` | Values of `training` in `GET /v1/models`, below (`declared-training`, `endpoint`, `provider-terms`, `unknown`). |
 | `capabilities.modelTraining` | The meaning of those values (`training-v1`). A later version may change what a value means; a new value alone does not. |
+| `capabilities.evidenceModes` | Modes of `POST /v1/evidence`, the [evidence gate](evidence.md) (`check`, `judge`, `records`). |
 | `revision` | SHA-256 over the running router's entry file and the modules beside it. |
 | `pid` | The router's process ID, self-reported. The installer and the verifier accept it only from the service's process or one that process started, such as the real node under a version manager's shim. This catches a stray copy of the router, not a process that lies. |
 

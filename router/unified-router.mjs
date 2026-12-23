@@ -8,6 +8,7 @@ import { thinkingOffModels } from './anthropic.mjs';
 import { isObject, routerRevision as sourceRevision } from './common.mjs';
 import { envFile, host, logEvent, modelCatalogFile, port, rejectedRequestDir, routerToken } from './config.mjs';
 import { holdAnthropicRoute, holdOpenaiRoute, isolationRecords, recordClaudeRoute, recordOpenaiRoute, trainingDeclaration, trainingDeclarations } from './sessions.mjs';
+import { evidenceModes, maxEvidenceBytes, serveEvidence } from './evidence.mjs';
 import { costStream } from './openai-pricing.mjs';
 import { judgeRefusal, judgesStatus, refusesModelAlone, streamedRefusal } from './refusals.mjs';
 import { callerInstructions, chooseRoute, dataPolicies, fallbackPolicies, promptCacheModes } from './routing.mjs';
@@ -271,6 +272,8 @@ const server = http.createServer((request, response) => {
         // Each GET /v1/models entry's `training`; see trainingDeclaration.
         trainingDeclarations,
         modelTraining: 'training-v1',
+        // The modes of POST /v1/evidence.
+        evidenceModes,
       },
     });
     return;
@@ -316,7 +319,9 @@ const server = http.createServer((request, response) => {
     return;
   }
 
-  if (request.method !== 'POST' || !['/responses', '/v1/responses'].includes(request.url)) {
+  // The evidence gate has an address of its own; see evidence.mjs.
+  const evidence = request.url === '/v1/evidence';
+  if (request.method !== 'POST' || !(evidence || ['/responses', '/v1/responses'].includes(request.url))) {
     sendJson(response, 404, { error: { message: `Unsupported route: ${request.method} ${request.url}` } });
     return;
   }
@@ -332,9 +337,13 @@ const server = http.createServer((request, response) => {
   request.on('data', chunk => {
     if (rejected) return;
     receivedBytes += chunk.length;
-    if (receivedBytes > maxBodyBytes) {
+    if (receivedBytes > (evidence ? maxEvidenceBytes : maxBodyBytes)) {
       rejected = true;
       response.once('finish', () => request.destroy());
+      if (evidence) {
+        sendJson(response, 413, { error: { code: 'evidence_request', message: 'The evidence gate takes a body of up to 4 MiB' } });
+        return;
+      }
       // Codex would retry a 413 with the same bytes; compaction makes the thread smaller.
       sendContextOverflow(response, requestId, 'router-request-too-large',
         'The request exceeds the Unified Model Router\'s 64 MiB limit.');
@@ -347,6 +356,10 @@ const server = http.createServer((request, response) => {
     if (rejected || response.destroyed) return;
     const startedAt = Date.now();
     const rawBody = Buffer.concat(chunks);
+    if (evidence) {
+      void serveEvidence({ request, response, requestId, requestInfo, rawBody, revision: routerRevision });
+      return;
+    }
     let parsed;
     try {
       parsed = JSON.parse(rawBody.toString('utf8'));

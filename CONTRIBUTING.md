@@ -24,6 +24,9 @@ The installed router is a separate copy under your Codex home directory. Run `no
 | --- | --- |
 | `router/unified-router.mjs` | The router's entry: the local HTTP server, request handling, the recovery flow, and diagnostics. The installers copy it as `router.mjs`, with the modules below beside it. |
 | `router/routing.mjs` | What a caller's request headers ask, and the route a request takes: the direct APIs, OpenRouter, retired models, the data policy and the session rules. |
+| `router/evidence.mjs` | The evidence gate at `POST /v1/evidence`: its request and route, its calls and their queue, and its replies. |
+| `router/evidence-frame.mjs` | The gate's format: a frame is checked, hashed, and turned into the texts a model is asked. It imports Node's hash alone, so another program can take it as it is. |
+| `router/evidence-rules.mjs` | The fixed rules that say whether an answer rested on its evidence. It imports nothing. |
 | `router/upstream.mjs` | Routes from model slugs, retired models, upstream headers, the shared request opener, error bodies, and the usage tap. |
 | `router/adapt.mjs` | Request shaping for each upstream (history normalization, reasoning, structured output, caching) and the bounded recovery payload. |
 | `router/web-search.mjs` | Router-run web search and the stream rewriter that runs it and normalizes tool arguments. |
