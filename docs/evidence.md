@@ -66,7 +66,7 @@ flowchart TB
     end
     F["<b>Fixed rules compare</b><br/><b>the answers</b><br/>no model reads the results"]
     R["<b>carried</b><br/>with the answer, which<br/>rested on that line"]
-    H["<b>cooled</b>, <b>unresolved</b> or<br/><b>coupled but misaligned</b><br/>with no answer to act on;<br/>the reply says when<br/>evidence is missing"]
+    H["<b>cooled</b>, <b>unresolved</b> or<br/><b>coupled but misaligned</b><br/>with no answer to act on;<br/>the reply can say that<br/>evidence is missing"]
     Q --> T
     T --> F
     F -->|"it stays and moves<br/>as it should"| R
@@ -77,7 +77,7 @@ flowchart TB
     classDef row fill:#2e9e5b14,stroke:#2e9e5b,stroke-width:2px
     classDef router fill:#2e9e5b4d,stroke:#2e9e5b,stroke-width:2px
     classDef caller fill:#b5bcc633,stroke:#b5bcc6,stroke-width:2px
-    classDef without fill:#c94a4a4d,stroke:#c94a4a,stroke-width:2px
+    classDef without fill:#c94a4a1f,stroke:#c94a4a,stroke-width:2px,stroke-dasharray:6 4
     class T row
     class S,V,F,R router
     class Q caller
