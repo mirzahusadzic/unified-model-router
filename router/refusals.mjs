@@ -108,6 +108,27 @@ export function judgeRefusal({ provider, status, body, stay, openrouterKey, deni
   return { verdict: overflow ? 'overflow' : 'rejected' };
 }
 
+// Why a refusal no retry fixes was one, in a word a program can read: the
+// provider's own where it gave one.
+export function refusalReason({ reason, dataPolicy, modelBlocked, verdict }, status, body) {
+  if (reason) return reason;
+  if (dataPolicy) return 'data_policy';
+  if (modelBlocked) return 'guardrail';
+  if (verdict === 'overflow') return 'context_length_exceeded';
+  const { errorCode } = parseUpstreamError(body);
+  return typeof errorCode === 'string' ? errorCode : `http_${status}`;
+}
+
+// The provider's own message, to end the router's with; nothing where it gave none.
+export function providerSaid(body) {
+  try {
+    const { message } = JSON.parse(body.toString('utf8')).error;
+    return typeof message === 'string' ? `: ${message.slice(0, 300)}` : '';
+  } catch {
+    return '';
+  }
+}
+
 // The end of an answer that already streams, after a router search: a context
 // or size limit compacts the thread, a fallback fails the response so Codex
 // retries it on OpenRouter, rate limits and server errors fail it so Codex

@@ -357,6 +357,22 @@ function normalizeToolHistoryForOpenRouter(input) {
   return { input: normalized, repairs };
 }
 
+// Sets a request's OpenRouter routing in place, and returns the endpoint order
+// it was given. A caller's pinned endpoints run in that order, with no fallbacks.
+// The router's own order keeps fallbacks enabled, so an outage costs a cache miss.
+export function setProvider(request, upstreamModel, { endpoints, deny }) {
+  let order = null;
+  if (endpoints) {
+    order = endpoints;
+    request.provider = { ...request.provider, order, allow_fallbacks: false };
+  } else if (providerOrders.has(upstreamModel) && request.provider === undefined) {
+    order = providerOrders.get(upstreamModel);
+    request.provider = { order };
+  }
+  if (deny) request.provider = { ...request.provider, data_collection: 'deny' };
+  return order;
+}
+
 // Shapes a request for its upstream in place and reports what changed, for the
 // forwarding log. OpenAI requests only lose other providers' reasoning, and on
 // OpenAI's API are stored only when the caller asks. Claude's requests are
@@ -403,22 +419,13 @@ export function adaptForUpstream(
   }
   // Claude's signed thinking is readable only on Anthropic's API.
   if (Array.isArray(request.input)) request.input = request.input.filter(item => !isAnthropicThinking(item));
-  // A caller's pinned endpoints run in that order, with no fallbacks. The
-  // router's own order keeps fallbacks enabled, so an outage costs a cache miss.
-  if (endpoints) {
-    adaptation.providerOrder = endpoints;
-    request.provider = { ...request.provider, order: endpoints, allow_fallbacks: false };
-  } else if (providerOrders.has(upstreamModel) && request.provider === undefined) {
-    adaptation.providerOrder = providerOrders.get(upstreamModel);
-    request.provider = { order: adaptation.providerOrder };
-  }
   // After an OpenAI or Claude model, or in an Ultra Spark session, a request
   // reaches only endpoints that do not collect data, so their output never
   // goes where it may be trained on. A model pinned to such an endpoint still
   // runs there; DeepSeek's own endpoint, which may train on prompts, does not
   // qualify. A caller's own `allow` does not override it; a caller's `deny`
   // elsewhere is kept.
-  if (protectedSession) request.provider = { ...request.provider, data_collection: 'deny' };
+  adaptation.providerOrder = setProvider(request, upstreamModel, { endpoints, deny: protectedSession });
   adaptation.stateReset = normalizeStateForOpenRouter(request);
   normalizeReasoningForOpenRouter(request.reasoning, upstreamModel);
   adaptation.webSearch = overrideWebSearchForOpenRouter(request, scope);

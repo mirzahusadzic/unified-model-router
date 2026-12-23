@@ -7,6 +7,7 @@ Every address the router answers at, what a program sends there, and what comes 
 - [Models](#models): `GET /v1/models`, the models and what is declared about their training
 - [Responses](#responses): `POST /v1/responses`, a model's answer, and [the request headers](#request-headers) that steer it
 - [Generations](#generations): `GET /v1/generations/<id>`, which provider gave an answer
+- [Decisions](#decisions): `POST /v1/decisions`, one question to a decision model, and its answer untested
 - [Evidence](#evidence): `POST /v1/evidence`, an answer handed over only when it rests on its evidence
 - [What stays the same](#what-stays-the-same): what a program can rely on in a later version
 
@@ -75,25 +76,26 @@ curl -s http://127.0.0.1:18766/health
 - **`isolationRecords`** is `ok`; `unsaved`, when the last write failed, so a restart would forget the newest; or `lost`, when they could not be read.
 - **`pid`:** The installer and the verifier accept it only from the service's process or one that process started, such as the real node under a version manager's shim. This catches a stray copy of the router, not a process that lies.
 
-| Under `capabilities`          | Type    | Says                                                                                              |
-| ----------------------------- | ------- | ------------------------------------------------------------------------------------------------- |
-| `routingPolicies`             | list    | Values of `X-Codex-Routing-Policy`: `preserve-model-v1`                                           |
-| `promptCacheModes`            | list    | Values of `X-Codex-Router-Prompt-Cache`: `instructions`, `none`                                   |
-| `dataPolicies`                | list    | Values of `X-Codex-Router-Data-Policy`: `deny`                                                    |
-| `fallbackPolicies`            | list    | Values of `X-Codex-Router-Fallback`: `none`                                                       |
-| `reports`                     | list    | Values of `X-Codex-Router-Report`: `provider`                                                     |
-| `endpointPins`                | boolean | It knows `X-Codex-Router-Endpoints`                                                               |
-| `thinkingBudgets`             | boolean | It knows `X-Codex-Router-Thinking-Budget`                                                         |
-| `revisionPrecondition`        | boolean | It knows `X-Codex-Router-Revision`                                                                |
-| `generationLookup`            | boolean | It has `GET /v1/generations/<id>`                                                                 |
-| `evidenceModes`               | list    | Modes of `POST /v1/evidence`: `check`, `judge`, `records`, `point`                                |
-| `evidenceKinds`               | list    | What its `battery.kind` may be: `unified`, `decision`                                             |
-| `evidenceReasons`             | list    | Why `judge` holds an answer: `not_steady`, `not_shown`, `open`                                    |
-| `trainingDeclarations`        | list    | Values of `training` in `GET /v1/models`                                                          |
-| `modelTraining`               | string  | What those values mean, as a version: `training-v1`                                               |
-| `thinkingOff`                 | object  | The `effort` that turns Claude's thinking off on Anthropic's API, and the `models` it does so for |
-| `providerIsolation`           | string  | The isolation rule, as a version: `session-v3`                                                    |
-| `openrouterRejectionRecovery` | string  | What follows a request OpenRouter rejects, as a version: `completed-diagnostic-v1`                |
+| Under `capabilities`          | Type    | Says                                                                                                               |
+| ----------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------ |
+| `routingPolicies`             | list    | Values of `X-Codex-Routing-Policy`: `preserve-model-v1`                                                            |
+| `promptCacheModes`            | list    | Values of `X-Codex-Router-Prompt-Cache`: `instructions`, `none`                                                    |
+| `dataPolicies`                | list    | Values of `X-Codex-Router-Data-Policy`: `deny`                                                                     |
+| `fallbackPolicies`            | list    | Values of `X-Codex-Router-Fallback`: `none`                                                                        |
+| `reports`                     | list    | Values of `X-Codex-Router-Report`: `provider`                                                                      |
+| `endpointPins`                | boolean | It knows `X-Codex-Router-Endpoints`                                                                                |
+| `thinkingBudgets`             | boolean | It knows `X-Codex-Router-Thinking-Budget`                                                                          |
+| `revisionPrecondition`        | boolean | It knows `X-Codex-Router-Revision`                                                                                 |
+| `generationLookup`            | boolean | It has `GET /v1/generations/<id>`                                                                                  |
+| `evidenceModes`               | list    | Modes of `POST /v1/evidence`: `check`, `judge`, `records`, `point`                                                 |
+| `evidenceKinds`               | list    | What its `battery.kind` may be: `unified`, `decision`                                                              |
+| `evidenceReasons`             | list    | Why `judge` holds an answer: `not_steady`, `not_shown`, `open`                                                     |
+| `decisionModels`              | list    | Models `POST /v1/decisions` takes: `openrouter/google/gemini-decision-2`, `openrouter/openai/gpt-6-luna-decisions` |
+| `trainingDeclarations`        | list    | Values of `training` in `GET /v1/models`                                                                           |
+| `modelTraining`               | string  | What those values mean, as a version: `training-v1`                                                                |
+| `thinkingOff`                 | object  | The `effort` that turns Claude's thinking off on Anthropic's API, and the `models` it does so for                  |
+| `providerIsolation`           | string  | The isolation rule, as a version: `session-v3`                                                                     |
+| `openrouterRejectionRecovery` | string  | What follows a request OpenRouter rejects, as a version: `completed-diagnostic-v1`                                 |
 
 - **`modelTraining`:** A later version may change what a value means; a new value alone does not.
 - **`providerIsolation`:** `session-v2` added Claude to the protected side. `session-v3` sends OpenRouter requests in protected sessions only to endpoints that do not collect data.
@@ -297,6 +299,93 @@ OpenRouter records which provider gave an answer only some seconds after the str
 - **HTTP 400 and 502:** The ID in the address is not validly encoded, or the lookup itself failed.
 - **When it asks:** Only on this request, with its own key, at most once every few seconds for each generation.
 - **What it keeps:** The ID, the provider and a time, in memory, for the last 50,000 generations and at most a day.
+
+---
+
+### Decisions
+
+`POST /v1/decisions` puts a question to a decision model, once, and hands its answer over untested. Such a model picks one of the options it is given and writes no text. Before a program acts on such an answer, [the evidence gate](#evidence) can test it: it asks the same model several times, and holds back what does not rest on its evidence.
+
+This asks where a parcel is, with two possible answers:
+
+```sh
+curl -s http://127.0.0.1:18766/v1/decisions \
+  -H "X-Codex-Router-Token: $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "openrouter/google/gemini-decision-2",
+    "state": "The parcel left on Monday. Nobody has received it.",
+    "questions": {
+      "parcel": {
+        "type": "choice",
+        "instructions": "Where is the parcel?",
+        "criteria": { "travelling": null, "delivered": null }
+      }
+    }
+  }'
+```
+
+The reply comes back as OpenRouter sent it, in this shape. Each answer stands under the name the question had:
+
+```json
+{
+  "id": "gen-dec-1766490000-abc",
+  "model": "google/gemini-decision-2-20261215",
+  "provider": "Google",
+  "answers": {
+    "parcel": { "type": "choice", "choice": "travelling", "probabilities": { "travelling": 0.97, "delivered": 0.03 } }
+  },
+  "usage": { "input_tokens": 41, "output_tokens": 0, "cost": 0.000041 }
+}
+```
+
+`choice` is the option the model picked, and `usage.cost` is in US dollars. `probabilities` says how sure it was of each option, where the provider gives it. Read the `type` of an answer first: OpenRouter puts `refusal` there when the provider declined that question.
+
+#### The body of a question
+
+The body is the one [OpenRouter's decisions API](https://openrouter.ai/docs/guides/features/decisions-schema.md) takes, of up to 64 MiB. The router reads two of its fields:
+
+| Field      | Type             | What the router does with it                                                                   |
+| ---------- | ---------------- | ---------------------------------------------------------------------------------------------- |
+| `model`    | string, required | Takes `openrouter/google/gemini-decision-2` and `openrouter/openai/gpt-6-luna-decisions` alone |
+| `provider` | object or null   | Adds `data_collection: "deny"`, and refuses any other value there                              |
+
+- **Every other field** goes on to OpenRouter, such as `state` and `questions`, which can hold several questions under names of your own. An option may have a description in place of `null`; with `null`, the model sees its name alone.
+- **The endpoint** can be left open, and OpenRouter then picks one. To name it, send `X-Codex-Router-Endpoints`, which allows no other, or `provider.order`, but not both. A request with neither the header nor a `provider` gets the operator's own order for that model, if there is one.
+- **Always on OpenRouter:** Both models run there, OpenAI's too, whichever keys the router has.
+- **Written again on the way:** The router reads the JSON and writes it anew, and two things can change. Options whose names are whole numbers move ahead of the others, the lowest first. A number beyond 2^53 loses digits, so send it as text.
+- **Headers:** `X-Codex-Router-Prompt-Cache`, `X-Codex-Router-Report` and `X-Codex-Router-Thinking-Budget` ask for what this address cannot do, and are refused. The data policy and the fallback header are taken, and ask for what holds here anyway. A call belongs to no session.
+
+`GET /v1/models` does not list these models, since they can answer nothing but such questions. A router without `capabilities.decisionModels` has no such address, and answers HTTP 404 there.
+
+#### What holds for a call
+
+- **Enforced:** One request makes at most one call, to the model it names. The router never repeats it, and never moves it to another model or route.
+- **Enforced too:** A model that the router's operator lists as training on its inputs is refused.
+- **Left to OpenRouter:** It may try a second endpoint of the same model, unless you name one in the header.
+- **Requested from OpenRouter:** An endpoint that does not collect data, and the endpoint you name. The reply's own `provider` says who answered. Where no endpoint fits, the call fails, and nothing is asked without the rule.
+- **Not checked:** The answer. The router does not read it, and a high probability is the model's own word.
+
+A reply is passed on only when it has arrived whole. Hanging up before that cancels the call, and the provider may still bill it.
+
+#### Errors of a question
+
+| HTTP | `error.code`         | Means                                                                                     |
+| ---- | -------------------- | ----------------------------------------------------------------------------------------- |
+| 400  | `decisions_request`  | The body or a header is not as described here                                             |
+| 400  | `decisions_model`    | The model is not one of the two; ask any other at `POST /v1/responses`                    |
+| 409  | `data_policy`        | The operator lists the model as one that trains on its inputs                             |
+| 413  | `decisions_request`  | The body is over 64 MiB                                                                   |
+| 502  | `openrouter_refused` | OpenRouter refused for good: the key, the credits, or no endpoint that fits               |
+| 502  |                      | The connection to OpenRouter failed, or its reply broke off; the call may still be billed |
+| 503  | `decisions_model`    | The router has no OpenRouter key                                                          |
+
+`openrouter_refused` comes with two more keys, and asking again would not help until the cause is gone:
+
+- **`reason`:** `data_policy` when every endpoint left collects data; `guardrail` when your OpenRouter settings block the model. Otherwise it is OpenRouter's own word, or its status, such as `http_402` for spent credits.
+- **`status`:** The HTTP status OpenRouter gave.
+
+Any other error passes through with OpenRouter's status, its `retry-after` and its body, a rate limit for example. The `error.code` there is a number, and the router's own is a word. A rate limit, a server error or a failed connection is worth sending again; any other is not.
 
 ---
 
@@ -514,7 +603,7 @@ For `lines`, name fewer `kinds` in each call and make several. Every call still 
 
 ### What stays the same
 
-Other programs rely on these, so a later version adds to them, and never renames or removes one. They are the request headers and their values, the keys of `/health`, the values of `training`, `GET /v1/generations/<id>`, and the body, replies and codes of `POST /v1/evidence`.
+Other programs rely on these, so a later version adds to them, and never renames or removes one. They are the request headers and their values, the keys of `/health`, the values of `training`, `GET /v1/generations/<id>`, and the body, replies and codes of `POST /v1/evidence` and `POST /v1/decisions`.
 
 - **New keys can appear** in any reply, so a program passes over a key it does not know.
 - **An older router** lacks what came later. `capabilities` says what the running one has, and a missing key there means that it does not have it.

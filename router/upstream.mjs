@@ -52,7 +52,8 @@ export const openaiApiTarget = {
 };
 
 // OpenRouter's address for its decision models, which pick one of the options a
-// request names and write nothing. The evidence gate alone asks them.
+// request names and write nothing. The evidence gate asks them, and so does one
+// plain call at POST /v1/decisions; no other request goes there.
 export const decisionsTarget = {
   provider: 'openrouter',
   hostname: 'openrouter.ai',
@@ -195,6 +196,26 @@ export function upstreamHeaders(requestHeaders, provider, bodyLength, keys = nul
     throw error;
   }
   return headers;
+}
+
+// What of a provider's headers goes on to the caller: all but those of the connection itself.
+export function responseHeaders(headers) {
+  const result = { ...headers };
+  for (const name of [
+    'connection',
+    'transfer-encoding',
+    'content-length',
+    'keep-alive',
+    'proxy-authenticate',
+    'proxy-authorization',
+    'te',
+    'trailer',
+    'upgrade',
+    'set-cookie',
+  ]) {
+    delete result[name];
+  }
+  return result;
 }
 
 const upstreamTimeoutMs = 300000;

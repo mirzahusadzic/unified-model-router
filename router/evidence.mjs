@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { StringDecoder } from 'node:string_decoder';
 import { adaptForUpstream } from './adapt.mjs';
 import { messagesRequest } from './anthropic.mjs';
-import { sseEvents } from './common.mjs';
+import { sendJson, sseEvents } from './common.mjs';
 import { logEvent, modelCatalogFile } from './config.mjs';
 import {
   answerFormat,
@@ -26,17 +26,10 @@ import {
 } from './evidence-frame.mjs';
 import { alwaysOpen, carried, enough, judgeAnswers, neverSteady, stayedOpen, wanted } from './evidence-rules.mjs';
 import { openaiPrices, responseCost } from './openai-pricing.mjs';
-import { judgeRefusal } from './refusals.mjs';
+import { judgeRefusal, providerSaid, refusalReason } from './refusals.mjs';
 import { callerInstructions, chooseRoute, parseEndpoints } from './routing.mjs';
 import { finalEvent } from './served-by.mjs';
-import {
-  decisionsTarget,
-  openUpstream,
-  parseUpstreamError,
-  readUpstreamBody,
-  upstreamHeaders,
-  upstreamTrace,
-} from './upstream.mjs';
+import { decisionsTarget, openUpstream, readUpstreamBody, upstreamHeaders, upstreamTrace } from './upstream.mjs';
 
 export const evidenceModes = ['check', 'judge', 'records', 'point'];
 // What battery.kind may name: a model that writes its answer, or a decision
@@ -543,31 +536,13 @@ function readRefusal(test, status, body) {
   const judged = judgeRefusal({ provider, status, body, stay: true, openrouterKey: false, denied: true });
   if (judged.verdict === 'pass' || [408, 409, 425].includes(status))
     return { opening: `the provider answered HTTP ${status}`, failed: true };
-  const { errorCode } = parseUpstreamError(body);
-  let said;
-  try {
-    said = JSON.parse(body.toString('utf8')).error.message;
-  } catch {
-    // It gave no message to pass on.
-  }
-  const reason =
-    judged.reason ??
-    (judged.dataPolicy
-      ? 'data_policy'
-      : judged.modelBlocked
-        ? 'guardrail'
-        : judged.verdict === 'overflow'
-          ? 'context_length_exceeded'
-          : typeof errorCode === 'string'
-            ? errorCode
-            : `http_${status}`);
   return {
     refusal: {
       code: 'evidence_refused',
-      reason,
+      reason: refusalReason(judged, status, body),
       status,
       route: provider,
-      message: `The provider refused the test, and asking again would not change that${typeof said === 'string' ? `: ${said.slice(0, 300)}` : ''}`,
+      message: `The provider refused the test, and asking again would not change that${providerSaid(body)}`,
     },
   };
 }
@@ -966,11 +941,6 @@ function warnings({ frame, trials }) {
   return reworded?.body === trials[0].body
     ? ['presentation rewords the question alone, so its trial says nothing about the evidence']
     : [];
-}
-
-function sendJson(response, status, value) {
-  response.writeHead(status, { 'content-type': 'application/json' });
-  response.end(JSON.stringify(value));
 }
 
 // Answers one request at the gate. A test that cannot run gets an HTTP error

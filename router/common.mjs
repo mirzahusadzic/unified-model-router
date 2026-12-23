@@ -6,6 +6,15 @@ export function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+export function sendJson(response, status, value) {
+  if (response.headersSent) {
+    response.end();
+    return;
+  }
+  response.writeHead(status, { 'content-type': 'application/json' });
+  response.end(JSON.stringify(value));
+}
+
 export const contextOverflowPattern =
   /context[ _-]?(?:length|window)|maximum context|too many tokens|prompt is too long/i;
 

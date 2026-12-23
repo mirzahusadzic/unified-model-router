@@ -17,7 +17,9 @@ Each change is a **trial**. The part of a request that lists the question, the e
 
 ### When to use it
 
-Use it where a program is about to act on a model's answer. Everywhere else, `POST /v1/responses` carries the answer as before, and nothing about it changes. The gate has an address of its own, `POST /v1/evidence`, and four modes:
+Use it where a program is about to act on a model's answer. Everywhere else one plain call is enough, and nothing about it changes: `POST /v1/responses` for a model that writes, and [`POST /v1/decisions`](api.md#decisions) for one that picks an option.
+
+The gate has an address of its own, `POST /v1/evidence`, and four modes:
 
 | Mode      | Gives                                                                                               | For                    |
 | --------- | --------------------------------------------------------------------------------------------------- | ---------------------- |

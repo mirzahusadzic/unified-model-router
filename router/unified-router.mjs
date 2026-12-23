@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { thinkingOffModels } from './anthropic.mjs';
-import { isObject, routerRevision as sourceRevision } from './common.mjs';
+import { isObject, routerRevision as sourceRevision, sendJson } from './common.mjs';
 import { envFile, host, logEvent, modelCatalogFile, port, rejectedRequestDir, routerToken } from './config.mjs';
 import {
   holdAnthropicRoute,
@@ -16,6 +16,7 @@ import {
   trainingDeclaration,
   trainingDeclarations,
 } from './sessions.mjs';
+import { decisionModels, serveDecision } from './decisions.mjs';
 import { evidenceKinds, evidenceModes, evidenceReasons, maxEvidenceBytes, serveEvidence } from './evidence.mjs';
 import { costStream } from './openai-pricing.mjs';
 import { judgeRefusal, judgesStatus, refusesModelAlone, streamedRefusal } from './refusals.mjs';
@@ -30,6 +31,7 @@ import {
   openrouterTarget,
   parseUpstreamError,
   readUpstreamBody,
+  responseHeaders,
   routeFor,
   upstreamHeaders,
   upstreamModelFor,
@@ -39,6 +41,8 @@ import {
 } from './upstream.mjs';
 import { openRouterStream, runWebSearch, webSearchEffort } from './web-search.mjs';
 import { adaptForUpstream, prepareOpenRouterRecovery } from './adapt.mjs';
+
+export { sendJson };
 
 const maxBodyBytes = 64 * 1024 * 1024;
 const routerRevision = sourceRevision(fileURLToPath(import.meta.url));
@@ -75,34 +79,6 @@ function validRequest(body) {
           (isObject(body.text.format) &&
             (body.text.format.type == null || typeof body.text.format.type === 'string')))))
   );
-}
-
-function responseHeaders(headers) {
-  const result = { ...headers };
-  for (const name of [
-    'connection',
-    'transfer-encoding',
-    'content-length',
-    'keep-alive',
-    'proxy-authenticate',
-    'proxy-authorization',
-    'te',
-    'trailer',
-    'upgrade',
-    'set-cookie',
-  ]) {
-    delete result[name];
-  }
-  return result;
-}
-
-export function sendJson(response, status, value) {
-  if (response.headersSent) {
-    response.end();
-    return;
-  }
-  response.writeHead(status, { 'content-type': 'application/json' });
-  response.end(JSON.stringify(value));
 }
 
 function payloadHash(body) {
@@ -332,6 +308,8 @@ const server = http.createServer((request, response) => {
         evidenceModes,
         evidenceKinds,
         evidenceReasons,
+        // The models POST /v1/decisions asks.
+        decisionModels,
       },
     });
     return;
@@ -392,9 +370,11 @@ const server = http.createServer((request, response) => {
     return;
   }
 
-  // The evidence gate has an address of its own; see evidence.mjs.
+  // The evidence gate has an address of its own, and so has one plain call to a
+  // decision model; see evidence.mjs and decisions.mjs.
   const evidence = request.url === '/v1/evidence';
-  if (request.method !== 'POST' || !(evidence || ['/responses', '/v1/responses'].includes(request.url))) {
+  const decision = request.url === '/v1/decisions';
+  if (request.method !== 'POST' || !(evidence || decision || ['/responses', '/v1/responses'].includes(request.url))) {
     sendJson(response, 404, { error: { message: `Unsupported route: ${request.method} ${request.url}` } });
     return;
   }
@@ -419,6 +399,12 @@ const server = http.createServer((request, response) => {
         });
         return;
       }
+      if (decision) {
+        sendJson(response, 413, {
+          error: { code: 'decisions_request', message: 'A decision model is asked with a body of up to 64 MiB' },
+        });
+        return;
+      }
       // Codex would retry a 413 with the same bytes; compaction makes the thread smaller.
       sendContextOverflow(
         response,
@@ -437,6 +423,10 @@ const server = http.createServer((request, response) => {
     const rawBody = Buffer.concat(chunks);
     if (evidence) {
       void serveEvidence({ request, response, requestId, requestInfo, rawBody, revision: routerRevision });
+      return;
+    }
+    if (decision) {
+      serveDecision({ request, response, requestId, requestInfo, rawBody });
       return;
     }
     let parsed;

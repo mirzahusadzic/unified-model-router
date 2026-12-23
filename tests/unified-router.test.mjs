@@ -32,7 +32,8 @@ process.env.CODEX_ROUTER_TOKEN = 'a'.repeat(64);
 process.env.CODEX_ROUTER_PORT = '18766';
 process.env.CODEX_ROUTER_LOG_LEVEL = 'info';
 // OpenAI and Claude models listed here keep their protected side.
-process.env.CODEX_ROUTER_TRAINING_MODELS = 'vendor/trains,openai/gpt-6.2-sol,anthropic/claude-sonnet-5.5,gpt-6-astra';
+process.env.CODEX_ROUTER_TRAINING_MODELS =
+  'vendor/trains,openai/gpt-6.2-sol,anthropic/claude-sonnet-5.5,gpt-6-astra,google/gemini-decision-2';
 // Absent until a test writes it, so no test reads a real Codex catalog.
 const modelCatalog = join(routerHome, 'models.json');
 process.env.CODEX_MODEL_CATALOG = modelCatalog;
@@ -377,6 +378,20 @@ test('routing capabilities and implementation revision are discoverable; unknown
   const result = await exchange(JSON.stringify({ model: 'deepseek/example' }), { 'x-codex-routing-policy': 'typo' });
   assert.equal(result.status, 400);
   assert.equal(forwarded.length, count);
+});
+
+test('a decision model the operator lists as training on its inputs is refused at its own address', async () => {
+  const count = forwarded.length;
+  const url = '/v1/decisions';
+  const question = { state: 'Synthetic', questions: { sure: { type: 'noul' } } };
+  const gemini = JSON.stringify({ model: 'openrouter/google/gemini-decision-2', ...question });
+  const refused = await exchange(gemini, {}, { url });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.error.code, 'data_policy');
+  assert.equal(forwarded.length, count);
+  const luna = JSON.stringify({ model: 'openrouter/openai/gpt-6-luna-decisions', ...question });
+  assert.equal((await exchange(luna, {}, { url })).status, 200);
+  assert.equal(forwarded.length, count + 1);
 });
 
 test('revision preconditions reject stale or malformed revisions before either upstream', async () => {

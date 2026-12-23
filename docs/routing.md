@@ -243,14 +243,15 @@ On Anthropic's API, Claude 5.6 can fail to match a schema. The response then end
 
 The router binds only to `127.0.0.1`, and Codex's ChatGPT credentials go only to Codex's own backend, never to OpenRouter, Anthropic or OpenAI's API. Logs never include request or response bodies, authorization headers, or API keys; see [Structured logs](operations.md#structured-logs).
 
-| Requests to                                                         | Endpoint                                          | Credential                 |
-| ------------------------------------------------------------------- | ------------------------------------------------- | -------------------------- |
-| Native OpenAI models                                                | `https://chatgpt.com/backend-api/codex/responses` | Codex's own authentication |
-| OpenRouter                                                          | `https://openrouter.ai/api/v1/responses`          | The OpenRouter key         |
-| Claude on Anthropic's API                                           | `https://api.anthropic.com/v1/messages`           | The Anthropic key          |
-| OpenAI's models on OpenAI's API                                     | `https://api.openai.com/v1/responses`             | The OpenAI API key         |
-| OpenRouter's price list, for those responses' cost                  | `https://openrouter.ai/api/v1/models`             | None                       |
-| OpenRouter's record of a generation, for `GET /v1/generations/<id>` | `https://openrouter.ai/api/v1/generation`         | The OpenRouter key         |
+| Requests to                                                                  | Endpoint                                          | Credential                 |
+| ---------------------------------------------------------------------------- | ------------------------------------------------- | -------------------------- |
+| Native OpenAI models                                                         | `https://chatgpt.com/backend-api/codex/responses` | Codex's own authentication |
+| OpenRouter                                                                   | `https://openrouter.ai/api/v1/responses`          | The OpenRouter key         |
+| OpenRouter's decision models, for `POST /v1/decisions` and the evidence gate | `https://openrouter.ai/api/v1/decisions`          | The OpenRouter key         |
+| Claude on Anthropic's API                                                    | `https://api.anthropic.com/v1/messages`           | The Anthropic key          |
+| OpenAI's models on OpenAI's API                                              | `https://api.openai.com/v1/responses`             | The OpenAI API key         |
+| OpenRouter's price list, for those responses' cost                           | `https://openrouter.ai/api/v1/models`             | None                       |
+| OpenRouter's record of a generation, for `GET /v1/generations/<id>`          | `https://openrouter.ai/api/v1/generation`         | The OpenRouter key         |
 
 The keys and the token stay in private files:
 
@@ -266,7 +267,7 @@ Requests are checked before anything is forwarded:
 
 - **Local token:** Codex sends it through its provider `http_headers` setting, and the router removes it before forwarding. Model requests and model listings need it; the health endpoint does not.
 - **Origin and headers:** The router rejects browser origins, unexpected Host headers, non-JSON model requests, and model names over 256 characters; per-provider header allowlists keep unrelated credentials from being forwarded.
-- **Size:** Request bodies are limited to 64 MiB; a larger one ends with `context_length_exceeded`, so Codex compacts the thread. The evidence gate takes up to 4 MiB. This is a local single-user service, not a shared network gateway.
+- **Size:** Request bodies are limited to 64 MiB; a larger one ends with `context_length_exceeded`, so Codex compacts the thread. The evidence gate takes up to 4 MiB. At `POST /v1/decisions`, a larger one gets HTTP 413. This is a local single-user service, not a shared network gateway.
 
 The verifier checks the installation against this repository:
 

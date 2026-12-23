@@ -225,6 +225,13 @@ logs | jq -c 'select(.event == "anthropic.refused")
 | Why did a call bring no answer? | `evidence.call_refused`: the HTTP status, the trial, and the provider's request ID                                                                                                                                                                                                                                     |
 | Why did a test not begin?       | `request.finished` with `path` `/v1/evidence` and its status; the reply names the cause. `evidence.failed` is a fault of the router                                                                                                                                                                                    |
 
+##### Decision models
+
+| To find out                                    | Look for                                                                                                                                         |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| What became of a call at `POST /v1/decisions`? | `upstream.response_started`: OpenRouter's status and its generation ID; never the question or the answer. Such a call has no `request.forwarded` |
+| Why did it end in HTTP 502?                    | `openrouter.refused`: `status`, `dataPolicy` and `modelBlocked`; `upstream.error`: the connection failed, or the reply broke off                 |
+
 ##### Sessions
 
 | To find out                              | Look for                                                                                                                                                                                                                                                                                                                                                |
