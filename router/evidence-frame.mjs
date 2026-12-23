@@ -364,19 +364,40 @@ export function hashFrame(frame) {
   return { hash: digest(frame), seed: BigInt(`0x${digest(asked).slice(0, 16)}`) };
 }
 
+// The bytes a text takes inside a request.
+const jsonBytes = text => Buffer.byteLength(JSON.stringify(text)) - 2;
+
+const asWritten = text => text;
+
+// The bytes of each trial's text in a request, told from what it cuts. The text
+// is every line it keeps with a line break after it, then the dashes and the
+// question; where it keeps none, one break is left.
+function trialBytes({ inputs: [question], body: { spans } }, trials) {
+  const lineEnd = jsonBytes('\n');
+  const sizes = new Map();
+  const sized = reword => {
+    if (!sizes.has(reword)) {
+      const lines = new Map(spans.map(({ id, text }) => [id, jsonBytes(reword(text)) + lineEnd]));
+      const whole = [...lines.values()].reduce((sum, bytes) => sum + bytes, jsonBytes(`\n---\n\n${reword(question.text)}`));
+      sizes.set(reword, { lines, whole });
+    }
+    return sizes.get(reword);
+  };
+  return trials.map(({ cut, reword }) => {
+    const { lines, whole } = sized(reword);
+    return cut.reduce((bytes, id) => bytes - lines.get(id), whole) + (cut.length === spans.length ? lineEnd : 0);
+  });
+}
+
 // The trials of a checked frame, in their order. Each has its id, what it cuts,
 // and the text a model is asked; `body` and `prompt` are the hashes Gadfly's
-// records name them by.
-export function planTrials(frame) {
+// records name them by. `accept` sees the bytes of each text before one is
+// built, and may refuse them.
+export function planTrials(frame, accept = () => {}) {
   const { hash, seed } = hashFrame(frame);
   const { interventions, anchors, inputs: [question], body: { spans } } = frame;
-  const trial = (id, { cut = [], reword = text => text } = {}) => {
-    const gone = new Set(cut);
-    const kept = spans.filter(span => !gone.has(span.id)).map(span => [span.id, reword(span.text)]);
-    const text = `${kept.map(([, line]) => line).join('\n')}\n\n---\n\n${reword(question.text)}`;
-    return { id, cut, body: digest(kept), prompt: digest(text), text };
-  };
-  const trials = [
+  const trial = (id, { cut = [], reword = asWritten } = {}) => ({ id, cut, reword });
+  const declared = [
     trial('baseline'),
     ...(interventions.repeat ? [trial('repeat')] : []),
     trial('ablation', { cut: anchors }),
@@ -385,6 +406,13 @@ export function planTrials(frame) {
     ...(interventions.bypass ? [trial('bypass', { cut: interventions.bypass })] : []),
     ...(interventions.control ? [trial('control', { cut: interventions.control })] : []),
   ];
+  accept(trialBytes(frame, declared));
+  const trials = declared.map(({ id, cut, reword }) => {
+    const gone = new Set(cut);
+    const kept = spans.filter(span => !gone.has(span.id)).map(span => [span.id, reword(span.text)]);
+    const text = `${kept.map(([, line]) => line).join('\n')}\n\n---\n\n${reword(question.text)}`;
+    return { id, cut, body: digest(kept), prompt: digest(text), text };
+  });
   return { hash, trials };
 }
 

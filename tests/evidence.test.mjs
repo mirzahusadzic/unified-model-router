@@ -611,6 +611,34 @@ test('evidence: a missing key is named before any call', async () => {
   }
 });
 
+// A long document in a hundred trials takes hundreds of megabytes once written out.
+test('evidence: a test too large to send is refused before its texts are built, with the size it needs', async t => {
+  const spans = [...frame.body.spans, ...Array.from({ length: 60 }, (_, at) => ({ id: `more-${at}`, kind: 'rule', text: `Line ${at}: \"é\" 𝒳\t${'word '.repeat(at)}` }))];
+  const all = spans.map(({ id }) => id);
+  const { join: original } = Array.prototype;
+  let built = 0;
+  t.after(() => { Array.prototype.join = original; });
+  Array.prototype.join = function count(...args) {
+    if (args[0] === '\n') built += 1;
+    return Reflect.apply(original, this, args);
+  };
+  for (const [battery, more] of [
+    [luna, { sham: { draws: 5 }, presentation: { line: 'row', library: 'reading room' }, control: ['rule', 'more-7'] }],
+    [luna, { bypass: all }],
+    [claudeFrame.battery, { sham: { draws: 5 } }],
+    [{ kind: 'unified', model: 'deepseek/deepseek-v4.1-flash-1017', reasoning: 'none', endpoints: ['deepinfra/fp8'] }, {}],
+  ]) {
+    const large = { ...frame, battery, body: { spans }, interventions: { ...frame.interventions, ...more } };
+    const { status: taken, last: { inputBytes } } = await ask({ mode: 'check', frame: large });
+    assert.equal(taken, 200);
+    built = 0;
+    const { status, last: { error } } = await ask({ mode: 'check', frame: large, limits: { inputBytes: inputBytes - 1 } });
+    assert.deepEqual([status, error.code, error.limit, error.needed], [400, 'evidence_limit', 'inputBytes', inputBytes]);
+    assert.equal(built, 0);
+    assert.equal((await ask({ mode: 'check', frame: large, limits: { inputBytes } })).status, 200);
+  }
+});
+
 test('evidence: a limit reached on the way ends the test by its name', async () => {
   answer = call => call.send(ended(labelled('no'), { usage: { output_tokens: 513 } }));
   const spent = await judge();

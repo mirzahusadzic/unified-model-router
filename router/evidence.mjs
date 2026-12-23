@@ -222,15 +222,25 @@ function checkCalls(needed, { calls }) {
   if (needed > calls) refuse('evidence_limit', `The test needs ${needed} calls, and limits.calls allows ${calls}`, { limit: 'calls', needed });
 }
 
+function checkBytes(needed, { inputBytes }) {
+  if (needed > inputBytes) refuse('evidence_limit', `The test sends ${needed} bytes, and limits.inputBytes allows ${inputBytes}`, { limit: 'inputBytes', needed });
+}
+
 // What a frame's test asks: the calls of every trial, each read for its label.
-function planJudging(frame, limits) {
+function planJudging(frame, limits, route) {
   const { standing: { quorum }, interventions: { sham }, observe: { instruction } } = frame;
-  // A frame that declares too many shams is refused before they are drawn.
+  const { schema } = answerFormat(frame);
+  // A frame that declares too many shams is refused before they are drawn, and
+  // one too large to send before its texts are built: a hundred trials of a long
+  // document would fill the memory every other request shares.
   checkCalls(quorum * (sham?.draws ?? 0), limits);
-  const { hash, trials } = planTrials(frame);
-  checkCalls(trials.length * quorum, limits);
+  const { hash, trials } = planTrials(frame, sizes => {
+    checkCalls(sizes.length * quorum, limits);
+    const around = Buffer.byteLength(onTheWire(trialBody({ frame, limits, route, instruction, schema }, { text: '-' }), route).text) - 1;
+    checkBytes(quorum * sizes.reduce((sum, bytes) => sum + around + bytes, 0), limits);
+  });
   return {
-    hash, trials, quorum, calls: trials.length * quorum, instruction, schema: answerFormat(frame).schema,
+    hash, trials, quorum, calls: trials.length * quorum, instruction, schema,
     read: text => readLabel(text, frame), open: alwaysOpen(frame, trials.map(({ id }) => id)), about: { hash, frame },
   };
 }
@@ -257,12 +267,10 @@ function prepareTest({ requestId, headers, rawBody, revision, requestInfo }) {
   const header = refusedHeaders.find(name => headers[name] !== undefined);
   if (header) refuse('evidence_request', `${header} would change what is asked without the frame saying so. Say it in the frame's battery.`);
   const route = chooseTestRoute({ requestId, headers, frame });
-  const test = { mode, frame, limits, route, ...(pointed ? planPointing(pointed) : planJudging(frame, limits)) };
+  const test = { mode, frame, limits, route, ...(pointed ? planPointing(pointed) : planJudging(frame, limits, route)) };
   for (const trial of test.trials) trial.sent = trialBody(test, trial);
   test.inputBytes = checkSent(test);
-  if (test.inputBytes > limits.inputBytes) {
-    refuse('evidence_limit', `The test sends ${test.inputBytes} bytes, and limits.inputBytes allows ${limits.inputBytes}`, { limit: 'inputBytes', needed: test.inputBytes });
-  }
+  checkBytes(test.inputBytes, limits);
   try {
     test.headers = length => upstreamHeaders({ accept: 'text/event-stream' }, route.target.provider, length);
     test.headers(0);
