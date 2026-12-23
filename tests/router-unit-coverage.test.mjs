@@ -714,6 +714,8 @@ test('anthropic stream reports thinking drops, skips bad events, and fails overs
 test('anthropic refusals map statuses with and without parseable bodies', () => {
   assert.equal(anthropic.anthropicRefusal(401, Buffer.from(JSON.stringify({ error: { type: 'authentication_error' } }))), 'authentication_error');
   assert.equal(anthropic.anthropicRefusal(403, Buffer.from('not json')), 'http_403');
+  // An empty type names nothing, and an empty reason would read as no refusal.
+  assert.equal(anthropic.anthropicRefusal(401, Buffer.from(JSON.stringify({ error: { type: '' } }))), 'http_401');
   assert.equal(anthropic.anthropicRefusal(429, Buffer.from(JSON.stringify({ error: { type: 'rate_limit', details: { error_code: 'enforced_spend_limit_reached' } } }))), 'enforced_spend_limit_reached');
   assert.equal(anthropic.anthropicRefusal(429, Buffer.from(JSON.stringify({ error: { type: 'rate_limit' } }))), null);
   assert.equal(anthropic.anthropicRefusal(400, Buffer.from(JSON.stringify({ error: { message: 'credit balance too low' } }))), 'billing');

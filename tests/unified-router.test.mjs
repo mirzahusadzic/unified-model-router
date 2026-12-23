@@ -3567,9 +3567,9 @@ test('after a native OpenAI or Claude model, OpenRouter requests go only to endp
 });
 
 test('a model the OpenRouter guardrails block is reported as blocked, not as a data policy a new thread would lift', async t => {
-  const refusal = reasons => ({ status: 404, body: JSON.stringify({ error: { code: 404,
+  const refusal = (reasons, endpoints) => ({ status: 404, body: JSON.stringify({ error: { code: 404,
     message: '0 endpoints out of 5 requested are available matching your guardrail restrictions and data policy.',
-    metadata: { input_endpoint_count: 5, ineligibility_reasons: reasons } } }) });
+    metadata: { input_endpoint_count: endpoints, ineligibility_reasons: reasons } } }) });
   const model = { reason: 'model-ignored-by-guardrail', endpoint_count: 5 };
   const provider = { reason: 'provider-not-allowed-by-guardrail', endpoint_count: 5 };
   const deny = { 'x-codex-router-data-policy': 'deny' };
@@ -3579,8 +3579,10 @@ test('a model the OpenRouter guardrails block is reported as blocked, not as a d
     // The deny can be what left out the endpoints these guardrails allow, so a new thread can still help.
     [[provider], deny, 'openrouter-data-policy', /do not collect data/, { dataPolicy: true, modelBlocked: false }],
     [[{ ...model, endpoint_count: 4 }], deny, 'openrouter-data-policy', /do not collect data/, { dataPolicy: true, modelBlocked: false }],
+    // Without both counts, nothing says that the guardrail covers every endpoint.
+    [[{ reason: model.reason }], deny, 'openrouter-data-policy', /do not collect data/, { dataPolicy: true, modelBlocked: false }, undefined],
   ];
-  mockUpstreamSequence(t, cases.map(([reasons]) => refusal(reasons)));
+  mockUpstreamSequence(t, cases.map(([reasons, , , , , endpoints = reasons.at(-1).endpoint_count && 5]) => refusal(reasons, endpoints)));
   for (const [, headers, name, text, logged] of cases) {
     const refused = await exchangeRaw(JSON.stringify({ model: 'openrouter/vendor/model', stream: true, input: 'Hello' }), headers);
     assert.equal(refused.status, 200);
@@ -5457,6 +5459,7 @@ const refusalBodies = {
   413: [413, { type: 'request_too_large', message: 'too large' }],
   429: [429, { type: 'rate_limit_error', message: 'slow down' }],
   '429 spent': [429, { type: 'insufficient_quota', code: 'insufficient_quota', message: 'quota', details: { error_code: 'enforced_spend_limit_reached' } }],
+  '401 tokens': [401, { type: 'authentication_error', code: 'invalid_api_key', message: 'invalid key; the context window was not read' }],
   '429 tokens': [429, { type: 'rate_limit_error', message: 'Too many tokens, please wait before trying again.' }],
   500: [500, { type: 'api_error', message: 'broken' }],
 };
@@ -5511,6 +5514,7 @@ const refusalAnswers = {
     '400 overflow': 'HTTP 400',
     '400 billing': 'HTTP 400',
     401: ['moved, answered (invalid_api_key)', 'HTTP 502 (invalid_api_key)', 'moved, answered (invalid_api_key)', 'HTTP 502 (invalid_api_key)'],
+    '401 tokens': ['moved, answered (invalid_api_key)', 'HTTP 502 (invalid_api_key)', 'moved, answered (invalid_api_key)', 'HTTP 502 (invalid_api_key)'],
     402: 'HTTP 402',
     403: ['moved, answered (permission_error)', 'HTTP 502 (permission_error)', 'moved, answered (permission_error)', 'HTTP 502 (permission_error)'],
     404: ['moved, answered (not_found_error)', 'HTTP 502 (not_found_error)', 'moved, answered (not_found_error)', 'HTTP 502 (not_found_error)'],
@@ -5526,6 +5530,7 @@ const refusalAnswers = {
     '400 overflow': 'context_length_exceeded',
     '400 billing': ['moved, answered (billing)', 'HTTP 502 (billing)', 'moved, answered (billing)', '"Anthropic\'s API refused" (billing)'],
     401: ['moved, answered (authentication_error)', 'HTTP 502 (authentication_error)', 'moved, answered (authentication_error)', '"Anthropic\'s API refused" (authentication_error)'],
+    '401 tokens': ['moved, answered (authentication_error)', 'HTTP 502 (authentication_error)', 'moved, answered (authentication_error)', '"Anthropic\'s API refused" (authentication_error)'],
     402: ['moved, answered (http_402)', 'HTTP 502 (http_402)', 'moved, answered (http_402)', '"Anthropic\'s API refused" (http_402)'],
     403: ['moved, answered (permission_error)', 'HTTP 502 (permission_error)', 'moved, answered (permission_error)', '"Anthropic\'s API refused" (permission_error)'],
     404: ['moved, answered (not_found_error)', 'HTTP 502 (not_found_error)', 'moved, answered (not_found_error)', '"Anthropic\'s API refused" (not_found_error)'],
@@ -5541,6 +5546,7 @@ const refusalAnswers = {
     '400 overflow': 'context_length_exceeded',
     '400 billing': ['moved, server_error (billing)', 'anthropic_refused (billing)', 'moved, server_error (billing)', '"Anthropic\'s API refused" (billing)'],
     401: ['moved, server_error (authentication_error)', 'anthropic_refused (authentication_error)', 'moved, server_error (authentication_error)', '"Anthropic\'s API refused" (authentication_error)'],
+    '401 tokens': ['moved, server_error (authentication_error)', 'anthropic_refused (authentication_error)', 'moved, server_error (authentication_error)', '"Anthropic\'s API refused" (authentication_error)'],
     402: ['moved, server_error (http_402)', 'anthropic_refused (http_402)', 'moved, server_error (http_402)', '"Anthropic\'s API refused" (http_402)'],
     403: ['moved, server_error (permission_error)', 'anthropic_refused (permission_error)', 'moved, server_error (permission_error)', '"Anthropic\'s API refused" (permission_error)'],
     404: ['moved, server_error (not_found_error)', 'anthropic_refused (not_found_error)', 'moved, server_error (not_found_error)', '"Anthropic\'s API refused" (not_found_error)'],
@@ -5556,6 +5562,7 @@ const refusalAnswers = {
     '400 overflow': 'context_length_exceeded',
     '400 billing': '"OpenRouter rejected"',
     401: '"OpenRouter refused"',
+    '401 tokens': '"OpenRouter refused"',
     402: '"OpenRouter refused"',
     403: '"OpenRouter refused"',
     404: '"OpenRouter refused"',
@@ -5571,6 +5578,7 @@ const refusalAnswers = {
     '400 overflow': 'context_length_exceeded',
     '400 billing': '"The web search ran, but OpenRouter rejected"',
     401: '"OpenRouter refused"',
+    '401 tokens': '"OpenRouter refused"',
     402: '"OpenRouter refused"',
     403: '"OpenRouter refused"',
     404: '"OpenRouter refused"',

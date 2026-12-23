@@ -25,10 +25,11 @@ const openaiRefusedError = (reason, stay) => ({ code: 'openai_refused', reason,
 // OpenRouter's 404 speaks of guardrails and data policy together; its reasons
 // say whether a guardrail blocks the model itself, on every endpoint. A block
 // on providers alone can still come from the deny, which left the others out.
+// Without both counts nothing says how many endpoints it covers.
 function guardrailBlocksModel(body) {
   try {
     const { input_endpoint_count: endpoints, ineligibility_reasons: reasons } = JSON.parse(body.toString('utf8')).error.metadata;
-    return reasons.some(({ reason, endpoint_count: excluded }) => reason === 'model-ignored-by-guardrail' && excluded === endpoints);
+    return reasons.some(({ reason, endpoint_count: excluded }) => reason === 'model-ignored-by-guardrail' && Number.isInteger(excluded) && excluded === endpoints);
   } catch {
     return false;
   }
@@ -52,8 +53,8 @@ export const refusesModelAlone = status => status === 403 || status === 404;
 // carries the deny data policy, and `searched` one whose answer already
 // streams, after a router search.
 export function judgeRefusal({ provider, status, body, stay, openrouterKey, denied, searched = false }) {
-  // A rate limit can speak of too many tokens as well, and a smaller thread would not lift it.
-  const overflow = status === 413 || (status !== 429 && parseUpstreamError(body).contextOverflow);
+  // A refused key, spent credits or a rate limit can speak of tokens as well, and a smaller thread would lift none of them.
+  const overflow = status === 413 || (![401, 402, 403, 429].includes(status) && parseUpstreamError(body).contextOverflow);
   if (searched && overflow) return { verdict: 'overflow' };
   const openai = provider === 'openai-api';
   const reason = openai ? openaiRefusal(status, body) : provider === 'anthropic' ? anthropicRefusal(status, body) : null;

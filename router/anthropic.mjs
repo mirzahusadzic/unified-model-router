@@ -600,7 +600,7 @@ export function anthropicRefusal(status, body) {
   } catch {
     // Judged by the status alone.
   }
-  const type = typeof error?.type === 'string' ? error.type : null;
+  const type = typeof error?.type === 'string' && error.type !== '' ? error.type : null;
   if ([401, 402, 403, 404].includes(status)) return type ?? `http_${status}`;
   if (status === 429 && error?.details?.error_code === 'enforced_spend_limit_reached') return 'enforced_spend_limit_reached';
   if (status === 400 && /credit balance|usage limits/i.test(String(error?.message ?? ''))) return 'billing';
