@@ -14,8 +14,10 @@ import { logEvent, modelCatalogFile } from './config.mjs';
 import {
   answerFormat,
   FrameRefusal,
+  partTrial,
   planTrials,
   pointingSchema,
+  readChoice,
   readFrame,
   readLabel,
   readPointed,
@@ -27,9 +29,19 @@ import { openaiPrices, responseCost } from './openai-pricing.mjs';
 import { judgeRefusal } from './refusals.mjs';
 import { callerInstructions, chooseRoute, parseEndpoints } from './routing.mjs';
 import { finalEvent } from './served-by.mjs';
-import { openUpstream, parseUpstreamError, readUpstreamBody, upstreamHeaders, upstreamTrace } from './upstream.mjs';
+import {
+  decisionsTarget,
+  openUpstream,
+  parseUpstreamError,
+  readUpstreamBody,
+  upstreamHeaders,
+  upstreamTrace,
+} from './upstream.mjs';
 
 export const evidenceModes = ['check', 'judge', 'records', 'point'];
+// What battery.kind may name: a model that writes its answer, or a decision
+// model, which picks one of the frame's labels and writes nothing.
+export const evidenceKinds = ['unified', 'decision'];
 export const maxEvidenceBytes = 4 * 1024 * 1024;
 
 // Each limit a program may set, and what holds when it sets none.
@@ -56,6 +68,7 @@ const signOfLifeMs = 15_000;
 const maxAnswerBytes = ({ outputTokens }) => Math.max(1_000_000, 500 * outputTokens);
 const maxRawCharacters = 2_000;
 
+const isDecision = ({ battery }) => battery.kind === 'decision';
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 class Refusal extends Error {
@@ -102,9 +115,10 @@ function readRequest(rawBody) {
 
 // JavaScript moves a key such as "10" to the front of its object, so a field of
 // that name would not go out where the frame's hash has it.
+const isNumbered = key => /^(?:0|[1-9]\d*)$/.test(key);
 function numberedKey(value) {
   if (value === null || typeof value !== 'object') return undefined;
-  const own = isObject(value) ? Object.keys(value).find(key => /^(?:0|[1-9]\d*)$/.test(key)) : undefined;
+  const own = isObject(value) ? Object.keys(value).find(isNumbered) : undefined;
   return (
     own ??
     Object.values(value)
@@ -120,8 +134,10 @@ function numberedKey(value) {
 function checkBattery({ battery }) {
   const refuseFrame = message => refuse('evidence_frame', message);
   const notTaken = message => refuse('evidence_unsupported', message);
-  if (battery.kind !== 'unified')
-    notTaken(`battery.kind is "unified" here: the router asks the model itself, not ${JSON.stringify(battery.kind)}`);
+  if (!evidenceKinds.includes(battery.kind))
+    notTaken(
+      `battery.kind is "unified" or "decision" here: the router asks the model itself, not ${JSON.stringify(battery.kind)}`,
+    );
   if (battery.tools !== undefined)
     notTaken('battery.tools: the gate sends no tools, since what they return is not in the frame');
   if (battery.trainsOnInputs !== undefined)
@@ -170,9 +186,34 @@ function checkBattery({ battery }) {
   }
 }
 
+// A decision model is asked once for each form of the question, and picks a
+// label. Whatever it could not follow is refused by name, never left out.
+function checkDecision({ battery, standing, observe: { labels } }) {
+  const notTaken = message => refuse('evidence_unsupported', message);
+  if ((battery.reasoning ?? null) !== null)
+    notTaken('battery.reasoning: a decision model takes no level of thinking, so leave it out');
+  if ((battery.output ?? null) !== null)
+    notTaken('battery.output: a decision model picks a label and writes nothing, so leave it out');
+  if (standing.quorum !== 1)
+    notTaken(
+      'standing.quorum: a decision model is asked once for each form of the question, so quorum and agree are 1',
+    );
+  const numbered = labels.find(isNumbered);
+  if (numbered !== undefined)
+    notTaken(
+      `observe.labels has ${JSON.stringify(numbered)}: a label that is a whole number would not keep its place in the request`,
+    );
+}
+
 // Pointing has no hash to name a level of thinking by, and an answer format of
 // its own.
 function checkPointingBattery({ battery }) {
+  if (isDecision({ battery })) {
+    refuse(
+      'evidence_unsupported',
+      'battery.kind "decision": a decision model picks one label, and point asks about every line. Point with a "unified" model.',
+    );
+  }
   if ((battery.reasoning ?? null) === null) {
     refuse(
       'evidence_frame',
@@ -203,6 +244,12 @@ function chooseTestRoute({ requestId, headers, frame }) {
     refuse('evidence_model', 'ANTHROPIC_API_KEY is not configured for the Unified Model Router', { status: 503 });
   if (route.error) refuse(route.error.code, route.error.message, { ...route.error, status: route.status });
   const { provider } = route.target;
+  if (isDecision(frame) && provider !== 'openrouter') {
+    refuse(
+      'evidence_model',
+      `A decision model is asked through OpenRouter. Name it as openrouter/<vendor>/<model>, with exactly one endpoint under battery.endpoints, not ${model} alone.`,
+    );
+  }
   if (provider === 'openai') {
     refuse(
       'evidence_model',
@@ -217,15 +264,44 @@ function chooseTestRoute({ requestId, headers, frame }) {
   }
   if (provider === 'anthropic' && endpoints)
     refuse('evidence_model', "battery.endpoints names OpenRouter endpoints, and this model runs on Anthropic's API");
-  return { ...route, endpoint: endpoints?.[0] ?? null };
+  return { ...route, ...(isDecision(frame) ? { target: decisionsTarget } : {}), endpoint: endpoints?.[0] ?? null };
+}
+
+// The request a decision model is sent: the trial's lines as the state it
+// judges, and one question whose options are the frame's labels, by name alone.
+function decisionBody({ frame, route, instruction }, trial) {
+  const { lines, asked } = partTrial(frame, trial);
+  const { labels } = frame.observe;
+  return Buffer.from(
+    JSON.stringify({
+      model: route.upstreamModel,
+      state: lines,
+      questions: {
+        label: {
+          type: 'choice',
+          instructions: `${instruction}${asked}`,
+          criteria: Object.fromEntries(labels.map(label => [label, null])),
+        },
+      },
+      provider: { order: [route.endpoint], allow_fallbacks: false, data_collection: 'deny' },
+    }),
+  );
 }
 
 // The request a trial's calls send, shaped as the router shapes any other.
-function trialBody({ frame: { battery }, limits, route, instruction, schema }, { text }) {
+function trialBody(test, trial) {
+  if (isDecision(test.frame)) return decisionBody(test, trial);
+  const {
+    frame: { battery },
+    limits,
+    route,
+    instruction,
+    schema,
+  } = test;
   const body = {
     model: battery.model,
     instructions: instruction,
-    input: [{ role: 'user', content: [{ type: 'input_text', text }] }],
+    input: [{ role: 'user', content: [{ type: 'input_text', text: trial.text }] }],
     text: { format: { type: 'json_schema', name: 'observation', schema, strict: true } },
     max_output_tokens: limits.outputTokens,
     store: false,
@@ -257,14 +333,26 @@ function onTheWire(body, { target }) {
   return { text: JSON.stringify(message), effort: thinking === 'off' ? 'none' : message.output_config?.effort };
 }
 
+// A trial's text as its request holds it, in one piece, or for a decision model
+// in two: its lines, and its question.
+const wholeText = ({ text }) => [JSON.stringify(text).slice(1, -1)];
+const textInParts = frame => trial => {
+  const { lines, asked } = partTrial(frame, trial);
+  return [`"state":${JSON.stringify(lines)}`, JSON.stringify(asked).slice(1)];
+};
+
 // Refuses a plan in which a trial's request differs from the first question's by
 // anything but the trial's own text, or the repeat's by anything at all.
-export function checkOneChange(trials, sent) {
-  const around = trials.map(({ text }, index) => sent[index].split(JSON.stringify(text).slice(1, -1)));
+export function checkOneChange(trials, sent, piecesOf = wholeText) {
+  const around = trials.map((trial, index) => {
+    const pieces = piecesOf(trial);
+    const rest = pieces.reduce((parts, piece) => parts.flatMap(part => part.split(piece)), [sent[index]]);
+    return rest.length > pieces.length ? JSON.stringify(rest) : null;
+  });
   const holds = trials.every(
     ({ id, text }, index) =>
-      around[index].length > 1 &&
-      JSON.stringify(around[index]) === JSON.stringify(around[0]) &&
+      around[index] !== null &&
+      around[index] === around[0] &&
       (text === trials[0].text) === ['baseline', 'repeat'].includes(id),
   );
   if (!holds)
@@ -293,7 +381,7 @@ function checkSent({ mode, frame, trials, route, standing }) {
     }
     return text;
   });
-  if (mode !== 'point') checkOneChange(trials, sent);
+  if (mode !== 'point') checkOneChange(trials, sent, isDecision(frame) ? textInParts(frame) : wholeText);
   return standing.quorum * sent.reduce((sum, text) => sum + Buffer.byteLength(text), 0);
 }
 
@@ -330,10 +418,11 @@ function planJudging(frame, limits, route) {
   checkCalls(quorum * (sham?.draws ?? 0), limits);
   const { hash, trials } = planTrials(frame, sizes => {
     checkCalls(sizes.length * quorum, limits);
+    // A trial that keeps no line, less the bytes of its text.
+    const { asked: text } = partTrial(frame, { text: '' });
     const around =
-      Buffer.byteLength(
-        onTheWire(trialBody({ frame, limits, route, instruction, schema }, { text: '-' }), route).text,
-      ) - 1;
+      Buffer.byteLength(onTheWire(trialBody({ frame, limits, route, instruction, schema }, { text }), route).text) -
+      Buffer.byteLength(JSON.stringify(text).slice(1, -1));
     checkBytes(quorum * sizes.reduce((sum, bytes) => sum + around + bytes, 0), limits);
   });
   return {
@@ -378,6 +467,7 @@ function prepareTest({ requestId, headers, rawBody, revision, requestInfo }) {
   const { mode, frame, limits, pointed } = readRequest(rawBody);
   checkBattery(frame);
   if (pointed) checkPointingBattery(frame);
+  else if (isDecision(frame)) checkDecision(frame);
   requestInfo.model = frame.battery.model;
   const asked = callerInstructions(headers, frame.battery);
   if (asked.error) refuse('evidence_request', asked.error.message);
@@ -393,7 +483,8 @@ function prepareTest({ requestId, headers, rawBody, revision, requestInfo }) {
   test.inputBytes = checkSent(test);
   checkBytes(test.inputBytes, limits);
   try {
-    test.headers = length => upstreamHeaders({ accept: 'text/event-stream' }, route.target.provider, length);
+    const accept = isDecision(frame) ? 'application/json' : 'text/event-stream';
+    test.headers = length => upstreamHeaders({ accept }, route.target.provider, length);
     test.headers(0);
   } catch (error) {
     refuse('evidence_model', error.message, { status: error.statusCode });
@@ -485,6 +576,28 @@ function textDelta(block) {
   }
 }
 
+// What a decision model's reply comes to: one JSON object, with no stream. A
+// reply without an answer to the question brought nothing the model said.
+async function readDecision(test, body) {
+  let reply;
+  try {
+    reply = JSON.parse(body.toString('utf8'));
+  } catch {
+    return { opening: 'the reply is not JSON', failed: true };
+  }
+  const { model, usage, answers } = isObject(reply) ? reply : {};
+  // What a call cost is no count, though a price of nothing is a whole number.
+  const { cost, cost_details: parts, ...counts } = isObject(usage) ? usage : {};
+  const seen = {
+    usage: wholeCounts(counts),
+    served: servedBy(test, model),
+    cost: await costOf(test, { usage: { cost } }),
+  };
+  const answer = answers?.label;
+  if (!isObject(answer)) return { ...seen, opening: 'the reply has no answer to the question', failed: true };
+  return { ...seen, raw: JSON.stringify(answer), ...readChoice(answer, test.frame) };
+}
+
 // Asks once. `done` resolves with { label }, or { named } under `point`, or
 // { opening }, what was read and spent beside it, `billed` where the provider may
 // charge for it, and `failed` where the call brought no whole response, so that
@@ -536,9 +649,15 @@ function askOnce(test, trial, log) {
     };
     const answer = (upstreamResponse, { thinking = null } = {}) => {
       const status = upstreamResponse.statusCode;
-      if (status !== 200 || !/^text\/event-stream/i.test(upstreamResponse.headers?.['content-type'] ?? '')) {
+      const decision = isDecision(test.frame);
+      const streamed = /^text\/event-stream/i.test(upstreamResponse.headers?.['content-type'] ?? '');
+      if (status !== 200 || decision || !streamed) {
         readUpstreamBody(upstreamResponse).then(
-          ({ body }) => {
+          async ({ body }) => {
+            if (status === 200 && decision) {
+              settle(await readDecision(test, body));
+              return;
+            }
             log('error', 'evidence.call_refused', {
               status,
               trial: trial.id,
@@ -662,6 +781,7 @@ function runTest(test, { log, onRecord }) {
       label = null,
       named = label,
       opening = null,
+      probabilities = null,
       raw,
       usage,
       served,
@@ -684,9 +804,10 @@ function runTest(test, { log, onRecord }) {
       run,
       body: trial.body,
       prompt: trial.prompt,
-      battery: 'unified',
+      battery: frame.battery.kind,
       observation: named,
       opening,
+      ...(isDecision(frame) ? { probabilities } : {}),
       raw: [...raw]
         .slice(0, maxRawCharacters)
         .join('')
@@ -802,13 +923,17 @@ function conclude({ mode, frame, trials, calls: planned, about }, outcome) {
   const { spent, failedCalls, conditions } = tallied(outcome, about);
   const verdict =
     category === carried ? { verdict: 'released' } : { verdict: 'held', reason: steady ? 'not_shown' : 'not_steady' };
+  // How sure a decision model was goes out with the answer alone: under a held
+  // one it would tell the label. It is asked once a form, so one record has it.
+  const sure = () =>
+    isDecision(frame) ? { probabilities: records.find(({ trial }) => trial === 'baseline').probabilities } : {};
   const answer =
     mode === 'records'
       ? { mode, category, levels, evidence, obligations, calls, skippedCalls, failedCalls, ...spent }
       : {
           mode,
           ...verdict,
-          ...(category === carried ? { answer: levels.baseline } : {}),
+          ...(category === carried ? { answer: levels.baseline, ...sure() } : {}),
           calls,
           skippedCalls,
           failedCalls,

@@ -54,7 +54,7 @@ The router enforces the first list below, since it makes every call and holds ev
 - **The one endpoint the program names,** on OpenRouter.
 - **The model and its level of thinking,** as the program named them.
 
-**The router only reports** who answered, as the provider or OpenRouter names it.
+**The router only reports** who answered, as the provider or OpenRouter names it, and how sure a [decision model](evidence-format.md#decision-models) says it was.
 
 ---
 
@@ -86,8 +86,9 @@ Where both lists are `null`, the program can send the request again, since no ve
 ### How a program learns whether it held
 
 - **Before it asks:** `GET /health` lists the modes it knows under `capabilities.evidenceModes`. An older router has no such key, and answers HTTP 404 at the address. A program that relies on the gate must not act then.
-- **From the verdict,** under `judge`: `released` comes with the answer. `held` comes with its reason: a trial had no agreed answer or the repeat differed, or the answer was not shown to rest on its evidence.
-- **From the failed calls:** `failedCalls` counts the calls that brought no response. Only where there are some is a held request worth sending again; repeating it until it is released would pick the answer by luck. So can [a new wording](evidence-format.md#word-a-question-that-holds).
+- **Before it relies on a decision model,** it looks for `evidenceKinds` there. Without it, an older router refuses such a model as `evidence_unsupported`.
+- **From the verdict,** under `judge`: `released` comes with the answer. `held` comes with its reason: a trial had no agreed answer or the repeat differed, or the answer was not shown to rest on its evidence. No held answer is one to act on, whatever its reason.
+- **From the failed calls:** `failedCalls` counts the calls that brought no response. Only where there are some is a held request worth sending again; repeating it until it is released would pick the answer by luck. Trying [new wordings](evidence-format.md#word-a-question-that-holds) can do the same.
 - **From the conditions:** Every result but that of `point` repeats the frame and its hash. All of them name the model, the level of thinking, the route, the data policy, and the router's revision, and after a call who answered.
 
 ---

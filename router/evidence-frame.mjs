@@ -534,6 +534,8 @@ export function hashFrame(frame) {
 const jsonBytes = text => Buffer.byteLength(JSON.stringify(text)) - 2;
 
 const asWritten = text => text;
+// What parts the lines of a trial's text from its question.
+const dashes = '\n\n---\n\n';
 
 // The bytes of each trial's text in a request, told from what it cuts. The text
 // is every line it keeps with a line break after it, then the dashes and the
@@ -546,7 +548,7 @@ function trialBytes({ inputs: [question], body: { spans } }, trials) {
       const lines = new Map(spans.map(({ id, text }) => [id, jsonBytes(reword(text)) + lineEnd]));
       const whole = [...lines.values()].reduce(
         (sum, bytes) => sum + bytes,
-        jsonBytes(`\n---\n\n${reword(question.text)}`),
+        jsonBytes(`${dashes}${reword(question.text)}`) - lineEnd,
       );
       sizes.set(reword, { lines, whole });
     }
@@ -584,10 +586,18 @@ export function planTrials(frame, accept = () => {}) {
   const trials = declared.map(({ id, cut, reword }) => {
     const gone = new Set(cut);
     const kept = spans.filter(span => !gone.has(span.id)).map(span => [span.id, reword(span.text)]);
-    const text = `${kept.map(([, line]) => line).join('\n')}\n\n---\n\n${reword(question.text)}`;
+    const text = `${kept.map(([, line]) => line).join('\n')}${dashes}${reword(question.text)}`;
     return { id, cut, body: digest(kept), prompt: digest(text), text };
   });
   return { hash, trials };
+}
+
+// The two parts of a trial's text, for a model that takes them apart: the lines,
+// and the question with the dashes before it.
+export function partTrial({ interventions, inputs: [question] }, { id, text }) {
+  const reword = id === 'presentation' ? rewording(interventions.presentation) : asWritten;
+  const asked = `${dashes}${reword(question.text)}`;
+  return { lines: text.slice(0, -asked.length), asked };
 }
 
 // ---------------------------------------------------------------------------
@@ -630,6 +640,18 @@ export function readLabel(text, frame) {
   return frame.observe.labels.includes(value)
     ? { label: value }
     : { opening: `the answer's '${pointer}' is not one of this frame's labels` };
+}
+
+// The label a decision model chose, and the probability it gave each label, in
+// the frame's order: null where the provider sent none. Returns { label,
+// probabilities }, or { opening } that says why there is none.
+export function readChoice(answer, { observe: { labels } }) {
+  if (answer.type === 'refusal') return { opening: 'the model declined the question' };
+  if (answer.type !== 'choice' || !labels.includes(answer.choice))
+    return { opening: "the model's choice is not one of this frame's labels" };
+  const { choice: label, probabilities: sent } = answer;
+  const given = labels.filter(name => isObject(sent) && Object.hasOwn(sent, name) && Number.isFinite(sent[name]));
+  return { label, probabilities: given.length > 0 ? Object.fromEntries(given.map(name => [name, sent[name]])) : null };
 }
 
 // ---------------------------------------------------------------------------

@@ -168,9 +168,10 @@ async function until(holds) {
   }
 }
 
-test('evidence: the health answer names the modes', async () => {
+test('evidence: the health answer names the modes and the kinds', async () => {
   const health = await fetch(`http://127.0.0.1:${port}/health`).then(reply => reply.json());
   assert.deepEqual(health.capabilities.evidenceModes, ['check', 'judge', 'records', 'point']);
+  assert.deepEqual(health.capabilities.evidenceKinds, ['unified', 'decision']);
 });
 
 test('evidence: check gives the trials and the calls, and asks no model', async () => {
@@ -336,6 +337,8 @@ test('evidence: the API page names every code, and every key of every reply', as
   const lines = { body: frame.body, inputs: frame.inputs, battery: { ...frame.battery, reasoning: 'low' } };
   answer = call => call.send(ended('no list'));
   await take({ mode: 'point', frame: lines });
+  answer = chooses(byRule);
+  for (const mode of ['judge', 'records']) await take({ mode, frame: gemini });
   answer = call => call.refuse(401, { error: { message: 'Bad key', code: 'invalid_api_key' } });
   await take({ mode: 'judge', frame });
   // A frame, its trials' levels and a provider's counts have names of their own.
@@ -345,7 +348,7 @@ test('evidence: the API page names every code, and every key of every reply', as
       : value !== null && typeof value === 'object'
         ? Object.entries(value).flatMap(([name, held]) => [
             name,
-            ...(['frame', 'levels', 'usage'].includes(name) ? [] : keys(held)),
+            ...(['frame', 'levels', 'usage', 'probabilities'].includes(name) ? [] : keys(held)),
           ])
         : [];
   const section = page.slice(page.indexOf('\n### Evidence\n'), page.indexOf('\n### What stays the same\n'));
@@ -356,6 +359,25 @@ test('evidence: the API page names every code, and every key of every reply', as
     [...answered].filter(name => !section.includes(`\`${name}\``)),
     [],
   );
+});
+
+test('evidence: the example of a decision model in the docs is a test that can release its answer', async () => {
+  const page = readFileSync(new URL('../docs/evidence-format.md', import.meta.url), 'utf8');
+  const [whole, , , , , decision] = [...page.matchAll(/```json\n([^]*?)```/g)].map(([, json]) => JSON.parse(json));
+  const asked = { ...whole.frame, ...decision };
+  const { last: checked } = await ask({ mode: 'check', frame: asked });
+  assert.deepEqual([checked.releasable, checked.calls], [true, 7], JSON.stringify(checked));
+  answer = call => {
+    const { state } = call.body;
+    const choice = !state.includes('bought a lamp')
+      ? 'unclear'
+      : state.includes('needs the receipt')
+        ? 'denied'
+        : 'allowed';
+    call.refuse(200, { answers: { label: { type: 'choice', choice } } });
+  };
+  const { last } = await ask({ mode: 'judge', frame: asked });
+  assert.deepEqual([last.verdict, last.answer], ['released', 'denied']);
 });
 
 test('evidence: judge releases an answer that rests on its evidence', async () => {
@@ -1341,6 +1363,240 @@ test('evidence: the log says what ran, and never the evidence, the labels or an 
   assert.deepEqual([refused.verdict, refused.reason, refused.calls], ['none', 'invalid_api_key', 1]);
   const text = logs.join('\n');
   assert.doesNotMatch(text, /atlas|library|unclear|"no"|"yes"|test-openai-key/);
+});
+
+// ---------------------------------------------------------------------------
+// Decision models.
+
+const gemini = {
+  ...frame,
+  battery: {
+    kind: 'decision',
+    model: 'openrouter/google/gemini-decision-2',
+    endpoints: ['google-vertex/global'],
+  },
+  standing: { quorum: 1, agree: 1 },
+};
+// The trial a call to the decisions API belongs to: its lines and its question
+// put together again are the trial's text.
+const formOf = ({ body: { state, questions } }) => {
+  const text = `${state}${questions.label.instructions.slice(frame.observe.instruction.length)}`;
+  return planTrials(readFrame(gemini)).trials.find(trial => trial.text === text).id;
+};
+// A model that spreads its doubt evenly over the labels it did not choose.
+const weighed = (choice, sure = 0.9) =>
+  Object.fromEntries(frame.observe.labels.toReversed().map(label => [label, label === choice ? sure : (1 - sure) / 2]));
+const decided = (choice, more = {}) => ({
+  id: 'gen-dec-1',
+  model: 'google/gemini-decision-2-20261215',
+  provider: 'Google',
+  answers: { label: { type: 'choice', choice, probabilities: weighed(choice), confidence: 0.9 } },
+  usage: { input_tokens: 90, output_tokens: 0, cost: 0.00001, cost_details: { upstream_inference_cost: 0 } },
+  ...more,
+});
+const chooses = (choiceOf, more) => call => call.refuse(200, decided(choiceOf(formOf(call)), more));
+const byRule = form => restsOnRule[form] ?? 'no';
+
+test('evidence: a decision model is asked through the decisions API, once a form', async () => {
+  answer = chooses(byRule);
+  const { status, last } = await judge({ frame: gemini });
+  assert.equal(status, 200, JSON.stringify(last));
+  const { trials } = planTrials(readFrame(gemini));
+  // The first question goes alone, then the rest: one call each, and none left out.
+  assert.deepEqual(
+    calls.map(formOf),
+    trials.map(({ id }) => id).map(id => (id === 'repeat' ? 'baseline' : id)),
+  );
+  assert.deepEqual([last.calls, last.skippedCalls, last.failedCalls], [7, 0, 0]);
+  const [first] = calls;
+  const [{ text }] = trials;
+  const [lines, question] = text.split('\n\n---\n\n');
+  assert.deepEqual([first.hostname, first.path], ['openrouter.ai', '/api/v1/decisions']);
+  assert.deepEqual(
+    [first.headers.authorization, first.headers.accept],
+    ['Bearer test-openrouter-key', 'application/json'],
+  );
+  assert.equal(
+    JSON.stringify(first.body),
+    JSON.stringify({
+      model: 'google/gemini-decision-2',
+      state: lines,
+      questions: {
+        label: {
+          type: 'choice',
+          instructions: `${frame.observe.instruction}\n\n---\n\n${question}`,
+          criteria: { yes: null, no: null, unclear: null },
+        },
+      },
+      provider: { order: ['google-vertex/global'], allow_fallbacks: false, data_collection: 'deny' },
+    }),
+  );
+  // Another form differs in its lines or in its question, and in nothing else.
+  for (const { body } of calls) {
+    assert.deepEqual(
+      { ...body, state: '', questions: { label: { ...body.questions.label, instructions: '' } } },
+      { ...first.body, state: '', questions: { label: { ...first.body.questions.label, instructions: '' } } },
+    );
+  }
+  assert.deepEqual([last.verdict, last.answer], ['released', 'no']);
+  // The labels in the frame's order, whichever way the provider sent them.
+  assert.equal(
+    JSON.stringify(last.probabilities),
+    JSON.stringify({ yes: weighed('no').yes, no: 0.9, unclear: weighed('no').unclear }),
+  );
+  const { revision, ...conditions } = last.conditions;
+  assert.deepEqual(conditions, {
+    model: gemini.battery.model,
+    upstreamModel: 'google/gemini-decision-2',
+    reasoning: null,
+    route: 'openrouter',
+    endpoint: 'google-vertex/global',
+    dataPolicy: 'deny',
+    served: ['google/gemini-decision-2-20261215 via google-vertex/global (route openrouter)'],
+  });
+});
+
+test('evidence: a decision model says how sure it was with a released answer alone, and under records always', async () => {
+  answer = chooses(form => (form === 'presentation' ? 'yes' : byRule(form)));
+  const { last: held, text } = await judge({ frame: gemini });
+  assert.deepEqual([held.verdict, held.reason], ['held', 'not_shown']);
+  assert.doesNotMatch(text, /probabilities|0\.9/);
+
+  answer = chooses(byRule);
+  const { lines, last } = await ask({ mode: 'records', frame: gemini });
+  const { hash, trials } = planTrials(readFrame(gemini));
+  assert.deepEqual(lines[0], {
+    frame: hash,
+    input: 'q',
+    trial: 'baseline',
+    run: 0,
+    body: trials[0].body,
+    prompt: trials[0].prompt,
+    battery: 'decision',
+    observation: 'no',
+    opening: null,
+    probabilities: weighed('no'),
+    raw: JSON.stringify(decided('no').answers.label),
+    usage: { input_tokens: 90, output_tokens: 0 },
+    served: 'google/gemini-decision-2-20261215 via google-vertex/global (route openrouter)',
+  });
+  assert.deepEqual(
+    lines.slice(0, -1).map(({ probabilities }) => probabilities.no),
+    lines.slice(0, -1).map(({ observation }) => (observation === 'no' ? 0.9 : weighed('unclear').no)),
+  );
+  assert.deepEqual(
+    [last.category, last.cost, last.usage],
+    ['carried', 0.00007, { input_tokens: 630, output_tokens: 0 }],
+  );
+
+  // A provider that sends no probabilities, or no numbers, gives null.
+  for (const probabilities of [undefined, null, { no: 'high' }]) {
+    answer = call =>
+      call.refuse(
+        200,
+        decided('', { answers: { label: { type: 'choice', choice: byRule(formOf(call)), probabilities } } }),
+      );
+    assert.deepEqual(
+      [(await judge({ frame: gemini })).last].map(reply => [reply.answer, reply.probabilities]),
+      [['no', null]],
+    );
+  }
+});
+
+test('evidence: a decision model that gives none of the labels brings no answer', async () => {
+  const replies = {
+    'a refusal': [decided('', { answers: { label: { type: 'refusal' } } }), 0, /declined the question/],
+    'another choice': [decided('maybe'), 0, /not one of this frame's labels/],
+    'another kind of answer': [decided('', { answers: { label: { type: 'noul', noul: 0.4 } } }), 0, /not one of this/],
+    'an answer to nothing': [decided('', { answers: {} }), 1, /no answer to the question/],
+    'an error in place of answers': [{ error: { code: 502, message: 'The provider broke off' } }, 1, /no answer to/],
+    'no object': [null, 1, /no answer to the question/],
+  };
+  for (const [name, [reply, failed, opening]] of Object.entries(replies)) {
+    answer = call => call.refuse(200, reply);
+    const { lines, last } = await ask({ mode: 'records', frame: gemini });
+    assert.deepEqual([last.category, last.failedCalls], ['unresolved', failed * last.calls], name);
+    assert.deepEqual([lines[0].observation, lines[0].probabilities], [null, null], name);
+    assert.match(lines[0].opening, opening, name);
+  }
+  answer = call => call.send(['no object']);
+  const { lines, last } = await ask({ mode: 'records', frame: gemini });
+  assert.deepEqual([last.failedCalls, lines[0].opening, last.cost], [last.calls, 'the reply is not JSON', null]);
+  // A call that never came back whole, and a refusal no retry fixes, as for any model.
+  answer = call => {
+    call.refuse(200, decided('no'));
+    call.response.destroy(new Error('reset'));
+  };
+  assert.equal((await judge({ frame: gemini })).last.reason, 'not_steady');
+  answer = call => call.refuse(400, { error: { code: 400, message: 'question 1: this endpoint takes noul' } });
+  const refused = await judge({ frame: gemini });
+  assert.deepEqual([refused.last.error.code, refused.last.error.status], ['evidence_refused', 400]);
+  assert.match(refused.last.error.message, /this endpoint takes noul/);
+});
+
+test('evidence: a decision model stays on OpenRouter with an OpenAI key', async () => {
+  const luna = { kind: 'decision', model: 'openrouter/openai/gpt-6-luna-decisions', endpoints: ['openai'] };
+  answer = chooses(byRule);
+  const { last } = await judge({ frame: { ...gemini, battery: luna } });
+  assert.deepEqual(
+    [last.verdict, last.conditions.route, last.conditions.endpoint],
+    ['released', 'openrouter', 'openai'],
+  );
+  for (const { hostname, path, headers, body } of calls) {
+    assert.deepEqual(
+      [hostname, path, body.model],
+      ['openrouter.ai', '/api/v1/decisions', 'openai/gpt-6-luna-decisions'],
+    );
+    assert.equal(headers.authorization, 'Bearer test-openrouter-key');
+    assert.deepEqual(body.provider.order, ['openai']);
+  }
+  // Without an endpoint it would go to OpenAI's API, which has no such address.
+  calls.length = 0;
+  const { endpoints, ...unnamed } = luna;
+  const refused = await judge({ frame: { ...gemini, battery: unnamed } });
+  assert.deepEqual([refused.status, refused.last.error.code], [400, 'evidence_model']);
+  assert.match(refused.last.error.message, /asked through OpenRouter.*exactly one endpoint/);
+  assert.equal(calls.length, 0);
+});
+
+test('evidence: what a decision model cannot follow is refused by name before any call', async () => {
+  const battery = more => ({ frame: { ...gemini, battery: { ...gemini.battery, ...more } } });
+  const numbered = { ...frame.observe, labels: ['yes', 'no', '10', 'unclear'] };
+  const refused = [
+    [battery({ reasoning: 'none' }), 'evidence_unsupported', /battery\.reasoning/],
+    [battery({ output: { schema: {}, label: '/label' } }), 'evidence_unsupported', /battery\.output/],
+    [{ frame: { ...gemini, standing: { quorum: 2, agree: 1 } } }, 'evidence_unsupported', /standing\.quorum/],
+    [{ frame: { ...gemini, observe: numbered } }, 'evidence_unsupported', /observe\.labels has "10"/],
+    [battery({ endpoints: ['google-vertex/global', 'google-ai-studio'] }), 'evidence_model', /Name exactly one/],
+    [battery({ model: 'gemini-decision-2' }), 'evidence_model', /openrouter\/<vendor>\/<model>/],
+    [battery({ model: 'anthropic/claude-sonnet-5-5' }), 'evidence_model', /asked through OpenRouter/],
+    [battery({ kind: 'choice' }), 'evidence_unsupported', /"unified" or "decision" here/],
+    [
+      { mode: 'point', frame: { body: frame.body, inputs: frame.inputs, battery: gemini.battery } },
+      'evidence_unsupported',
+      /Point with a "unified" model/,
+    ],
+  ];
+  for (const [more, code, message] of refused) {
+    const { status, last } = await ask({ mode: 'judge', ...more });
+    assert.deepEqual([status, last.error?.code], [400, code], JSON.stringify([more, last]));
+    assert.match(last.error.message, message);
+  }
+  assert.equal(calls.length, 0);
+  // Null counts as left out, as it does for any other model.
+  assert.equal((await ask({ mode: 'check', ...battery({ reasoning: null, output: null }) })).status, 200);
+});
+
+test("evidence: a decision model's bytes are told before they go, to the last one", async () => {
+  answer = chooses(byRule);
+  const { last: checked } = await ask({ mode: 'check', frame: gemini });
+  await judge({ frame: gemini });
+  assert.equal(
+    checked.inputBytes,
+    calls.reduce((sum, { headers }) => sum + Number(headers['content-length']), 0),
+  );
+  const { last } = await judge({ frame: gemini, limits: { inputBytes: checked.inputBytes - 1 } });
+  assert.deepEqual([last.error.limit, last.error.needed], ['inputBytes', checked.inputBytes]);
 });
 
 // ---------------------------------------------------------------------------

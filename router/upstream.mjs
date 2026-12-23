@@ -51,6 +51,15 @@ export const openaiApiTarget = {
   protocol: https,
 };
 
+// OpenRouter's address for its decision models, which pick one of the options a
+// request names and write nothing. The evidence gate alone asks them.
+export const decisionsTarget = {
+  provider: 'openrouter',
+  hostname: 'openrouter.ai',
+  path: '/api/v1/decisions',
+  protocol: https,
+};
+
 export function openaiOnOpenrouter(model) {
   return typeof model === 'string' && model.startsWith(openaiPrefix);
 }

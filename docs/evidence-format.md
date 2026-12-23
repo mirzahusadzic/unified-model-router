@@ -9,7 +9,7 @@ How a program writes a test for `POST /v1/evidence`: what is asked, what is chan
 - [How the answers are read](#how-the-answers-are-read): the rules, in their order
 - [When several rules decide](#when-several-rules-decide): one frame for each rule, and what the program does with the answers
 - [Word a question that holds](#word-a-question-that-holds): why an answer wavers, what to do about it, and how many lines to send
-- [Which models answer](#which-models-answer): the three routes, and the level of thinking
+- [Which models answer](#which-models-answer): the three routes, the level of thinking, and decision models
 - [If you come from Gadfly](#if-you-come-from-gadfly): what the gate takes of its frames, and what it refuses
 
 ---
@@ -112,7 +112,7 @@ This is the frame of a test. [`point`](#point-at-the-lines) takes three of its k
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------- |
 | `interventions`    | [The trials](#the-trials)                                                                                                  |
 | `allowed.ablation` | The labels the answer may become once the anchors are cut                                                                  |
-| `allowed.bypass`   | The same for the bypass; optional                                                                                          |
+| `allowed.bypass`   | The same for the bypass; optional.                                                                                         |
 | `standing.quorum`  | The calls of each trial, 1 or more                                                                                         |
 | `standing.agree`   | How many of them have to give the same label, from 1 to `quorum`                                                           |
 | `standing.stable`  | Optional; `true` holds the answer when any call of the baseline or the repeat differs, and needs `repeat`                  |
@@ -220,7 +220,7 @@ A trial's agreed label is the one that at least `standing.agree` of its calls ga
 2. **`coupled but misaligned`:** other wording moves the answer, or the ablation moves it to a label outside `allowed.ablation`.
 3. **`cooled`:** the answer stays without its anchors, and the control moves it. Where the control leaves it too, or there is none, it is `unresolved`.
 4. **`unresolved`:** a sham moves the answer as well.
-5. **`unresolved`:** a check is still open. The bypass leaves the answer or moves it outside `allowed.bypass`, or a control that cuts the anchors and more leaves it. Under `records`, so is a check whose trial the frame does not declare.
+5. **`unresolved`:** a check is still open. The bypass leaves the answer or moves it outside `allowed.bypass` where the frame has one, or a control that cuts the anchors and more leaves it. Under `records`, so is a check whose trial the frame does not declare.
 6. **`carried`:** everything else.
 
 `judge` releases the answer for `carried` alone. It holds the cases of the first rule as `not_steady`, and all others as `not_shown`.
@@ -361,18 +361,41 @@ Give a question the lines it rests on and the lines that explain their words, an
 
 ### Which models answer
 
-`battery.model` takes the router's own model names, which `GET /v1/models` lists; `battery.kind` is always `unified`. The route is chosen once, before the first call, and kept for the whole test.
+`battery.model` takes the router's own model names, which `GET /v1/models` lists. `battery.kind` is `unified` for these, and `decision` for [a decision model](#decision-models). The route is chosen once, before the first call, and kept for the whole test.
 
-| Model                                                        | Runs on                                           | Needs                                                                       |
-| ------------------------------------------------------------ | ------------------------------------------------- | --------------------------------------------------------------------------- |
-| `openrouter/openai/<model>`                                  | OpenAI's API, while the router has its OpenAI key | No `battery.endpoints`                                                      |
-| `anthropic/<model>`                                          | Anthropic's API                                   | The router's Anthropic key; HTTP 503 without it                             |
-| Any other, and OpenAI's without that key or with an endpoint | OpenRouter                                        | Exactly one endpoint under `battery.endpoints`, such as `["deepinfra/fp8"]` |
+| Model                                                                              | Runs on                                           | Needs                                                                       |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------------------------------------- |
+| `openrouter/openai/<model>`                                                        | OpenAI's API, while the router has its OpenAI key | No `battery.endpoints`                                                      |
+| `anthropic/<model>`                                                                | Anthropic's API                                   | The router's Anthropic key; HTTP 503 without it                             |
+| Any other, every decision model, and OpenAI's without that key or with an endpoint | OpenRouter                                        | Exactly one endpoint under `battery.endpoints`, such as `["deepinfra/fp8"]` |
 
 - **One endpoint:** OpenRouter would otherwise pick one for each call, and the trials would not compare. Name the tag of a single endpoint; a tag that stands for several leaves the choice to OpenRouter.
 - **The level of thinking** goes under `battery.reasoning`; without it, the model's own default holds, except under `point`, which requires one. A level that the catalog does not list for the model is refused, and the message names those it takes. So is one the router would change on the way, such as `medium` for DeepSeek.
 - **Not served here:** native OpenAI models, which need Codex's sign-in, and any model an operator lists as training on its inputs.
 - **Data:** On OpenRouter, every call asks for an endpoint that does not collect data. OpenAI's and Anthropic's APIs take no such request, and their own terms hold there.
+
+#### Decision models
+
+A decision model picks one of the options it is given, and writes no text. OpenRouter serves several, among them `google/gemini-decision-2` and `openai/gpt-6-luna-decisions`. These keys take the place of the same ones in the first example, and ask the first of the two:
+
+```json
+{
+  "standing": { "quorum": 1, "agree": 1 },
+  "battery": {
+    "kind": "decision",
+    "model": "openrouter/google/gemini-decision-2",
+    "endpoints": ["google-vertex/global"]
+  }
+}
+```
+
+- **It is asked once for each trial,** at an address OpenRouter has for such models. So `standing.quorum` and `standing.agree` are 1, and this test makes seven calls.
+- **It gets the labels by name alone,** as its options. What each one means has to stand in `observe.instruction`, which goes out with the question.
+- **It always runs on OpenRouter,** with exactly one endpoint. For OpenAI's, name `openrouter/openai/gpt-6-luna-decisions` and the endpoint `openai`; the router's OpenAI key changes nothing here.
+- **How sure it was** comes as `probabilities`, as the provider sent them. The gate sets no lower bound. A program can set its own, for one model and one kind of question.
+- **Refused by name:** `point`, `battery.reasoning`, `battery.output`, more than one call for each trial, and a label that is a whole number.
+- **Not listed** by `GET /v1/models`, since they answer nothing but such questions.
+- **Not measured yet:** No decision model has been through the gate, so how well these two read labels by name alone is open.
 
 ---
 

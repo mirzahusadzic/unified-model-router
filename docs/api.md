@@ -87,6 +87,7 @@ curl -s http://127.0.0.1:18766/health
 | `revisionPrecondition`        | boolean | It knows `X-Codex-Router-Revision`                                                                |
 | `generationLookup`            | boolean | It has `GET /v1/generations/<id>`                                                                 |
 | `evidenceModes`               | list    | Modes of `POST /v1/evidence`: `check`, `judge`, `records`, `point`                                |
+| `evidenceKinds`               | list    | What its `battery.kind` may be: `unified`, `decision`                                             |
 | `trainingDeclarations`        | list    | Values of `training` in `GET /v1/models`                                                          |
 | `modelTraining`               | string  | What those values mean, as a version: `training-v1`                                               |
 | `thinkingOff`                 | object  | The `effort` that turns Claude's thinking off on Anthropic's API, and the `models` it does so for |
@@ -323,7 +324,7 @@ Each limit is a whole number, and may be left out:
 | `seconds`, from the test's first call      | 600                           | 3,600      |
 
 - **`calls` and `inputBytes` count every planned call,** also one that turns out not to be needed. So a test that starts never runs into them.
-- **An answer cut short:** The provider gets `outputTokens` as its own limit. An answer that is not finished by then is cut off, and that call counts as no answer.
+- **An answer cut short:** The provider gets `outputTokens` as its own limit. An answer that is not finished by then is cut off, and that call counts as no answer. A decision model writes no text, and gets no such limit.
 - **Thinking counts too:** For any level above `none`, raise `outputTokens`, or the model may spend it all before it answers.
 - **A provider that spends more** than `outputTokens` on a call ends the test with an error.
 - **Each call of a test has two minutes.** One that takes longer counts as failed. The one call of `point` has all of `seconds`.
@@ -396,11 +397,12 @@ The real cost is far lower, since English text has four or five bytes to a token
 
 `judge` hands over the answer, or holds it.
 
-| Key       | Type   | Holds                                                                                                                         |
-| --------- | ------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| `verdict` | string | `released` or `held`                                                                                                          |
-| `answer`  | string | The label the model agreed on; only when `released`                                                                           |
-| `reason`  | string | `not_steady`: the answer did not hold still. `not_shown`: it did, and was not shown to rest on its evidence. Only when `held` |
+| Key             | Type           | Holds                                                                                                                                          |
+| --------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `verdict`       | string         | `released` or `held`                                                                                                                           |
+| `answer`        | string         | The label the model agreed on; only when `released`                                                                                            |
+| `reason`        | string         | `not_steady`: the answer did not hold still. `not_shown`: it did, and was not shown to rest on its evidence. Only when `held`                  |
+| `probabilities` | object or null | The probability a decision model gave each label in the baseline's call, from 0 to 1; `null` when the provider sent none. Only when `released` |
 
 A released answer, without its `frame`:
 
@@ -435,19 +437,20 @@ A held one has `"verdict": "held"` and a `reason` in place of the answer. `judge
 
 Each answer's line has a `trial`. The last line has a `mode` in its place, and either a `category` or an `error`.
 
-| Of an answer     | Type           | Holds                                                             |
-| ---------------- | -------------- | ----------------------------------------------------------------- |
-| `trial`          | string         | The trial it belongs to                                           |
-| `run`            | number         | Which of the trial's calls, from 0                                |
-| `observation`    | string or null | The label; `null` when the call brought none                      |
-| `opening`        | string or null | Why there is none, in words                                       |
-| `raw`            | string         | Up to 2,000 characters of what the model wrote                    |
-| `usage`          | object         | The tokens, each count under the provider's own name              |
-| `served`         | string         | Who answered; empty when nobody did                               |
-| `frame`          | string         | The frame's `hash`; in the last line, `frame` is the frame itself |
-| `input`          | string         | The id of the question                                            |
-| `body`, `prompt` | string         | As under `check`                                                  |
-| `battery`        | string         | Always `unified`                                                  |
+| Of an answer     | Type           | Holds                                                                             |
+| ---------------- | -------------- | --------------------------------------------------------------------------------- |
+| `trial`          | string         | The trial it belongs to                                                           |
+| `run`            | number         | Which of the trial's calls, from 0                                                |
+| `observation`    | string or null | The label; `null` when the call brought none                                      |
+| `opening`        | string or null | Why there is none, in words                                                       |
+| `probabilities`  | object or null | The probability a decision model gave each label; for every one of its answers    |
+| `raw`            | string         | Up to 2,000 characters of what the model wrote; a decision model's choice as JSON |
+| `usage`          | object         | The tokens, each count under the provider's own name                              |
+| `served`         | string         | Who answered; empty when nobody did                                               |
+| `frame`          | string         | The frame's `hash`; in the last line, `frame` is the frame itself                 |
+| `input`          | string         | The id of the question                                                            |
+| `body`, `prompt` | string         | As under `check`                                                                  |
+| `battery`        | string         | The frame's `battery.kind`                                                        |
 
 | Of the last line | Type           | Holds                                                                                                                    |
 | ---------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -480,17 +483,17 @@ Both lists are `null` when the call failed or its answer could not be read. A fa
 
 A request that cannot be tested is refused before any call, with HTTP 400 unless the table names another status. A test that breaks off has already sent HTTP 200, so its last object has `error` in place of a result, beside `mode`, `limits`, `conditions` and, but for `point`, `hash` and `frame`.
 
-| `error.code`           | Means                                                                                  | Do                                      |
-| ---------------------- | -------------------------------------------------------------------------------------- | --------------------------------------- |
-| `evidence_request`     | The body, a limit or a header is not as described here; HTTP 413 for a body over 4 MiB | Correct the request                     |
-| `evidence_frame`       | The frame says something wrong                                                         | Correct the frame                       |
-| `evidence_unsupported` | The gate does not test this part of the frame                                          | Leave the part out                      |
-| `evidence_model`       | The gate cannot ask this model as named; HTTP 503 when its key is missing              | Follow the message                      |
-| `evidence_open`        | `judge` could never release this frame                                                 | Add what `open` names                   |
-| `evidence_limit`       | A limit was too low, before the first call or on the way                               | Raise it, or ask less; `lines` is fixed |
-| `evidence_refused`     | The provider refused in a way no retry fixes                                           | Check the key, the credits or the model |
-| `data_policy`          | HTTP 409: the model trains on its inputs                                               | Choose another model                    |
-| `evidence_failed`      | HTTP 500: a fault of the router                                                        | Look for `evidence.failed` in the log   |
+| `error.code`           | Means                                                                                  | Do                                        |
+| ---------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `evidence_request`     | The body, a limit or a header is not as described here; HTTP 413 for a body over 4 MiB | Correct the request                       |
+| `evidence_frame`       | The frame says something wrong                                                         | Correct the frame                         |
+| `evidence_unsupported` | The gate does not test this part of the frame                                          | Leave the part out, or follow the message |
+| `evidence_model`       | The gate cannot ask this model as named; HTTP 503 when its key is missing              | Follow the message                        |
+| `evidence_open`        | `judge` could never release this frame                                                 | Add what `open` names                     |
+| `evidence_limit`       | A limit was too low, before the first call or on the way                               | Raise it, or ask less; `lines` is fixed   |
+| `evidence_refused`     | The provider refused in a way no retry fixes                                           | Check the key, the credits or the model   |
+| `data_policy`          | HTTP 409: the model trains on its inputs                                               | Choose another model                      |
+| `evidence_failed`      | HTTP 500: a fault of the router                                                        | Look for `evidence.failed` in the log     |
 
 Some have more beside `code` and `message`:
 
