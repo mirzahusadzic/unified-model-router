@@ -1,0 +1,5 @@
+# Commits git blame should look past. To use this file locally:
+# git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Format the code with Prettier
+ff12ecb40c755068af7576a7f6feaa87cffacc4a
