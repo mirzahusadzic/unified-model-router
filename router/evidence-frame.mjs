@@ -28,6 +28,8 @@ const space = '[\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029
 const blank = new RegExp(`^${space}*$`, 'u');
 // One line, with no colon that would end a label where the name is printed.
 const isName = value => isText(value) && !value.includes(': ') && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value);
+// Where a text goes on in a new line, for any reader.
+const lineBreak = /[\n-\r\x1c-\x1e\x85\u2028\u2029]/;
 const distinct = values => new Set(values).size === values.length;
 const only = (value, keys) => Object.keys(value).every(key => keys.includes(key));
 
@@ -165,6 +167,9 @@ function checkInterventions(frame) {
   check(isObject(presentation) && Object.keys(presentation).length > 0 && Object.entries(presentation).every(pair => pair.every(isText)),
     'interventions.presentation maps words to other words for them');
   check(distinct(Object.keys(presentation).map(word => word.toLowerCase())), 'interventions.presentation names a word twice, since case makes no difference');
+  // Its lower case is two letters, in Python as well, and those do not find it again.
+  const dotted = Object.keys(presentation).find(old => old.includes('İ'));
+  if (dotted !== undefined) notTaken(`interventions.presentation writes ${JSON.stringify(dotted)} with a capital İ (a small i finds both)`);
   const reword = rewording(presentation);
   check([...spans, ...frame.inputs].some(({ text }) => reword(text) !== text), 'interventions.presentation changes no word of the evidence or the question');
 }
@@ -415,6 +420,9 @@ export function readPointing(frame, point = {}) {
   checkAsked(frame.battery);
   const { body: { spans }, inputs: [question] } = frame;
   check(spans.length > 0, 'body.spans lists one line or more');
+  // A second line could begin with the number of another span, and take its place.
+  const broken = spans.find(({ text }) => lineBreak.test(text));
+  check(broken === undefined, `Under point a span is one line, and ${JSON.stringify(broken?.id)} has a line break: send each line as a span of its own, or put a space for the break`);
   const checkPoint = (holds, message) => { if (!holds) refuse(message, 'evidence_request'); };
   checkPoint(isObject(point) && only(point, ['kinds', 'instruction']), 'point holds kinds and instruction, each optional');
   const { kinds, instruction = pointingInstruction } = point;

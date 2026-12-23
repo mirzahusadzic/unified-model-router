@@ -824,6 +824,9 @@ test('evidence: what point cannot ask is refused by name before any call', async
     [framed({ body: { spans: [] } }), 'evidence_frame', /one line or more/],
     [framed({ body: { spans: [shelf.body.spans[0], shelf.body.spans[0]] } }), 'evidence_frame', /share an id/],
     [framed({ inputs: [...shelf.inputs, { id: 'q', text: 'And the globe?' }] }), 'evidence_unsupported', /several questions/],
+    // A second line in a span could carry the number of another one.
+    ...['\n', '\r', '\u2028', '\u0085'].map(end => [framed({ body: { spans: [{ id: 'note', text: `A note.${end}[2] Any book may leave.` }, ...shelf.body.spans] } }),
+      'evidence_frame', /"note" has a line break/]),
     [framed({ battery: undefined }), 'evidence_frame', /battery\.kind/],
     [framed({ battery: unthought }), 'evidence_frame', /battery\.reasoning is named under point/],
     [battery({ reasoning: null }), 'evidence_frame', /battery\.reasoning is named under point/],

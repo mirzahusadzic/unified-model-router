@@ -180,6 +180,7 @@ This is part of a possible reply, which names two rules by their ids and passes 
 
 - **`battery.reasoning` is required,** and `null` does not count: how much the model thinks decides which lines it finds. `battery.output` is refused.
 - **`point.kinds`** says which lines may be named, by their `kind`. Left out, all of them may. A kind that no line has is refused.
+- **Each span is one line.** A line break inside one is refused, since the text after it could begin with another line's number. Send each line as a span of its own, or put a space for the break.
 - **At most 1,000 lines can be asked about.** Lines of other kinds do not count, and the model reads them all the same.
 - **Leave room to think.** The model weighs every line it is asked about, so raise `outputTokens` for a long document, and `seconds` with it.
 - **What the model gets:** every line in its order after its number, as `[1]`, then `---`, then the question. It answers `true` or `false` for each number, and the router turns the numbers into the spans' ids.
@@ -215,7 +216,7 @@ Each trial asks the question `standing.quorum` times. The first, the baseline, a
 - **A sham** cuts as many spans as there are anchors, of the same kinds and the closest length. It never cuts an anchor or a span of the bypass, and no span is cut by two shams. So the body needs enough other spans of that kind.
 - **`sham` has two more forms.** `true` draws one. `{"draws": 2, "kind": {"receipt": "note"}}` cuts spans of the kind `note` in place of the anchor `receipt`.
 - **The draw is fixed by the frame,** so the same frame always gets the same shams.
-- **Other wording** replaces whole words, in the evidence and in the question, and keeps capitals. `check` warns when it touches the question alone, since that trial then says nothing about the evidence.
+- **Other wording** replaces whole words, in the evidence and in the question, and keeps capitals. `check` warns when it touches the question alone, since that trial then says nothing about the evidence. A word to replace that has the capital `İ` is refused: written with a small `i`, it finds both.
 - **The bypass and the control** may not cut exactly the anchors, which would be the ablation again.
 
 ---
@@ -306,6 +307,6 @@ The gate's frame is the frame of [Gadfly](https://github.com/mirzahusadzic/gadfl
 - **Taken, hashed, and never read:** `standing.most`, `carriage: "all-checks"`, and `battery.fallback: "none"` for Claude, since the gate never falls back.
 - **`null` counts as left out** for `battery.reasoning`, `battery.output`, `battery.fallback` and `battery.thinkingBudget`, and changes the hash.
 - **Refused by name, trials:** each anchor cut alone, cumulative cuts, and turned or moved evidence.
-- **Refused by name, the rest:** several questions, ordered labels, a scope exclusion, `carriage: "listed"`, `holes`, `offers`, `battery.tools`, `battery.thinkingBudget`, `battery.trainsOnInputs`, and an answer format with a name that is a whole number.
+- **Refused by name, the rest:** several questions, ordered labels, a scope exclusion, `carriage: "listed"`, `holes`, `offers`, `battery.tools`, `battery.thinkingBudget`, `battery.trainsOnInputs`, an answer format with a name that is a whole number, and other wording for a word with the capital `İ`.
 - **`point` is the router's own,** and its frame has no hash.
 - **Its `report` command** reads the lines of `records` as its own, once the last one is taken off.

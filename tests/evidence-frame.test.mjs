@@ -66,6 +66,22 @@ test('evidence: of the trials not made here, only each anchor cut alone may be d
   }
 });
 
+// Lower case makes two letters of it, in Python as well, and those do not find
+// it again. Every other letter finds itself, so the trial does what it says.
+test('evidence: other wording refuses a word it could not find, which only a capital dotted i makes', () => {
+  const [{ frame }] = key('frames').frames;
+  const reworded = (map, text) => () => readFrame({ ...frame, inputs: [{ id: 'q', text }], interventions: { ...frame.interventions, presentation: map } });
+  const refusal = { code: 'evidence_unsupported', message: /"İstanbul" with a capital İ/ };
+  assert.throws(reworded({ İstanbul: 'Ankara', marked: 'stamped' }, 'May it leave İstanbul?'), refusal);
+  assert.throws(reworded({ İstanbul: 'Ankara' }, 'May it leave İstanbul?'), refusal);
+  assert.equal(rewording(reworded({ istanbul: 'Ankara' }, 'May it leave İstanbul?')().interventions.presentation)('May it leave İstanbul?'), 'May it leave Ankara?');
+  for (let point = 0x41; point <= 0x1e943; point += 1) {
+    const word = `a${String.fromCodePoint(point)}b`;
+    if (word.toLowerCase() === word || word.includes('İ')) continue;
+    assert.notEqual(rewording({ [word]: `${word}!` })(word), word, `U+${point.toString(16)}`);
+  }
+});
+
 test('evidence: a body nests a hundred levels and no more', () => {
   const nested = depth => Buffer.from(`${'['.repeat(depth)}${']'.repeat(depth)}`);
   assert.doesNotThrow(() => readStrictJson(nested(100)));
