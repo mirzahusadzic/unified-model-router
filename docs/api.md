@@ -388,6 +388,10 @@ All but `check` also count their calls:
 | `body`     | string | A SHA-256 of the evidence it keeps, as this trial words it |
 | `prompt`   | string | A SHA-256 of `text`                                        |
 
+**The most a test can cost** follows from `check`, and `judge` never says what it came to. Take `calls` times `limits.outputTokens` at the model's output price. Add `inputBytes` as if each byte were a token, at its input price, or at its price for writing to the cache where that is higher.
+
+The real cost is far lower, since English text has four or five bytes to a token and an answer often ends before its limit. Over 36 tests of one program it was between a tenth and a sixth of that.
+
 #### `judge`
 
 `judge` hands over the answer, or holds it.

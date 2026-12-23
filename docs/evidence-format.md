@@ -261,7 +261,7 @@ One test shows that one answer rests on its anchors. An answer such as "the refu
 | Every rule that could forbid it `does not forbid` it | Allowed       |
 | Anything else, such as a rule whose answer was held  | Still open    |
 
-A rule that nobody asked about is missing from this table without a trace. [Pointing](evidence.md#pointing) helps to find the rules, and says why the program still looks through the rest.
+A rule that nobody asked about is missing from this table without a trace. So with a short list, ask about every rule that can forbid anything at all, and not only those that seem to matter this time. With a long one, [pointing](evidence.md#pointing) helps to find the rules, and says why the program still looks through the rest.
 
 ---
 
@@ -274,6 +274,7 @@ A test holds an answer that changes from call to call, so the wording decides ho
 - **Say what to answer when something is missing.** Have the model look first whether the rule and the facts are among the lines, and answer `unclear` if not.
 - **Cut every fact in the bypass,** and always send along the lines that explain the words. These two and the two above were tried at once: the questions that passed the baseline, the ablation and the bypass rose from 31 to 60 of 67.
 - **Count in your program.** Told which square a move leads to, the model was right in 115 of 120 calls. Told only the number rolled, in 55 of 120. So work out a date, a sum or a distance in code, and add the result as a line.
+- **Stop at the fact.** "The request came 19 days after the purchase" leaves the rule to the model. "The request came in time" is already the answer, and the model only repeats it. No trial notices that, nor whether the line is true.
 - **Let a rule say when it does not apply.** One rule was rewritten to say first what its term means, and last which case it does not cover. Its right first answers rose from 55 to 67 of 72. Whether that also releases more was not measured.
 - **Ask only about lines that can decide.** A line that only explains a word forbids nothing, whatever the facts are, so the answer can stay when they are cut. Send such a line along as evidence, and never make it an anchor. This rests on five questions, asked with thinking at `low`; all were held.
 
@@ -338,6 +339,8 @@ These keys take the place of the same ones in the [first example](#send-a-test),
 - **The counted line** is for the question on the 30 days, since every question of a program can send the same lines.
 
 **What did not help.** Every rule was put into cleaner words with the same meaning, all at once, and the facts were told more fully. 57 of 68 questions were released before and 57 after. What helped was to read the wrong answers on one rule, and to mend what the model had misread.
+
+**A new wording is a second try.** One program worded three held questions anew, and all three were released. Asked again word for word, two of the three would have been released as well. So decide how many wordings a question gets before you send the first, and count the answers from a later one apart.
 
 **What is still held.** Over five runs of two games, questions on the four simplest rules were released in 195 of 199 tests. Those on a rule with three conditions were released in 27 of 48, worded the same way. Expect such a question to stay open, and have a person ready for it.
 
