@@ -14,7 +14,7 @@ import { logEvent, modelCatalogFile } from './config.mjs';
 import {
   answerFormat, FrameRefusal, planTrials, pointingSchema, readFrame, readLabel, readPointed, readPointing, readStrictJson,
 } from './evidence-frame.mjs';
-import { alwaysOpen, carried, judgeAnswers } from './evidence-rules.mjs';
+import { alwaysOpen, carried, enough, judgeAnswers, neverSteady, wanted } from './evidence-rules.mjs';
 import { openaiPrices, responseCost } from './openai-pricing.mjs';
 import { judgeRefusal } from './refusals.mjs';
 import { callerInstructions, chooseRoute, parseEndpoints } from './routing.mjs';
@@ -199,9 +199,9 @@ export function checkOneChange(trials, sent) {
 }
 
 // Holds the plan to its word before the first call: the router sends the level
-// of thinking the frame names, and one change at a time. Returns the bytes all
-// its calls send.
-function checkSent({ mode, frame, trials, route, quorum }) {
+// of thinking the frame names, and one change at a time. Returns the bytes its
+// calls send if every one is made.
+function checkSent({ mode, frame, trials, route, standing }) {
   const { model, reasoning } = frame.battery;
   const listed = catalogEfforts(model);
   if (reasoning && listed?.length > 0 && !listed.includes(reasoning)) {
@@ -215,7 +215,7 @@ function checkSent({ mode, frame, trials, route, quorum }) {
     return text;
   });
   if (mode !== 'point') checkOneChange(trials, sent);
-  return quorum * sent.reduce((sum, text) => sum + Buffer.byteLength(text), 0);
+  return standing.quorum * sent.reduce((sum, text) => sum + Buffer.byteLength(text), 0);
 }
 
 function checkCalls(needed, { calls }) {
@@ -227,8 +227,11 @@ function checkBytes(needed, { inputBytes }) {
 }
 
 // What a frame's test asks: the calls of every trial, each read for its label.
+// `calls` is the most it could need, and the limits are held against that, so
+// that no test is refused, or runs into them, by the luck of its answers.
 function planJudging(frame, limits, route) {
-  const { standing: { quorum }, interventions: { sham }, observe: { instruction } } = frame;
+  const { standing, interventions: { sham }, observe: { instruction } } = frame;
+  const { quorum } = standing;
   const { schema } = answerFormat(frame);
   // A frame that declares too many shams is refused before they are drawn, and
   // one too large to send before its texts are built: a hundred trials of a long
@@ -240,7 +243,7 @@ function planJudging(frame, limits, route) {
     checkBytes(quorum * sizes.reduce((sum, bytes) => sum + around + bytes, 0), limits);
   });
   return {
-    hash, trials, quorum, calls: trials.length * quorum, instruction, schema,
+    hash, trials, standing, calls: trials.length * quorum, instruction, schema,
     read: text => readLabel(text, frame), open: alwaysOpen(frame, trials.map(({ id }) => id)), about: { hash, frame },
   };
 }
@@ -252,7 +255,7 @@ function planPointing({ text, instruction, pointable }) {
       { limit: 'lines', needed: pointable.size });
   }
   return {
-    trials: [{ id: 'point', text }], quorum: 1, calls: 1, instruction, schema: pointingSchema(pointable),
+    trials: [{ id: 'point', text }], standing: { quorum: 1, agree: 1 }, calls: 1, instruction, schema: pointingSchema(pointable),
     read: answer => readPointed(answer, pointable), open: [], about: { instruction }, pointable: [...pointable.values()],
   };
 }
@@ -440,16 +443,15 @@ function fillQueue() {
   }
 }
 
-// Runs a test's calls. `done` resolves with { records, costs }, or { error }
-// when the test ended before them, or {} when it was stopped.
+// Runs the calls a test needs, and no more. A trial makes none after its last
+// answer that could change it, and under `judge` nothing starts once the answer
+// can only be held as not steady. `done` resolves with `calls`, how many were
+// made, and { records, costs }, or { error } when the test broke off, or nothing
+// more when it was stopped.
 function runTest(test, { log, onRecord }) {
-  const { frame, trials, hash, limits, quorum } = test;
-  // The first question's answers come before any other, so whoever reads them
-  // as they arrive can stop there; then each trial's first call before any
-  // trial's second.
-  const [baseline, ...others] = trials;
-  const waiting = [...Array.from({ length: quorum }, (_, run) => ({ trial: baseline, run })),
-    ...Array.from({ length: quorum }, (_, run) => others.map(trial => ({ trial, run }))).flat()];
+  const { mode, frame, trials, hash, limits, standing } = test;
+  const states = trials.map(trial => ({ trial, answers: [], made: 0, out: 0, room: wanted([], standing), over: false }));
+  const answers = Object.fromEntries(states.map(state => [state.trial.id, state.answers]));
   // The first call of each text goes alone, so the provider's cache is written
   // once and read by the rest.
   const asked = new Set();
@@ -457,6 +459,8 @@ function runTest(test, { log, onRecord }) {
   const running = new Set();
   const records = [];
   const costs = [];
+  let calls = 0;
+  let decided = false;
   let timer = null;
   let finish;
   let ended = false;
@@ -467,11 +471,12 @@ function runTest(test, { log, onRecord }) {
       clearTimeout(timer);
       queue.splice(queue.indexOf(entry), 1);
       for (const call of running) call.stop();
-      resolve(outcome);
+      resolve({ calls, ...outcome });
     };
   });
   const passed = (limit, message) => finish({ error: { code: 'evidence_limit', limit, message } });
-  const ask = async ({ trial, run }) => {
+  const ask = async (state, run) => {
+    const { trial } = state;
     const call = askOnce(test, trial, log);
     running.add(call);
     const { label = null, named = label, opening = null, raw, usage, served, cost, billed, failed = false, refusal } = await call.done;
@@ -489,19 +494,36 @@ function runTest(test, { log, onRecord }) {
     records.push(record);
     costs.push({ cost, failed, billed });
     onRecord(record);
+    state.out -= 1;
+    state.answers.push(named);
+    state.room = wanted(state.answers, standing);
+    state.over = enough(trial.id, state.answers, standing);
+    decided ||= mode === 'judge' && neverSteady(answers, standing);
     if (usage.output_tokens > limits.outputTokens) {
       passed('outputTokens', `The provider spent more output tokens on a call than the ${limits.outputTokens} limits.outputTokens allows`);
-    } else if (records.length === test.calls) finish({ records, costs });
+    } else if (running.size === 0 && (decided || states.every(({ over }) => over))) finish({ records, costs });
   };
+  const mayAsk = ({ trial: { prompt }, made, out: now, room, over }) => !over && made < standing.quorum && now < room
+    && (!asked.has(prompt) || answered.has(prompt));
   const entry = {
     next() {
-      const firstDone = records.length >= quorum;
-      const index = waiting.findIndex(({ trial }) => (trial === baseline || firstDone) && (!asked.has(trial.prompt) || answered.has(trial.prompt)));
-      if (ended || index === -1) return null;
-      const [call] = waiting.splice(index, 1);
-      asked.add(call.trial.prompt);
+      if (ended || decided) return null;
+      // The first question's answers come before any other, so whoever reads them
+      // as they arrive can stop there; then each trial's first call before any
+      // trial's second.
+      const [baseline] = states;
+      let state = null;
+      for (const other of baseline.over && baseline.out === 0 ? states : [baseline]) {
+        if (mayAsk(other) && !(state?.made <= other.made)) state = other;
+      }
+      if (!state) return null;
+      asked.add(state.trial.prompt);
+      const run = state.made;
+      state.made += 1;
+      state.out += 1;
+      calls += 1;
       timer ??= setTimeout(() => passed('seconds', `The test passed the ${limits.seconds} seconds of limits.seconds`), limits.seconds * 1000);
-      return () => ask(call);
+      return () => ask(state, run);
     },
   };
   const ahead = queue.push(entry) - 1;
@@ -534,28 +556,31 @@ function tallied({ records, costs }, { conditions }) {
 
 // The reply under `point`: every line that may be named, in one of two lists. A
 // call that brought no list says so, since an empty one would read as "none".
-function concludePointing({ mode, pointable, calls, about }, outcome) {
+function concludePointing({ mode, pointable, about }, outcome) {
   const { spent, failedCalls, conditions } = tallied(outcome, about);
   const [{ observation: names, opening }] = outcome.records;
   const chosen = new Set(names);
   const lists = names ? { named: names, notNamed: pointable.filter(id => !chosen.has(id)) }
     : { named: null, notNamed: null, opening };
-  return { answer: { mode, ...lists, calls, failedCalls, ...spent, ...about, conditions },
+  return { answer: { mode, ...lists, calls: outcome.calls, failedCalls, ...spent, ...about, conditions },
     summary: { named: lists.named?.length ?? null, failedCalls, ...spent } };
 }
 
 // The last line of a reply: under `judge`, the verdict, and for a held answer
-// nothing its trials could be told by; under `records`, what the rules saw.
-function conclude({ mode, frame, trials, calls, about }, outcome) {
-  const { records } = outcome;
+// nothing that could give it away; under `records`, what the rules saw. How many
+// calls were skipped shows how evenly the answers fell, and never which they were:
+// the rules that skip a call compare labels, and read none.
+function conclude({ mode, frame, trials, calls: planned, about }, outcome) {
+  const { records, calls } = outcome;
+  const skippedCalls = planned - calls;
   const answers = Object.fromEntries(trials.map(({ id }) => [id, records.filter(record => record.trial === id)
     .sort((a, b) => a.run - b.run).map(record => record.observation)]));
   const { category, steady, levels, evidence, obligations } = judgeAnswers(frame, answers);
   const { spent, failedCalls, conditions } = tallied(outcome, about);
   const verdict = category === carried ? { verdict: 'released' } : { verdict: 'held', reason: steady ? 'not_shown' : 'not_steady' };
-  const answer = mode === 'records' ? { mode, category, levels, evidence, obligations, calls, failedCalls, ...spent }
-    : { mode, ...verdict, ...(category === carried ? { answer: levels.baseline } : {}), calls, failedCalls };
-  return { answer: { ...answer, ...about, conditions }, summary: { ...verdict, failedCalls, ...spent } };
+  const answer = mode === 'records' ? { mode, category, levels, evidence, obligations, calls, skippedCalls, failedCalls, ...spent }
+    : { mode, ...verdict, ...(category === carried ? { answer: levels.baseline } : {}), calls, skippedCalls, failedCalls };
+  return { answer: { ...answer, ...about, conditions }, summary: { ...verdict, skippedCalls, failedCalls, ...spent } };
 }
 
 const trialView = ({ id, cut, body, prompt, text }) => ({ id, cut, body, prompt, text });
@@ -608,7 +633,7 @@ export async function serveEvidence({ request, response, requestId, requestInfo,
   const signs = setInterval(() => response.write('\n'), signOfLifeMs);
   const outcome = await run.done;
   clearInterval(signs);
-  const finished = (level, fields) => log(level, 'evidence.finished', { mode, frameSha256: about.hash, calls, durationMs: Date.now() - startedAt, ...fields });
+  const finished = (level, fields) => log(level, 'evidence.finished', { mode, frameSha256: about.hash, calls: outcome.calls, durationMs: Date.now() - startedAt, ...fields });
   if (outcome.records) {
     const { answer, summary } = (mode === 'point' ? concludePointing : conclude)(test, outcome);
     finished('info', summary);

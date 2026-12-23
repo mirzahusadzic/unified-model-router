@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { agreed, alwaysOpen, judgeAnswers } from '../router/evidence-rules.mjs';
+import { agreed, alwaysOpen, enough, judgeAnswers, neverSteady, settled } from '../router/evidence-rules.mjs';
 
 // Holds the evidence gate's rules to tests/evidence-key/.
 const key = name => JSON.parse(readFileSync(new URL(`evidence-key/${name}.json`, import.meta.url), 'utf8'));
@@ -16,8 +16,68 @@ test('evidence key: a trial has the one answer enough of its calls gave', () => 
     const answers = [...Array(yes).fill('yes'), ...Array(no).fill('no'), ...Array(none).fill(null)];
     assert.equal(agreed(answers, { quorum, agree }), gives);
   }
-  // Fewer calls than the quorum give no answer, however they agree.
-  assert.equal(agreed(['yes', 'yes'], { quorum: 3, agree: 2 }), null);
+});
+
+test('evidence key: a trial is settled once no answer to come could change it', () => {
+  const { cases } = key('settled');
+  assert.equal(cases.length, 959);
+  for (const { quorum, agree, yes, no, unclear, none, settled: over, gives } of cases) {
+    const answers = [...Array(yes).fill('yes'), ...Array(no).fill('no'), ...Array(unclear).fill('unclear'), ...Array(none).fill(null)];
+    const standing = { quorum, agree };
+    assert.deepEqual([settled(answers, standing), agreed(answers, standing)], [over, gives], JSON.stringify({ standing, answers }));
+  }
+});
+
+test('evidence: a test is given up as unsteady only when no answers to come could make it steady', () => {
+  const [{ frame }] = key('frames').frames;
+  const lists = [[]];
+  for (const list of lists) if (list.length < 3) for (const next of ['yes', 'no', null]) lists.push([...list, next]);
+  const whole = lists.filter(({ length }) => length === 3);
+  const others = { ablation: Array(3).fill('unclear') };
+  for (const stable of [false, true]) {
+    for (const agree of [1, 2, 3]) {
+      const standing = { quorum: 3, agree, stable };
+      const steady = new Set(whole.flatMap(baseline => whole.filter(repeat => judgeAnswers({ ...frame, standing }, { baseline, repeat, ...others }).steady)
+        .map(repeat => JSON.stringify([baseline, repeat]))));
+      assert.ok(steady.size > 0 && steady.size < whole.length ** 2);
+      // Every beginning of a pair that came out steady could still be steady.
+      const hopeful = new Set([...steady].map(pair => JSON.parse(pair)).flatMap(([baseline, repeat]) => (
+        [0, 1, 2, 3].flatMap(a => [0, 1, 2, 3].map(b => JSON.stringify([baseline.slice(0, a), repeat.slice(0, b)]))))));
+      for (const baseline of lists) {
+        for (const repeat of lists) {
+          const never = neverSteady({ baseline, repeat, ...others }, standing);
+          const said = JSON.stringify([baseline, repeat]);
+          assert.ok(!(never && hopeful.has(said)), JSON.stringify({ standing, baseline, repeat }));
+          // Once every answer is there, it says what the rules say.
+          if (baseline.length + repeat.length === 6) assert.equal(never, !steady.has(said), JSON.stringify({ standing, baseline, repeat }));
+        }
+      }
+    }
+  }
+  // Any other trial without an agreed answer is enough, and the repeat is optional.
+  const standing = { quorum: 3, agree: 2 };
+  assert.equal(neverSteady({ baseline: ['yes', 'yes'], ablation: ['no', null] }, standing), false);
+  assert.equal(neverSteady({ baseline: ['yes', 'yes'], ablation: [null, null] }, standing), true);
+});
+
+test('evidence: a trial that still needs a call has no answer, so a test cut short is never carried', () => {
+  const [{ frame }] = key('frames').frames;
+  const { control, ...interventions } = frame.interventions;
+  const all = { baseline: 'yes', repeat: 'yes', ablation: 'unclear', 'sham-1': 'yes', 'sham-2': 'yes', presentation: 'yes', bypass: 'unclear' };
+  const read = (stable, short = {}) => {
+    const answers = Object.fromEntries(Object.entries(all).map(([trial, label]) => [trial, Array(short[trial] ?? 5).fill(label)]));
+    return judgeAnswers({ ...frame, interventions, allowed: { ablation: ['unclear'] }, standing: { quorum: 5, agree: 4, stable } }, answers).category;
+  };
+  for (const stable of [false, true]) {
+    assert.equal(read(stable), 'carried');
+    for (const trial of Object.keys(all)) {
+      // The fifth call decides nothing, but where the frame wants every one read.
+      const needsAll = stable && ['baseline', 'repeat'].includes(trial);
+      assert.equal(enough(trial, Array(4).fill('yes'), { quorum: 5, agree: 4, stable }), !needsAll);
+      assert.equal(read(stable, { [trial]: 4 }), needsAll ? 'unresolved' : 'carried', trial);
+      assert.equal(read(stable, { [trial]: 3 }), 'unresolved', trial);
+    }
+  }
 });
 
 test('evidence key: every combination of agreed answers gets its verdict', () => {

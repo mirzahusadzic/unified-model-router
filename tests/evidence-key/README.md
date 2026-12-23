@@ -12,6 +12,7 @@ Each file says what it holds under `about`, and keeps one case a line. The `test
 | `frames.json` | Whole frames with their hash, trials, texts and first request |
 | `labels.json` | The label read from an answer |
 | `agreed.json` | When the calls of a trial agree |
+| `settled.json` | When a trial may stop before its last call |
 | `verdicts.json` | The verdict for every combination of agreed answers |
 | `steady.json` | The first question's answers against the repeat's |
 | `kept.json` | Kept runs of the library's examples, read strictly |

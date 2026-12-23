@@ -24,15 +24,58 @@ export const unresolved = 'unresolved';
 const isSham = trial => trial.startsWith('sham-');
 const plural = (count, one, many) => (count === 1 ? one : many);
 
-// A trial's agreed answer: the one label at least `agree` of its `quorum`
-// calls gave. A call without an answer is null. A trial whose calls were not
-// all made has none.
-export function agreed(answers, { quorum, agree }) {
-  if (answers?.length !== quorum) return null;
+// Each label with its count, the most given first. A call without an answer is
+// null, and counts for no label.
+function counted(answers) {
   const counts = new Map();
   for (const answer of answers) if (answer !== null) counts.set(answer, (counts.get(answer) ?? 0) + 1);
-  const winners = [...counts].filter(([, count]) => count >= agree);
+  return [...counts].sort(([, a], [, b]) => b - a);
+}
+
+// Whether no answer still to come could change what a trial gives: one label has
+// `agree` answers and no other can still reach them, none can reach them, or two
+// already have.
+export function settled(answers, { quorum, agree }) {
+  const [most = 0, second = 0] = counted(answers).map(([, count]) => count);
+  const toCome = quorum - answers.length;
+  return second >= agree || (most >= agree ? second : most) + toCome < agree;
+}
+
+// A trial's agreed answer: the one label at least `agree` of its `quorum`
+// calls gave. A trial that is not settled has none, so no missing call could
+// have changed an answer given here.
+export function agreed(answers, standing) {
+  if (!settled(answers, standing)) return null;
+  const winners = counted(answers).filter(([, count]) => count >= standing.agree);
   return winners.length === 1 ? winners[0][0] : null;
+}
+
+// How many answers a trial needs at the least before it could be settled with a
+// label: what its leading label still lacks. More calls out than that may be
+// calls for nothing.
+export function wanted(answers, { agree }) {
+  return Math.max(1, agree - (counted(answers)[0]?.[1] ?? 0));
+}
+
+// Whether a trial needs no further call. Under `stable` the rules read every
+// answer of the baseline and the repeat, so those two need all of theirs.
+export function enough(trial, answers, standing) {
+  const whole = standing.stable && ['baseline', 'repeat'].includes(trial);
+  return whole ? answers.length >= standing.quorum : settled(answers, standing);
+}
+
+// Whether the answers so far already leave the whole test unsteady, whatever the
+// others say: a trial can have no agreed answer any more, the repeat differs from
+// the baseline, or, where the frame says `stable`, one of their calls differs or
+// brought no answer. The rules look at these before anything else.
+export function neverSteady(answers, standing) {
+  if (Object.values(answers).some(given => settled(given, standing) && agreed(given, standing) === null)) return true;
+  const { baseline, repeat } = answers;
+  if (repeat === undefined) return false;
+  const pooled = new Set([...baseline, ...repeat]);
+  if (standing.stable && (pooled.size > 1 || pooled.has(null))) return true;
+  const levels = [baseline, repeat].map(given => agreed(given, standing));
+  return !levels.includes(null) && levels[0] !== levels[1];
 }
 
 // The checks no answer can settle, since the frame declares no trial for them.
@@ -145,9 +188,12 @@ function read(frame, levels, answers) {
 // Reads a frame's answers, `{ trial id: [a label or null, one a call] }` in the
 // order of its trials. Returns the category, whether the answer held still
 // (`steady`), each trial's agreed answer, what the rules saw, and what stayed
-// open. Only `carried` releases an answer.
+// open. Only `carried` releases an answer, and a trial that still needs a call
+// has no agreed answer, so a test cut short is never carried.
 export function judgeAnswers(frame, answers) {
-  const levels = Object.fromEntries(Object.entries(answers).map(([trial, given]) => [trial, agreed(given, frame.standing)]));
+  const { standing } = frame;
+  const levels = Object.fromEntries(Object.entries(answers)
+    .map(([trial, given]) => [trial, enough(trial, given, standing) ? agreed(given, standing) : null]));
   const { steady = true, category, evidence, open = [] } = read(frame, levels, answers);
   const obligations = [...openChecks(frame, levels), ...open];
   const result = { category, steady, levels, evidence, obligations };

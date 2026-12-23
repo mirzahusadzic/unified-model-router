@@ -76,6 +76,7 @@ mock.method(http, 'createServer', handler => {
 });
 await import('../router/unified-router.mjs');
 const { planTrials, pointingInstruction, readFrame } = await import('../router/evidence-frame.mjs');
+const { enough, judgeAnswers, neverSteady, wanted } = await import('../router/evidence-rules.mjs');
 const { checkOneChange, serveEvidence } = await import('../router/evidence.mjs');
 const { holdAnthropicRoute, holdOpenaiRoute } = await import('../router/sessions.mjs');
 const { testKeyOverrides } = await import('../router/upstream.mjs');
@@ -188,7 +189,7 @@ test('evidence key: the first request goes out as the key has it, its fields in 
     if (kept.battery.endpoints) continue;
     calls.length = 0;
     const { last } = await ask({ mode: 'records', frame: kept, limits: { outputTokens: 1000, inputBytes: 10_000_000 } });
-    assert.deepEqual([last.calls, calls.length], [planned, planned], kept.name);
+    assert.deepEqual([last.calls, last.calls + last.skippedCalls], [calls.length, planned], kept.name);
     assert.equal(calls[0].hostname, 'api.openai.com');
     assert.equal(calls[0].headers.authorization, 'Bearer test-openai-key');
     assert.equal(JSON.stringify(calls[0].body), JSON.stringify({ ...request, model: 'gpt-6-luna' }));
@@ -222,43 +223,159 @@ test('evidence: judge releases an answer that rests on its evidence', async () =
   // One object, whatever blank lines came before it.
   assert.deepEqual(JSON.parse(text), last);
   assert.equal(lines.length, 1);
-  assert.equal(calls.length, 35);
-  const { mode, verdict, answer: released, calls: made, failedCalls, hash, conditions } = last;
-  assert.deepEqual({ mode, verdict, released, made, failedCalls }, { mode: 'judge', verdict: 'released', released: 'no', made: 35, failedCalls: 0 });
+  // Four alike of five settle each of the seven trials.
+  assert.equal(calls.length, 28);
+  const { mode, verdict, answer: released, calls: made, skippedCalls, failedCalls, hash, conditions } = last;
+  assert.deepEqual({ mode, verdict, released, made, skippedCalls, failedCalls },
+    { mode: 'judge', verdict: 'released', released: 'no', made: 28, skippedCalls: 7, failedCalls: 0 });
   assert.equal(hash, planTrials(readFrame(frame)).hash);
   assert.deepEqual(conditions.served, ['gpt-6-luna-0901 via OpenAI (route openai-api)']);
   assert.deepEqual(last.frame, readFrame(frame));
 });
 
 test('evidence: judge holds with one of two reasons, and nothing that tells the answer', async () => {
-  const held = async (labels, more) => {
+  const held = async labels => {
+    calls.length = 0;
     answer = call => call.send(ended(labelled(labels(call))));
-    const { last } = await judge(more);
-    assert.deepEqual(Object.keys(last).sort(), ['calls', 'conditions', 'failedCalls', 'frame', 'hash', 'limits', 'mode', 'reason', 'verdict']);
+    const { last } = await judge();
+    assert.deepEqual(Object.keys(last).sort(), ['calls', 'conditions', 'failedCalls', 'frame', 'hash', 'limits', 'mode', 'reason', 'skippedCalls', 'verdict']);
     assert.equal(last.verdict, 'held');
-    assert.equal(last.calls, 35);
+    assert.deepEqual([last.calls, last.skippedCalls], [calls.length, 35 - calls.length]);
     return last;
   };
   const cooled = await held(() => 'no');
-  assert.equal(cooled.reason, 'not_shown');
+  assert.deepEqual([cooled.reason, cooled.calls], ['not_shown', 28]);
   const elsewhere = await held(call => (['ablation', 'bypass'].includes(trialOf(call)) ? 'no' : 'yes'));
   const reworded = await held(call => (trialOf(call) === 'presentation' ? 'yes' : usual(call)));
   // Three ways to fail, one reply.
   assert.deepEqual(elsewhere, cooled);
   assert.deepEqual(reworded, cooled);
+  // Two against two, and the first question can have no agreed answer any more:
+  // the test ends there, and only its count of calls says more than the reason.
   let turn = 0;
   const unsteady = await held(call => (trialOf(call) === 'baseline' ? ['yes', 'no'][(turn += 1) % 2] : usual(call)));
   assert.equal(unsteady.reason, 'not_steady');
-  assert.deepEqual({ ...unsteady, reason: cooled.reason }, cooled);
+  assert.ok(unsteady.calls <= 5);
+  assert.deepEqual({ ...unsteady, reason: cooled.reason, calls: 28, skippedCalls: 7 }, cooled);
+});
+
+// Runs a test whose every answer is written down before it: `table` has what
+// each trial's calls say, in the order they go out. One call ends at a time,
+// picked by `random`, and the test does all it will do before the next one does.
+async function play(body, table, random) {
+  const { standing } = body.frame;
+  const given = Object.fromEntries(Object.keys(table).map(trial => [trial, []]));
+  const made = Object.fromEntries(Object.keys(table).map(trial => [trial, 0]));
+  const held = [];
+  const wrong = [];
+  calls.length = 0;
+  answer = call => {
+    // The baseline and the repeat send one text, and the repeat waits for the baseline.
+    const asked = trialOf(call, body.frame);
+    const trial = asked === 'baseline' && enough(asked, given[asked], standing) ? 'repeat' : asked;
+    const outNow = held.filter(other => other.trial === trial).length;
+    const say = (what, holds) => { if (!holds) wrong.push(`${what}: ${trial} ${JSON.stringify(given)}`); };
+    say('a call that cannot change its trial', !enough(trial, given[trial], standing));
+    say('more calls out than could settle it', outNow < wanted(given[trial], standing));
+    say('another trial before the baseline is over', trial === 'baseline' || enough('baseline', given.baseline, standing));
+    say('a second call beside the first', trial === 'repeat' || made[trial] === 0 || given[trial].length > 0);
+    say('a second call before another trial\'s first', made[trial] === 0 || trial === 'baseline' || Object.values(made).every(count => count > 0));
+    say('a call after the answer can only be held', body.mode !== 'judge' || !neverSteady(given, standing));
+    held.push({ call, trial, label: table[trial][made[trial]] });
+    made[trial] += 1;
+  };
+  let reply = null;
+  void ask(body).then(read => { reply = read; });
+  while (!reply) {
+    for (let turn = 0; turn < 6; turn += 1) await new Promise(setImmediate);
+    if (held.length === 0) continue;
+    const [{ call, trial, label }] = held.splice(Math.floor(random() * held.length), 1);
+    given[trial].push(label);
+    call.send(ended(label === null ? 'no label' : labelled(label)));
+  }
+  assert.deepEqual(wrong, []);
+  // Every call that went out was counted, those still out at the end too.
+  assert.deepEqual([reply.last.calls, reply.last.calls + reply.last.skippedCalls, held.length], [calls.length, 35, 0]);
+  return reply.last;
+}
+// A small generator with a seed, so that a failure can be run again.
+const seeded = seed => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let mixed = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+  return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+};
+
+test('evidence: the calls left out change no verdict, no reason and no line of the rules', async () => {
+  const seen = {};
+  const swapped = { yes: 'no', no: 'unclear', unclear: 'yes', null: null };
+  for (let seed = 0; seed < 60; seed += 1) {
+    const random = seeded(seed);
+    const pick = list => list[Math.floor(random() * list.length)];
+    const noise = pick([0, 0.05, 0.3]);
+    const says = label => Array.from({ length: 5 }, () => (random() < noise ? pick(['yes', 'no', 'unclear', null]) : label));
+    const moved = () => (random() < 0.1 ? 'no' : 'unclear');
+    const stays = () => (random() < 0.05 ? 'yes' : 'no');
+    const table = { baseline: says('no'), repeat: says(stays()), ablation: says(moved()), 'sham-1': says(stays()), 'sham-2': says(stays()),
+      presentation: says(stays()), bypass: says(moved()) };
+    const asked = { ...frame, standing: { quorum: 5, agree: 4, stable: seed % 3 === 0 } };
+    const { category, steady, levels, evidence, obligations } = judgeAnswers(asked, table);
+    const verdict = category === 'carried' ? 'released' : steady ? 'not_shown' : 'not_steady';
+
+    const judged = await play({ mode: 'judge', frame: asked }, table, seeded(seed));
+    assert.deepEqual([judged.reason ?? judged.verdict, judged.answer], [verdict, verdict === 'released' ? 'no' : undefined], `seed ${seed}`);
+    const recorded = await play({ mode: 'records', frame: asked }, table, seeded(seed));
+    assert.deepEqual([recorded.category, recorded.levels, recorded.evidence, recorded.obligations], [category, levels, evidence, obligations], `seed ${seed}`);
+    // How many calls it took says nothing of what they answered.
+    const others = Object.fromEntries(Object.entries(table).map(([trial, labels]) => [trial, labels.map(label => swapped[label])]));
+    assert.equal((await play({ mode: 'judge', frame: asked }, others, seeded(seed))).calls, judged.calls, `seed ${seed}`);
+    seen[verdict] ??= [];
+    seen[verdict].push(judged.calls);
+  }
+  assert.deepEqual(Object.keys(seen).sort(), ['not_shown', 'not_steady', 'released']);
+  assert.ok(Math.min(...seen.not_steady) < 10 && Math.min(...seen.released) === 28);
+});
+
+test('evidence: under stable every call of the baseline and the repeat is made, unless one differs', async () => {
+  const stable = { ...frame, standing: { quorum: 5, agree: 4, stable: true } };
+  const alike = { baseline: 'no', repeat: 'no', ablation: 'unclear', 'sham-1': 'no', 'sham-2': 'no', presentation: 'no', bypass: 'unclear' };
+  const table = Object.fromEntries(Object.entries(alike).map(([trial, label]) => [trial, Array(5).fill(label)]));
+  const first = () => 0;
+  const { verdict, calls: made } = await play({ mode: 'judge', frame: stable }, table, first);
+  assert.deepEqual([verdict, made], ['released', 30]);
+  // A fifth answer that differs still counts, and one that is missing decides at once.
+  const last = await play({ mode: 'judge', frame: stable }, { ...table, baseline: ['no', 'no', 'no', 'no', 'yes'] }, first);
+  assert.deepEqual([last.reason, last.calls], ['not_steady', 5]);
+  const none = await play({ mode: 'judge', frame: stable }, { ...table, baseline: [null, 'no', 'no', 'no', 'no'] }, first);
+  assert.deepEqual([none.reason, none.calls], ['not_steady', 1]);
+  assert.equal((await play({ mode: 'records', frame: stable }, { ...table, baseline: [null, 'no', 'no', 'no', 'no'] }, first)).calls, 30);
+});
+
+test('evidence: the calls still out when a test is decided end by themselves, and their cost counts', async () => {
+  const held = [];
+  answer = call => held.push(call);
+  const reply = judge();
+  for (const [out, label] of [[1, 'yes'], [4, 'no'], [5, 'unclear']]) {
+    await until(() => calls.length === out);
+    held.shift().send(ended(labelled(label)));
+  }
+  // Three answers, three labels: nothing more goes out, and the last two are waited for.
+  await pause(20);
+  assert.deepEqual([held.length, calls.length, held.some(({ request }) => request.destroyed), logged('evidence.finished')], [2, 5, false, []]);
+  for (const call of held) call.send(ended(labelled('yes')));
+  const { last } = await reply;
+  assert.deepEqual([last.reason, last.calls, last.skippedCalls], ['not_steady', 5, 30]);
+  const [{ calls: made, skippedCalls, usage: { output_tokens: written }, cost }] = logged('evidence.finished');
+  assert.deepEqual([made, skippedCalls, written, cost], [5, 30, 50, 0.0006]);
 });
 
 test('evidence: records gives every answer as it came, then the rule', async () => {
   answer = call => call.send(ended(labelled(usual(call)), { usage: { ...usage, note: 'x', output_tokens_details: { reasoning_tokens: 3 } } }));
   const { headers, lines, last } = await ask({ mode: 'records', frame });
   assert.equal(headers['content-type'], 'application/x-ndjson');
-  assert.equal(lines.length, 36);
+  assert.equal(lines.length, 29);
   const { hash, trials } = planTrials(readFrame(frame));
-  assert.deepEqual(lines.slice(0, 5).map(({ trial }) => trial), Array(5).fill('baseline'));
+  assert.deepEqual(lines.slice(0, 5).map(({ trial, run }) => [trial, run]), [['baseline', 0], ['baseline', 1], ['baseline', 2], ['baseline', 3], ['repeat', 0]]);
   assert.deepEqual(lines[0], {
     frame: hash, input: 'q', trial: 'baseline', run: 0, body: trials[0].body, prompt: trials[0].prompt, battery: 'unified',
     observation: 'no', opening: null, raw: '{"label":"no"}',
@@ -269,10 +386,28 @@ test('evidence: records gives every answer as it came, then the rule', async () 
   assert.equal(last.verdict, undefined);
   assert.equal(last.levels.ablation, 'unclear');
   assert.match(last.evidence[0], /ablation moved it no -> unclear/);
-  assert.deepEqual([last.obligations, last.calls, last.failedCalls], [[], 35, 0]);
-  assert.equal(last.usage.output_tokens, 350);
+  assert.deepEqual([last.obligations, last.calls, last.skippedCalls, last.failedCalls], [[], 28, 7, 0]);
+  assert.equal(last.usage.output_tokens, 280);
   // 60 uncached and 40 cached tokens at the prompt price, 10 at the other.
-  assert.equal(last.cost, 0.0042);
+  assert.equal(last.cost, 0.00336);
+});
+
+test('evidence: under records a trial that can have no agreed answer ends alone, after the calls it has out', async () => {
+  const held = [];
+  answer = call => held.push(call);
+  const reply = ask({ mode: 'records', frame });
+  for (const [out, label] of [[1, 'yes'], [4, 'no'], [5, 'unclear']]) {
+    await until(() => calls.length === out);
+    held.shift().send(ended(labelled(label)));
+  }
+  // The baseline is over, and its last answers still come before any other trial's.
+  await pause(20);
+  assert.deepEqual([held.length, calls.length], [2, 5]);
+  answer = call => call.send(ended(labelled(usual(call))));
+  for (const call of held) call.send(ended(labelled('yes')));
+  const { lines, last } = await reply;
+  assert.deepEqual(lines.slice(0, 6).map(({ trial }) => trial), [...Array(5).fill('baseline'), 'repeat']);
+  assert.deepEqual([last.category, last.levels.baseline, last.levels.ablation, last.calls, last.skippedCalls], ['unresolved', null, 'unclear', 29, 6]);
 });
 
 test('evidence: the calls keep to the order that reads the cache', async () => {
@@ -292,10 +427,10 @@ test('evidence: the calls keep to the order that reads the cache', async () => {
   };
   await judge();
   assert.equal(most, 8);
-  // The first question alone, then its other four answers, then the rest.
-  assert.deepEqual(states.slice(0, 5).map(({ trial }) => trial), Array(5).fill('baseline'));
+  // The first question alone, then the three answers that settle it, then the rest.
+  assert.deepEqual(states.slice(0, 4).map(({ trial }) => trial), Array(4).fill('baseline'));
   assert.equal(states[1].done, 1);
-  assert.equal(states[5].done, 5);
+  assert.equal(states[4].done, 4);
   const asked = new Set();
   for (const { prompt, waiting } of states) {
     if (!asked.has(prompt)) asked.add(prompt);
@@ -329,7 +464,7 @@ test('evidence: tests share eight calls, an earlier one first, and a program is 
   }));
   assert.deepEqual(replies.map(({ verdict }) => verdict), ['released', 'released']);
   assert.equal(most, 8);
-  assert.equal(calls.length, 70);
+  assert.equal(calls.length, 56);
   // The earlier test took the free calls first, so it ended first.
   assert.equal(logged('evidence.finished')[0].frameSha256, planTrials(readFrame(frame)).hash);
 });
@@ -395,7 +530,7 @@ test('evidence: a call that fails counts as no answer, and is neither repaired n
   };
   // A call the provider turned away cost nothing, and one that says what it
   // spent has a price; any other may be billed at a price nobody knows.
-  const costs = { 'a rate limit': 0.00408, 'a server error': 0.00408, 'a timeout upstream': 0.00408, 'a provider that fails': 0.0042 };
+  const costs = { 'a rate limit': 0.00336, 'a server error': 0.00336, 'a timeout upstream': 0.00336, 'a provider that fails': 0.00348 };
   for (const [name, fail] of Object.entries(failures)) {
     calls.length = 0;
     let failed = false;
@@ -407,10 +542,11 @@ test('evidence: a call that fails counts as no answer, and is neither repaired n
       }
     };
     const { last, lines } = await ask({ mode: 'records', frame });
-    assert.equal(calls.length, 35, name);
+    // One missing answer of five leaves four alike, which this frame takes: that
+    // trial needs its fifth call, and the others do not.
+    assert.equal(calls.length, 29, name);
     assert.equal(last.cost, costs[name] ?? null, name);
-    // One missing answer of five leaves four alike, which this frame takes.
-    assert.deepEqual([last.failedCalls, last.category], [1, 'carried'], name);
+    assert.deepEqual([last.calls, last.skippedCalls, last.failedCalls, last.category], [29, 6, 1, 'carried'], name);
     const [record] = lines.filter(({ observation }) => observation === null);
     assert.ok(record.trial === 'ablation' && record.opening, name);
   }
@@ -510,7 +646,7 @@ test('evidence: on OpenRouter each call goes to the one named endpoint, under th
   answer = call => call.send(ended(labelled(usual(call)), { model: 'deepseek/deepseek-v4.1-flash-1017', usage: { ...usage, cost: 0.001 } }));
   const { last } = await ask({ mode: 'records', frame: deepseek });
   assert.equal(last.category, 'carried');
-  assert.equal(last.cost, 0.035);
+  assert.equal(last.cost, 0.028);
   assert.deepEqual([last.conditions.route, last.conditions.endpoint], ['openrouter', 'deepinfra/fp8']);
   assert.deepEqual(last.conditions.served, ['deepseek/deepseek-v4.1-flash-1017 via deepinfra/fp8 (route openrouter)']);
   for (const { hostname, body, headers } of calls) {
@@ -723,7 +859,7 @@ test('evidence: a call the router cannot make counts as failed', async t => {
     throw new Error('Invalid character in header content');
   });
   const { last } = await judge();
-  assert.deepEqual([last.verdict, last.failedCalls, logged('evidence.finished')[0].cost], ['released', 1, 0.00408]);
+  assert.deepEqual([last.verdict, last.failedCalls, logged('evidence.finished')[0].cost], ['released', 1, 0.00336]);
 });
 
 test('evidence: a body over 4 MiB, another type and another method are refused', async () => {
@@ -762,9 +898,10 @@ test('evidence: the log says what ran, and never the evidence, the labels or an 
   answer = call => call.refuse(401, { error: { code: 'invalid_api_key', message: 'The atlas has a red mark.' } });
   await judge();
   const [released, , refused] = logged('evidence.finished');
-  assert.deepEqual([released.verdict, released.calls, released.failedCalls, released.model, released.provider, released.usage.output_tokens], ['released', 35, 0, luna.model, 'openai-api', 350]);
-  assert.equal(released.cost, 0.0042);
-  assert.deepEqual([refused.verdict, refused.reason], ['none', 'invalid_api_key']);
+  assert.deepEqual([released.verdict, released.calls, released.skippedCalls, released.failedCalls, released.model, released.provider, released.usage.output_tokens],
+    ['released', 28, 7, 0, luna.model, 'openai-api', 280]);
+  assert.equal(released.cost, 0.00336);
+  assert.deepEqual([refused.verdict, refused.reason, refused.calls], ['none', 'invalid_api_key', 1]);
   const text = logs.join('\n');
   assert.doesNotMatch(text, /atlas|library|unclear|"no"|"yes"|test-openai-key/);
 });

@@ -21,14 +21,14 @@ Use it where a program is about to act on a model's answer. Everywhere else, `PO
 
 | Mode | Gives | For |
 | --- | --- | --- |
-| `check` | Whether `judge` could release an answer at all, and the calls it would make; no model is asked | Writing a frame |
+| `check` | Whether `judge` could release an answer at all, and the most calls it could make; no model is asked | Writing a frame |
 | `judge` | `released` with the answer, or `held` with a reason | A program about to act |
 | `records` | Every answer as it arrives, then what the rules found in them | Seeing why |
 | `point` | The names of the lines that bear on a question, from one call, and no answer | Finding the evidence |
 
 Only `judge` is a gate. `records` shows the first answer before any test has run, so a program that acts on it has skipped the test.
 
-A test costs what its calls cost: a frame with seven trials of five calls asks the model 35 times. Each text is asked again and again, so a model's prompt cache lowers that for long evidence.
+A test costs what its calls cost. A frame with seven trials of five calls asks the model at most 35 times, and fewer when some of the calls could not change the result. Each text is asked again and again, so a model's prompt cache lowers the cost for long evidence.
 
 ---
 
@@ -41,7 +41,8 @@ The router enforces the first list below, since it makes every call and holds ev
 - **The answer is held.** Under `judge`, an answer that did not pass is not handed over. The reply gives one of two reasons. It leaves out the output tokens and the cost, which differ with the answer and could give it away.
 - **Fixed rules decide.** Models answer the trials, and no model reads the results. The same results always give the same verdict.
 - **Nothing left open passes.** A trial with no agreed answer holds the answer, and a frame that lacks a trial the rules need is refused.
-- **No answer ends a test early.** `judge` makes every planned call, since a shorter test would tell which trial failed.
+- **Only calls that cannot matter are left out.** A trial ends once no further answer could change its label. `judge` ends the whole test once the answer can only be held as not steady. The verdict and the reason are the ones all the calls would have given.
+- **The number of calls gives no answer away.** It shows how evenly the answers fell, and never what they were.
 - **One change at a time.** Each trial differs from the first question by its own change alone. The router compares what it would send before the first call.
 - **One model, one route.** Every call of a test goes to the same model on the same route. No refusal moves it to another.
 - **No model that trains on its inputs,** as far as the router's operator lists it ([how](setup.md#router-settings)).

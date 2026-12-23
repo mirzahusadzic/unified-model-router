@@ -96,7 +96,7 @@ The inventory below is the full `node --test` suite; keep it in step with the `t
 | `tests/session-retention.test.mjs` | Session sides and Claude routes expiring 30 days after their last request while the router keeps running, `private` sides that never expire, and Ultra Spark worker pins across restarts. | All |
 | `tests/isolation-records.test.mjs` | A start beside unreadable isolation records: sessions without a record stay protected, and the loss is saved and shown in `/health`. | All |
 | `tests/caller-contract.test.mjs` | That the tests of the callers' instructions, as they stood at commit `3f57e3d`, were not edited. | All |
-| `tests/evidence.test.mjs` | The evidence gate at its address: what it refuses, its calls and their queue, limits, failed calls, hanging up, what `judge` holds back, what `point` names, and its log. | All |
+| `tests/evidence.test.mjs` | The evidence gate at its address: what it refuses, its calls and their queue, the calls it skips, limits, failed calls, hanging up, what `judge` holds back, what `point` names, and its log. | All |
 | `tests/evidence-frame.test.mjs`, `tests/evidence-rules.test.mjs` | The gate's format, trials and rules against the answer key in [`tests/evidence-key/`](../tests/evidence-key/README.md). | All |
 | `tests/openai-pricing.test.mjs` | OpenRouter's price list, the cost of a response at its rates, and the step that adds `usage.cost`. | All |
 | `tests/service-pids.test.mjs` | The Unix service-process lookup and the installers' readiness wait, with fake `launchctl`, `systemctl`, and `pgrep`. | macOS, Linux |

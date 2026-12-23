@@ -71,7 +71,7 @@ curl -s http://127.0.0.1:18766/v1/evidence \
   -d @refund.json
 ```
 
-`check` asks no model. Change the mode to `judge` to run the test. It makes 35 calls: seven trials, two of them shams, of five calls each.
+`check` asks no model. Change the mode to `judge` to run the test. It makes at most 35 calls: seven trials, two of them shams, of five calls each.
 
 Each limit may be left out:
 
@@ -82,6 +82,7 @@ Each limit may be left out:
 | `outputTokens`, for each call, at least 16 | 512, and 16,000 under `point` | 128,000 |
 | `seconds`, from the test's first call | 600 | 3,600 |
 
+- **`calls` and `inputBytes` count every planned call,** also one that turns out not to be needed. So a test that starts never runs into them.
 - **An answer cut short:** The provider gets `outputTokens` as its own limit. An answer that is not finished by then is cut off, and that call counts as no answer.
 - **Thinking counts too:** For any level above `none`, raise `outputTokens`, or the model may spend it all before it answers.
 - **A provider that spends more** than `outputTokens` on a call ends the test with an error.
@@ -200,7 +201,7 @@ The line names itself too, so take it out of the list. Such a list can be too wi
 
 ### The trials
 
-Each trial asks the question `standing.quorum` times. The first, the baseline, asks it as written, and every other one changes one thing. An answer **moves** when a trial's agreed label differs from the baseline's, and **stays** when it is the same.
+Each trial asks the question up to `standing.quorum` times. The first, the baseline, asks it as written, and every other one changes one thing. An answer **moves** when a trial's agreed label differs from the baseline's, and **stays** when it is the same.
 
 | Under `interventions` | Trial | Has to show |
 | --- | --- | --- |
@@ -234,6 +235,12 @@ A trial's agreed label is the one that at least `standing.agree` of its calls ga
 
 `judge` releases the answer for `carried` alone. It holds the cases of the first rule as `not_steady`, and all others as `not_shown`.
 
+**The calls it skips.** A call is made only while its answer could still change the result:
+
+- **A trial ends once its label is settled.** Where four of five calls have to agree, four alike are enough, and so is a split that leaves no label able to reach four.
+- **Under `stable`,** the baseline and the repeat make all their calls, since the rule reads each one.
+- **Under `judge`, the whole test ends** once the first rule is sure to match. Calls already on their way are waited for and counted.
+
 ---
 
 ### Which models answer
@@ -260,19 +267,20 @@ Every result names the `limits` and the `conditions`, and all but `point` the `h
 
 | Mode | Reply |
 | --- | --- |
-| `check` | One object: `releasable`, the checks that stay `open` whatever the answers are, `warnings`, the number of `calls` and `inputBytes`, and each trial with its text |
-| `judge` | One object: `verdict`, then `answer` when it is `released` or `reason` when it is `held`, with `calls` and `failedCalls` |
+| `check` | One object: `releasable`, the checks that stay `open` whatever the answers are, `warnings`, the most `calls` and `inputBytes` a test could need, and each trial with its text |
+| `judge` | One object: `verdict`, then `answer` when it is `released` or `reason` when it is `held`, with `calls`, `skippedCalls` and `failedCalls` |
 | `records` | One JSON object a line: each answer as it arrives, then a last line with what the rules found |
 | `point` | One object: `named` and `notNamed`, each in the frame's order, with `calls`, `failedCalls`, `usage`, `cost` and the `instruction` |
 
 - **HTTP 200 comes first.** Every mode but `check` sends it before the result is known, so read the last object, never the status alone.
+- **`calls` and `skippedCalls`** are the calls that were made, and those that were not needed. Together they are the `calls` of `check`.
 - **Signs of life:** a blank line goes out at once and then every 15 seconds. A JSON parser skips those under `judge` and `point`; under `records`, skip empty lines.
 - **The queue:** at most eight calls run at once, over all requests at the gate, and earlier ones go first. `X-Codex-Router-Evidence-Ahead` in the reply says how many were ahead.
 
 **The lines of `records`:**
 
 - **Each answer** has its `trial` and `run`, and the label as `observation`, or an `opening` that says why there is none. Beside them are up to 2,000 characters of the answer as `raw`, its `usage`, and who `served` it.
-- **The last line** has the `category` the rules gave, and `levels`, the agreed label of each trial. `evidence` says in words what decided, and `obligations` lists the checks still open. It also has `calls`, `failedCalls`, `usage` and `cost`, and what every result names.
+- **The last line** has the `category` the rules gave, and `levels`, the agreed label of each trial. `evidence` says in words what decided, and `obligations` lists the checks still open. It also has `calls`, `skippedCalls`, `failedCalls`, `usage` and `cost`, and what every result names.
 - **`cost`** is in US dollars, or `null` when a call has no known price, as on Anthropic's API or after a call that broke off. A call the provider turned away, such as at a rate limit, cost nothing.
 - **The order:** the baseline's answers come before any other trial. A program that has seen enough can hang up, and the calls still running are stopped.
 
