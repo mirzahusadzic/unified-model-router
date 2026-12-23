@@ -60,7 +60,7 @@ The router enforces the first list below, since it makes every call and holds ev
 
 ### Pointing
 
-`point` comes before a frame, where the document is long and nobody has named the evidence yet. It asks a model once, for each line, whether it bears on a question. The program then makes a frame for each line it wants tested, and sends those to `judge`.
+`point` comes before a frame, where the document is long and nobody has named the evidence yet. It asks a model once, for each line, whether it bears on a question. The program then makes a frame for each line it wants tested, sends those to `judge`, and [puts the answers together](evidence-format.md#when-several-rules-decide).
 
 With a short list of rules, ten for instance, skip it and make a frame for each rule. That costs more calls, and no rule goes untested.
 
@@ -109,5 +109,5 @@ The gate fails closed: whatever goes wrong, no answer is released.
 - **`released` is not "yes".** It means the answer rests on its evidence. The answer may be "no" or "unclear", and the program decides what each one leads to.
 - **The permission stays with the program.** Whether an action is allowed at all is its own rule, tested or not.
 - **The evidence may be wrong.** The gate tests whether the answer rests on the line, never whether the line is true. A line that someone planted passes.
-- **The answer may be wrong.** A model can misread the evidence the same way every time.
+- **The answer may be wrong.** A model can misread the evidence the same way every time. A release shows that the answer needed the line, and not that it follows from what the line says.
 - **One test is one run.** Another run of the same request can come out differently.

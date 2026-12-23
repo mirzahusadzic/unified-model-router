@@ -273,6 +273,35 @@ test('evidence: the example in the docs is a test that can release its answer', 
   );
 });
 
+test('evidence: the example of one rule among several in the docs moves only when a missing rule means unclear', async () => {
+  const page = readFileSync(new URL('../docs/evidence-format.md', import.meta.url), 'utf8');
+  const [whole, , , oneRule] = [...page.matchAll(/```json\n([^]*?)```/g)].map(([, json]) => JSON.parse(json));
+  const asked = { ...whole.frame, ...oneRule };
+  const { last: checked } = await ask({ mode: 'check', frame: asked });
+  assert.deepEqual([checked.releasable, checked.warnings], [true, []], JSON.stringify(checked));
+  const has = (call, text) => JSON.stringify(call.body).includes(text);
+  const follows = call => (has(call, 'within 30 days') && has(call, 'has no receipt') ? 'does not forbid' : 'unclear');
+  answer = call => call.send(ended(labelled(follows(call))));
+  const { last: released } = await ask({ mode: 'judge', frame: asked });
+  assert.deepEqual([released.verdict, released.answer], ['released', 'does not forbid']);
+  answer = call => call.send(ended(labelled(has(call, 'has no receipt') ? 'does not forbid' : 'unclear')));
+  const { last: held } = await ask({ mode: 'judge', frame: asked });
+  assert.deepEqual([held.verdict, held.reason], ['held', 'not_shown']);
+  // A line of another kind, or one in the bypass, is no sham's to cut.
+  const gift = asked.body.spans.map(span => (span.id === 'gift' ? { ...span, kind: 'definition' } : span));
+  for (const change of [
+    { body: { spans: gift } },
+    { interventions: { ...asked.interventions, bypass: ['request', 'gift'] } },
+  ]) {
+    const { last } = await ask({ mode: 'check', frame: { ...asked, ...change } });
+    const shams = last.trials.filter(({ id }) => id.startsWith('sham-'));
+    assert.deepEqual(
+      shams.map(({ cut }) => cut),
+      [['receipt']],
+    );
+  }
+});
+
 test('evidence: the API page names every code, and every key of every reply', async () => {
   const page = readFileSync(new URL('../docs/api.md', import.meta.url), 'utf8');
   const source =

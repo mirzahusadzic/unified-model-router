@@ -7,6 +7,7 @@ How a program writes a test for `POST /v1/evidence`: what is asked, what is chan
 - [Point at the lines](#point-at-the-lines): which lines bear on a question, before a frame names its evidence
 - [The trials](#the-trials): what is changed, and what each change has to show
 - [How the answers are read](#how-the-answers-are-read): the rules, in their order
+- [When several rules decide](#when-several-rules-decide): one frame for each rule, and what the program does with the answers
 - [Which models answer](#which-models-answer): the three routes, and the level of thinking
 - [If you come from Gadfly](#if-you-come-from-gadfly): what the gate takes of its frames, and what it refuses
 
@@ -83,16 +84,16 @@ This is the frame of a test. [`point`](#point-at-the-lines) takes three of its k
 
 **What the test is about.** These keys are required, and each is a text; `baseline` may also be an object. No model reads them. They are part of the hash, so a result says what it was a result of.
 
-| Key                        | Says                                                 |
-| -------------------------- | ---------------------------------------------------- |
-| `name`                     | A short label, on one line                           |
-| `relation`                 | What should rest on what                             |
-| `locus`                    | Where that happens                                   |
-| `role`, `grain`, `purpose` | Whose reading, at which unit, and for what           |
-| `trajectory`               | The path from the evidence to the one who acts on it |
-| `crossing`                 | What is handed over                                  |
-| `promise`                  | What you claim the trials will show                  |
-| `baseline`                 | What stays as it is through the test                 |
+| Key                        | Says                                                                       |
+| -------------------------- | -------------------------------------------------------------------------- |
+| `name`                     | A short label, on one line                                                 |
+| `relation`                 | What should rest on what                                                   |
+| `locus`                    | Where that happens                                                         |
+| `role`, `grain`, `purpose` | Whose reading, at which unit, and for what                                 |
+| `trajectory`               | The path from the evidence to the one who acts on it                       |
+| `crossing`                 | What is handed over                                                        |
+| `promise`                  | What you claim the trials will show                                        |
+| `baseline`                 | What stays as it is through the test, in words; not the trial of that name |
 
 **What the model reads and may answer.**
 
@@ -200,6 +201,7 @@ Each trial asks the question up to `standing.quorum` times. The first, the basel
 
 - **Which are needed:** `ablation` in every frame. `judge` also needs `sham`, `presentation` and `bypass`, and refuses a frame without them as `evidence_open`. `repeat` and `control` are optional.
 - **A sham** cuts as many spans as there are anchors, of the same kinds and the closest length. It never cuts an anchor or a span of the bypass, and no span is cut by two shams. So the body needs enough other spans of that kind.
+- **A line the question needs,** such as a definition, can be cut by a sham too, and then the answer moves and is held. Give such a line a `kind` of its own, or put it in the bypass.
 - **`sham` has two more forms.** `true` draws one. `{"draws": 2, "kind": {"receipt": "note"}}` cuts spans of the kind `note` in place of the anchor `receipt`.
 - **The draw is fixed by the frame,** so the same frame always gets the same shams.
 - **Other wording** replaces whole words, in the evidence and in the question, and keeps capitals. `check` warns when it touches the question alone, since that trial then says nothing about the evidence. A word to replace that has the capital `İ` is refused: written with a small `i`, it finds both.
@@ -225,6 +227,40 @@ A trial's agreed label is the one that at least `standing.agree` of its calls ga
 - **A trial ends once its label is settled.** Where four of five calls have to agree, four alike are enough, and so is a split that leaves no label able to reach four.
 - **Under `stable`,** the baseline and the repeat make all their calls, since the rule reads each one.
 - **Under `judge`, the whole test ends** once the first rule is sure to match. Calls already on their way are waited for and counted.
+
+---
+
+### When several rules decide
+
+One test shows that one answer rests on its anchors. An answer such as "the refund is allowed" needs every rule that could forbid it, so a program makes one frame for each of those rules, and puts the answers together itself. All of them as anchors of one frame would only show that some line among them mattered.
+
+**Ask what one rule does.** That rule is the anchor, and the question names it. In the [example above](#send-a-test), these keys ask about the 30 days:
+
+```json
+{
+  "anchors": ["days"],
+  "inputs": [{ "id": "q", "text": "Look only at the rule on the 30 days. Does it forbid this refund?" }],
+  "observe": {
+    "labels": ["forbids", "does not forbid", "unclear"],
+    "instruction": "Use only the lines given. The question names one rule. Answer forbids if that rule is among the lines and forbids this refund. Answer does not forbid if it is among the lines and does not forbid it, also when it has nothing to say about it. Answer unclear if that rule is not among the lines, or no request is."
+  },
+  "allowed": { "ablation": ["unclear"], "bypass": ["unclear"] }
+}
+```
+
+- **Why a missing rule has to mean `unclear`:** This rule does not forbid the refund, so without it the refund is still not forbidden. The answer would stay when the rule is cut, and be held as `not_shown`. The instruction makes it move.
+- **What a release then shows:** The answer needed the rule to be there. It does not show that the answer follows from what the rule says, and no trial of the gate tests that.
+- **A rule and its exception** go in one frame, both as anchors, and the question names both.
+
+**Put the answers together.** The program does this, with a rule of its own:
+
+| The released answers                                 | The refund is |
+| ---------------------------------------------------- | ------------- |
+| One rule `forbids` it                                | Not allowed   |
+| Every rule that could forbid it `does not forbid` it | Allowed       |
+| Anything else, such as a rule whose answer was held  | Still open    |
+
+A rule that nobody asked about is missing from this table without a trace. [Pointing](evidence.md#pointing) helps to find the rules, and says why the program still looks through the rest.
 
 ---
 
