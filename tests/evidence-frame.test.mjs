@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { canonical, digest, hashFrame, planTrials, readFrame, readLabel, readStrictJson, rewording, seededRandom } from '../router/evidence-frame.mjs';
+
+// Holds the evidence gate's format and trials to tests/evidence-key/.
+const key = name => JSON.parse(readFileSync(new URL(`evidence-key/${name}.json`, import.meta.url), 'utf8'));
+
+test('evidence key: a value has one text and one hash', () => {
+  for (const { json, canonical: text, sha256 } of key('canonical').cases) {
+    assert.equal(canonical(JSON.parse(json)), text);
+    assert.equal(digest(JSON.parse(json)), sha256);
+  }
+});
+
+test('evidence key: other wording changes whole words and keeps capitals', () => {
+  for (const { map, text, gives } of key('renames').cases) assert.equal(rewording(map)(text), gives, JSON.stringify(map));
+});
+
+test('evidence key: the seeded draw gives the same numbers and the same sham cuts', () => {
+  const { random, frames } = key('draws');
+  for (const { seed, gives, 'after 706': later } of random) {
+    const next = seededRandom(BigInt(seed));
+    assert.deepEqual(gives.map(() => next()), gives, seed);
+    for (let drawn = gives.length; drawn < 706; drawn += 1) next();
+    assert.deepEqual(later.map(() => next()), later, seed);
+  }
+  for (const { frame, hash, seed, shams } of frames) {
+    const read = readFrame(frame);
+    assert.deepEqual(hashFrame(read), { hash, seed: BigInt(seed) });
+    assert.deepEqual(planTrials(read).trials.filter(({ id }) => id.startsWith('sham-')).map(({ cut }) => cut), shams);
+  }
+});
+
+test('evidence key: a frame gives the same hash, trials and texts', () => {
+  for (const { frame, hash, calls, trials } of key('frames').frames) {
+    const plan = planTrials(readFrame(frame));
+    assert.equal(plan.hash, hash, frame.name);
+    assert.equal(plan.trials.length * frame.standing.quorum, calls);
+    assert.deepEqual(plan.trials.map(({ id, cut, body, text, prompt }) => ({ id, removed: cut, body, prompt: text, 'prompt hash': prompt })), trials);
+  }
+});
+
+test('evidence key: the label is read exactly where the frame says it is', () => {
+  for (const { pointer, answer, gives, 'gadfly says': says } of key('labels').cases) {
+    const read = readLabel(answer, { battery: { output: { schema: {}, label: pointer } }, observe: { labels: ['yes', 'no', 'unclear'] } });
+    assert.deepEqual(read, gives === null ? { opening: says } : { label: gives }, answer);
+  }
+});
+
+test('evidence: what only a longer study reads changes the hash and no trial', () => {
+  const [{ frame }] = key('frames').frames;
+  const plain = planTrials(readFrame(frame));
+  const studied = planTrials(readFrame({ ...frame, standing: { ...frame.standing, most: 3 }, expected: { q: ['no'] } }));
+  assert.notEqual(studied.hash, plain.hash);
+  assert.deepEqual(planTrials(readFrame({ ...frame, expected: { q: ['no'] } })).trials, plain.trials);
+  assert.deepEqual(studied.trials.map(({ id }) => id), plain.trials.map(({ id }) => id));
+});
+
+test('evidence: a body nests a hundred levels and no more', () => {
+  const nested = depth => Buffer.from(`${'['.repeat(depth)}${']'.repeat(depth)}`);
+  assert.doesNotThrow(() => readStrictJson(nested(100)));
+  assert.throws(() => readStrictJson(nested(101)), { code: 'evidence_request', message: /deeper than 100/ });
+});
