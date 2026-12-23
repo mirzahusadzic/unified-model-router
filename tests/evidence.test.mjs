@@ -11,6 +11,8 @@ import { after, beforeEach, mock, test } from 'node:test';
 
 // The evidence gate at its address, on a real server and a scripted upstream.
 const key = name => JSON.parse(readFileSync(new URL(`evidence-key/${name}.json`, import.meta.url), 'utf8'));
+// Git may check the pages out with Windows line endings.
+const pageOf = name => readFileSync(new URL(`../docs/${name}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const home = mkdtempSync(join(tmpdir(), 'codex-router-evidence-'));
 const catalog = join(home, 'models.json');
 Object.assign(process.env, {
@@ -273,7 +275,7 @@ test('evidence: a hold on a direct API does not move a test to OpenRouter', asyn
 });
 
 test('evidence: the example in the docs is a test that can be carried', async () => {
-  const page = readFileSync(new URL('../docs/evidence-format.md', import.meta.url), 'utf8');
+  const page = pageOf('evidence-format.md');
   const { status, last } = await ask(/```json\n([^]*?)```/.exec(page)[1]);
   assert.equal(status, 200, JSON.stringify(last));
   assert.deepEqual([last.obligations, last.warnings, last.calls], [[], [], 35]);
@@ -284,7 +286,7 @@ test('evidence: the example in the docs is a test that can be carried', async ()
 });
 
 test('evidence: the example of one rule among several in the docs moves only when a missing rule means unclear', async () => {
-  const page = readFileSync(new URL('../docs/evidence-format.md', import.meta.url), 'utf8');
+  const page = pageOf('evidence-format.md');
   const [whole, , , oneRule] = [...page.matchAll(/```json\n([^]*?)```/g)].map(([, json]) => JSON.parse(json));
   const asked = { ...whole.frame, ...oneRule };
   const { last: checked } = await ask({ mode: 'check', frame: asked });
@@ -313,7 +315,7 @@ test('evidence: the example of one rule among several in the docs moves only whe
 });
 
 test('evidence: the example of a question that holds in the docs is a test that can be carried', async () => {
-  const page = readFileSync(new URL('../docs/evidence-format.md', import.meta.url), 'utf8');
+  const page = pageOf('evidence-format.md');
   const [whole, , , , worded] = [...page.matchAll(/```json\n([^]*?)```/g)].map(([, json]) => JSON.parse(json));
   const asked = { ...whole.frame, ...worded };
   const { last: checked } = await ask({ mode: 'check', frame: asked });
@@ -331,7 +333,7 @@ test('evidence: the example of a question that holds in the docs is a test that 
 });
 
 test('evidence: the API page names every code, and every key of every reply', async () => {
-  const page = readFileSync(new URL('../docs/api.md', import.meta.url), 'utf8');
+  const page = pageOf('api.md');
   const source =
     readFileSync(new URL('../router/evidence.mjs', import.meta.url), 'utf8') +
     readFileSync(new URL('../router/evidence-frame.mjs', import.meta.url), 'utf8');
@@ -388,7 +390,7 @@ test('evidence: the API page names every code, and every key of every reply', as
 });
 
 test('evidence: the example of a decision model in the docs is a test that can be carried', async () => {
-  const page = readFileSync(new URL('../docs/evidence-format.md', import.meta.url), 'utf8');
+  const page = pageOf('evidence-format.md');
   const [whole, , , , , decision] = [...page.matchAll(/```json\n([^]*?)```/g)].map(([, json]) => JSON.parse(json));
   const asked = { ...whole.frame, ...decision };
   const { last: checked } = await ask({ mode: 'check', frame: asked });
@@ -2163,7 +2165,7 @@ test('evidence: a refusal or a limit ends pointing by its name, and the log hold
 });
 
 test('evidence: the pointing example in the docs runs, and the page prints the instruction in use', async () => {
-  const page = readFileSync(new URL('../docs/evidence-format.md', import.meta.url), 'utf8');
+  const page = pageOf('evidence-format.md');
   const [, request, reply] = [...page.matchAll(/```json\n([^]*?)```/g)].map(([, json]) => json);
   answer = names([1, 2]);
   const { status, last } = await ask(request);

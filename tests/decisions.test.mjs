@@ -167,7 +167,7 @@ test('decisions: one question makes one call, and the reply comes back to the by
 test('decisions: the health answer names the models, and the example in the docs is a request they take', async () => {
   const health = await fetch(`http://127.0.0.1:${port}/health`).then(answered => answered.json());
   assert.deepEqual(health.capabilities.decisionModels, [gemini, luna]);
-  const page = readFileSync(new URL('../docs/api.md', import.meta.url), 'utf8');
+  const page = readFileSync(new URL('../docs/api.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
   const [, example] = /\/v1\/decisions \\\n(?:.*\\\n)*\s+-d '([^']*)'/.exec(page);
   assert.equal((await ask(example)).status, 200);
   assert.equal(calls.length, 1);
