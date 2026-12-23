@@ -518,11 +518,13 @@ test('anthropic messages cover images, refusals, namespaces, and odd call IDs', 
   );
 });
 
-test('anthropic messages handle string input, empty history, and assistant-only tails', () => {
+test('anthropic messages handle string input, empty or missing history, and assistant-only tails', () => {
   const stringResult = anthropic.messagesRequest({ model: 'claude-sonnet-5-5', input: 'just a question' });
   assert.equal(stringResult.body.messages[0].role, 'user');
   const emptyResult = anthropic.messagesRequest({ model: 'claude-sonnet-5-5', input: [] });
   assert.equal(emptyResult.body.messages[0].content[0].text, '(The conversation continues.)');
+  // A request without any input is an empty conversation too.
+  assert.deepEqual(anthropic.messagesRequest({ model: 'claude-sonnet-5-5' }), emptyResult);
   const assistantTail = anthropic.messagesRequest({
     model: 'claude-sonnet-5-5',
     input: [
