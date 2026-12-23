@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtempSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
-import http from 'node:http';
+import http, { ServerResponse } from 'node:http';
 import https from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -77,6 +77,7 @@ mock.method(http, 'createServer', handler => {
 await import('../router/unified-router.mjs');
 const { planTrials, readFrame } = await import('../router/evidence-frame.mjs');
 const { checkOneChange, serveEvidence } = await import('../router/evidence.mjs');
+const { holdAnthropicRoute, holdOpenaiRoute } = await import('../router/sessions.mjs');
 const { testKeyOverrides } = await import('../router/upstream.mjs');
 if (!server.listening) await once(server, 'listening');
 const { port } = server.address();
@@ -94,9 +95,10 @@ beforeEach(() => {
 });
 
 const luna = { kind: 'unified', model: 'openrouter/openai/gpt-6-luna', reasoning: 'none' };
-const [{ frame: every, request: firstRequest }] = key('frames').frames;
+const [{ frame: every }] = key('frames').frames;
 const { control, ...trialsOfFrame } = every.interventions;
 const frame = { ...every, name: 'one shelf', interventions: trialsOfFrame, allowed: { ablation: ['yes', 'unclear'] } };
+const claudeFrame = { ...frame, battery: { kind: 'unified', model: 'anthropic/claude-sonnet-5-5', reasoning: 'none', fallback: 'none' } };
 const trialOf = (call, asked = frame) => {
   const text = JSON.stringify(call.body);
   return planTrials(readFrame(asked)).trials.find(trial => text.includes(JSON.stringify(trial.text).slice(1, -1))).id;
@@ -180,12 +182,36 @@ test('evidence key: every request the key refuses is refused by name before any 
   assert.equal(calls.length, 0);
 });
 
-test('evidence key: the first request goes out as the key has it', async () => {
-  const { last } = await ask({ mode: 'records', frame: every, limits: { outputTokens: 1000 } });
-  assert.equal(last.calls, 40);
-  assert.equal(calls[0].hostname, 'api.openai.com');
-  assert.equal(calls[0].headers.authorization, 'Bearer test-openai-key');
-  assert.deepEqual(calls[0].body, { ...firstRequest, model: 'gpt-6-luna' });
+test('evidence key: the first request goes out as the key has it, its fields in order', async () => {
+  answer = call => call.send(ended('{}'));
+  for (const { frame: kept, request, calls: planned } of key('frames').frames) {
+    if (kept.battery.endpoints) continue;
+    calls.length = 0;
+    const { last } = await ask({ mode: 'records', frame: kept, limits: { outputTokens: 1000, inputBytes: 10_000_000 } });
+    assert.deepEqual([last.calls, calls.length], [planned, planned], kept.name);
+    assert.equal(calls[0].hostname, 'api.openai.com');
+    assert.equal(calls[0].headers.authorization, 'Bearer test-openai-key');
+    assert.equal(JSON.stringify(calls[0].body), JSON.stringify({ ...request, model: 'gpt-6-luna' }));
+  }
+});
+
+test('evidence: a hold on a direct API does not move a test to OpenRouter', async () => {
+  holdOpenaiRoute();
+  holdAnthropicRoute();
+  const routes = await Promise.all([frame, claudeFrame].map(async asked => (await ask({ mode: 'check', frame: asked })).last.conditions.route));
+  assert.deepEqual(routes, ['openai-api', 'anthropic']);
+});
+
+test('evidence: the example in the docs is a test that can release its answer', async () => {
+  const page = readFileSync(new URL('../docs/evidence-format.md', import.meta.url), 'utf8');
+  const { status, last } = await ask(/```json\n([^]*?)```/.exec(page)[1]);
+  assert.equal(status, 200, JSON.stringify(last));
+  assert.deepEqual([last.releasable, last.warnings, last.calls], [true, [], 35]);
+  assert.deepEqual(last.trials.map(({ id }) => id), ['baseline', 'repeat', 'ablation', 'sham-1', 'sham-2', 'presentation', 'bypass']);
+  // The page and the replies name the same codes, and the page has them all.
+  const source = readFileSync(new URL('../router/evidence.mjs', import.meta.url), 'utf8') + readFileSync(new URL('../router/evidence-frame.mjs', import.meta.url), 'utf8');
+  const named = text => [...new Set(text.match(/\bevidence_[a-z]+\b/g))].sort();
+  assert.deepEqual(named(page), named(source));
 });
 
 test('evidence: judge releases an answer that rests on its evidence', async () => {
@@ -304,6 +330,8 @@ test('evidence: tests share eight calls, an earlier one first, and a program is 
   assert.deepEqual(replies.map(({ verdict }) => verdict), ['released', 'released']);
   assert.equal(most, 8);
   assert.equal(calls.length, 70);
+  // The earlier test took the free calls first, so it ended first.
+  assert.equal(logged('evidence.finished')[0].frameSha256, planTrials(readFrame(frame)).hash);
 });
 
 test('evidence: a program that hangs up stops the calls, and its test leaves the queue', async () => {
@@ -471,7 +499,6 @@ test('evidence: on OpenRouter each call goes to the one named endpoint, under th
   assert.equal((await ask({ mode: 'records', frame: deepseek })).last.cost, null);
 });
 
-const claudeFrame = { ...frame, battery: { kind: 'unified', model: 'anthropic/claude-sonnet-5-5', reasoning: 'none', fallback: 'none' } };
 const claudeEvents = (text, stop = 'end_turn') => [
   { type: 'message_start', message: { id: 'msg_1', model: 'claude-sonnet-5-5', usage: { input_tokens: 90 } } },
   { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
@@ -590,17 +617,28 @@ test('evidence: blank lines show that a test is alive, and a call has its own de
   let text = '';
   response.on('data', chunk => { text += chunk; });
   const over = once(response, 'end');
+  // The mocked clock stands still, so the wait counts turns of the loop.
+  const turns = async holds => {
+    for (let turn = 0; !holds(); turn += 1) {
+      assert.ok(turn < 20_000, 'it never came to be');
+      await new Promise(setImmediate);
+    }
+  };
   const tick = async (ms, holds) => {
     t.mock.timers.tick(ms);
-    while (!holds()) await new Promise(setImmediate);
+    await turns(holds);
   };
-  while (calls.length < 1) await new Promise(setImmediate);
+  await turns(() => calls.length === 1);
   const before = text.length;
   await tick(15_000, () => text.length > before);
   assert.match(text, /^\n+$/);
   answer = call => call.send(ended(labelled(usual(call))));
   await tick(105_000, () => text.includes('category'));
   await over;
+  // The signs of life end with the reply; a late one would fail in silence.
+  const late = t.mock.method(ServerResponse.prototype, 'write');
+  t.mock.timers.tick(15_000);
+  assert.equal(late.mock.callCount(), 0);
   const lines = text.split('\n').filter(Boolean).map(line => JSON.parse(line));
   assert.equal(lines[0].opening, 'the call passed its timeout');
   assert.deepEqual([lines.at(-1).failedCalls, lines.at(-1).category], [1, 'carried']);
@@ -634,10 +672,14 @@ test('evidence: a fault of the router\'s own is an error, never a verdict', asyn
   assert.equal(logged('evidence.failed')[0].errorName, 'TypeError');
 });
 
-test('evidence: a trial may differ from the first question by its own change alone', () => {
+test('evidence: a trial may differ from the first question by its own change alone', async () => {
   const trials = [['baseline', 'a b'], ['repeat', 'a b'], ['ablation', 'a']].map(([id, text]) => ({ id, text }));
   const refused = { status: 400, error: { code: 'evidence_unsupported' } };
   assert.doesNotThrow(() => checkOneChange(trials, ['{"a b"}', '{"a b"}', '{"a"}']));
+  // It reads what is really sent: here one trial's text is in the instruction too.
+  const { text } = planTrials(readFrame(frame)).trials.find(({ id }) => id === 'ablation');
+  const both = await ask({ mode: 'check', frame: { ...frame, observe: { ...frame.observe, instruction: text } } });
+  assert.deepEqual([both.status, both.last.error.code], [400, 'evidence_unsupported']);
   for (const sent of [['{"a b"}', '{"a b"}', '["a"]'], ['{"a b"}', '{"x"}', '{"a"}']]) {
     assert.throws(() => checkOneChange(trials, sent), ({ status, error }) => status === refused.status && error.code === refused.error.code);
   }

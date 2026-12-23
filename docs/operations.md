@@ -217,6 +217,14 @@ logs | jq -c 'select(.event == "anthropic.refused")
 | Which route did a request take? | `request.forwarded`: `provider` is `openai-api` on OpenAI's API, `openrouter` on OpenRouter |
 | Why has a response from OpenAI's API no cost? | `openai.prices_unavailable`: OpenRouter's price list could not be read, and `held` says whether earlier prices stay in use; another service tier or a hosted tool other than web search also leaves the cost out |
 
+##### Evidence gate
+
+| To find out | Look for |
+| --- | --- |
+| How did a test end? | `evidence.finished`: `mode`, `verdict` (`released`, `held`, or `none` when it broke off), `reason`, `calls`, `failedCalls`, `usage`, `cost`, and duration; never the evidence, the labels or an answer |
+| Why did a call bring no answer? | `evidence.call_refused`: the HTTP status, the trial, and the provider's request ID |
+| Why did a test not begin? | `request.finished` with `path` `/v1/evidence` and its status; the reply names the cause. `evidence.failed` is a fault of the router |
+
 ##### Sessions
 
 | To find out | Look for |

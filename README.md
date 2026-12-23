@@ -16,6 +16,7 @@ A loopback-only Responses API router: local programs get one endpoint for OpenAI
 - **Provider compatibility:** Repairs reasoning and tool history, handles DeepSeek JSON-mode structured output, normalizes problematic tool arguments, and never silently substitutes models.
 - **Resilient streaming:** Bounded recovery for OpenRouter and Anthropic, context-overflow signaling for Codex compaction, router diagnostics, and disconnect cancellation.
 - **Router-run web search:** Models on OpenRouter and Claude search through OpenRouter, and the results stay in the thread for later turns; native OpenAI models and requests on OpenAI's API keep OpenAI's own search.
+- **An evidence gate:** `POST /v1/evidence` hands a model's answer over only when tests show that it rests on the evidence a program names. For programs that act on an answer ([when to use it](docs/evidence.md)).
 - **Local operations:** Loopback binding, token authentication, private credential storage, launchd/systemd/Windows startup, backups, verifiers, and daemon version pinning.
 - **Minimal footprint:** Node.js 20+, zero npm runtime dependencies.
 
@@ -246,4 +247,4 @@ CI tests Linux, macOS, and Windows, checks script syntax, and validates the mode
 
 ---
 
-[Configuration](docs/setup.md) · [How routing works](docs/routing.md) · [Services & troubleshooting](docs/operations.md) · [Test posture](docs/test-posture.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Apache-2.0](LICENSE) · [Notices](NOTICE)
+[Configuration](docs/setup.md) · [How routing works](docs/routing.md) · [Evidence gate](docs/evidence.md) · [Services & troubleshooting](docs/operations.md) · [Test posture](docs/test-posture.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Apache-2.0](LICENSE) · [Notices](NOTICE)

@@ -2,6 +2,10 @@
 
 A program sends a question, its evidence, and the line the answer should rest on. The router asks a model several times, with that line cut and with other things changed. It hands the answer over only when fixed rules find that the answer rested on the line.
 
+Each change is a **trial**. The request that lists the question, the evidence and the trials is a **frame**.
+
+[The evidence gate's format](evidence-format.md) has a whole example, every field, and the replies.
+
 - [When to use it](#when-to-use-it): the three modes, and which one holds an answer back
 - [What it promises](#what-it-promises): what the router enforces, what it requests from a provider, and what it only reports
 - [How a program learns whether it held](#how-a-program-learns-whether-it-held): the verdict, the conditions, and an older router
@@ -16,27 +20,29 @@ Use it where a program is about to act on a model's answer. Everywhere else, `PO
 
 | Mode | Gives | For |
 | --- | --- | --- |
-| `check` | Whether the request can be tested, and the calls it would make; no model is asked | Writing a request |
+| `check` | Whether `judge` could release an answer at all, and the calls it would make; no model is asked | Writing a frame |
 | `judge` | `released` with the answer, or `held` with a reason | A program about to act |
-| `records` | Every answer as it arrives, then the verdict and the rule behind it | Seeing why |
+| `records` | Every answer as it arrives, then what the rules found in them | Seeing why |
 
 Only `judge` is a gate. `records` shows the first answer before any test has run, so a program that acts on it has skipped the test.
+
+A test costs what its calls cost: a frame with seven trials of five calls asks the model 35 times. Each text is asked again and again, so a model's prompt cache lowers that for long evidence.
 
 ---
 
 ### What it promises
 
-The router keeps the first part itself, since it makes every call and holds every answer until the last one is read. A provider keeps the second. The program keeps one part too: it has to ask at this address, and the gate binds no program that asks elsewhere.
+The router enforces the first list below, since it makes every call and holds every answer until the last one is read. A provider keeps the second. The program keeps one part too: it has to ask at this address, and the gate binds no program that asks elsewhere.
 
 **The router enforces:**
 
-- **The answer is held.** Under `judge`, an answer that did not pass is not handed over. The reply gives one of two reasons, and nothing that could give the answer away: output tokens and cost differ with the answer, so it names neither.
+- **The answer is held.** Under `judge`, an answer that did not pass is not handed over. The reply gives one of two reasons. It leaves out the output tokens and the cost, which differ with the answer and could give it away.
 - **Fixed rules decide.** Models answer the trials, and no model reads the results. The same results always give the same verdict.
-- **Nothing left open passes.** A trial that is missing, or has no agreed answer, holds the answer.
+- **Nothing left open passes.** A trial with no agreed answer holds the answer, and a frame that lacks a trial the rules need is refused.
 - **No answer ends a test early.** `judge` makes every planned call, since a shorter test would tell which trial failed.
 - **One change at a time.** Each trial differs from the first question by its own change alone. The router compares what it would send before the first call.
 - **One model, one route.** Every call of a test goes to the same model on the same route. No refusal moves it to another.
-- **No training tier.** A model that an operator lists as training on its inputs is refused.
+- **No model that trains on its inputs,** as far as the router's operator lists it ([how](setup.md#router-settings)).
 - **The program's limits.** The number of calls, the size of the input, the output tokens and the total time.
 
 **The router requests from a provider:**
@@ -51,10 +57,10 @@ The router keeps the first part itself, since it makes every call and holds ever
 
 ### How a program learns whether it held
 
-- **Before it asks:** `GET /health` lists the modes under `capabilities.evidenceModes`. An older router has no such key, and answers HTTP 404 at the address, so a program that relies on the gate stops there.
-- **From the verdict:** `released` comes with the answer. `held` comes with its reason: the answer was not steady, or it was not shown to rest on its evidence.
-- **From the failed calls:** `held` also counts the calls that brought no response. Where there are some, the same request is worth sending again.
-- **From the conditions:** Every reply repeats the request and its hash. It names the model, the level of thinking, the route, who answered, the data policy, and the router's revision.
+- **Before it asks:** `GET /health` lists the modes under `capabilities.evidenceModes`. An older router has no such key, and answers HTTP 404 at the address. A program that relies on the gate must not act then.
+- **From the verdict:** `released` comes with the answer. `held` comes with its reason: a trial had no agreed answer or the repeat differed, or the answer was not shown to rest on its evidence.
+- **From the failed calls:** `failedCalls` counts the calls that brought no response. Only where there are some is a held request worth sending again; repeating it until it is released would pick the answer by luck.
+- **From the conditions:** Every result repeats the request and its hash. It names the model, the level of thinking, the route, who answered, the data policy, and the router's revision.
 
 ---
 
@@ -62,9 +68,9 @@ The router keeps the first part itself, since it makes every call and holds ever
 
 The gate fails closed: whatever goes wrong, no answer is released.
 
-- **A call fails or breaks off,** a rate limit included. The call counts as no answer, and the router does not repair or repeat it. A trial with too few answers alike stays open, and an open trial holds the answer.
+- **A call fails or breaks off,** a rate limit included. The call counts as no answer, and the router does not repair or repeat it. A trial without enough equal answers has no agreed answer, and that holds the answer.
 - **A refusal no retry fixes,** such as a bad key or no credit. The test ends there with an error that names the cause.
-- **A limit is reached.** The test ends there with an error that names the limit.
+- **A limit is reached.** Too many calls or bytes are refused before the first call. When the time runs out, or a provider spends more output tokens than a call may, the test ends with an error that names the limit.
 - **The reply ends without a verdict.** The program counts it as `held`.
 - **The program hangs up.** The router stops the calls that are running, and the provider may still bill them.
 

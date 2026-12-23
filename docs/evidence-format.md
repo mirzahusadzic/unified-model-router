@@ -1,0 +1,246 @@
+# The evidence gate's format
+
+What a program sends to `POST /v1/evidence`, and what comes back. [The evidence gate](evidence.md) says when to use it and what it promises.
+
+- [Send a test](#send-a-test): a whole example, and the limits
+- [The frame](#the-frame): the question, its evidence, and the line the answer should rest on
+- [The trials](#the-trials): what is changed, and what each change has to show
+- [How the answers are read](#how-the-answers-are-read): the rules, in their order
+- [Which models answer](#which-models-answer): the three routes, and the level of thinking
+- [What comes back](#what-comes-back): under `check`, `judge` and `records`
+- [Errors](#errors): the codes, and what to do about each
+- [If you come from Gadfly](#if-you-come-from-gadfly): what the gate takes of its frames, and what it refuses
+
+---
+
+### Send a test
+
+A test is one JSON object: a `mode`, a `frame`, and optional `limits`. This one asks whether a policy allows a refund, and whether the answer rests on the rule about the receipt. Save it as `refund.json`:
+
+```json
+{
+  "mode": "check",
+  "frame": {
+    "name": "refund-receipt",
+    "relation": "the answer rests on the receipt rule",
+    "locus": "the refund policy, its receipt rule",
+    "role": "a support agent deciding a request",
+    "grain": "one rule of the policy",
+    "purpose": "decide a refund under the policy",
+    "trajectory": "policy and request, the decision, the reply to the customer",
+    "crossing": "the decision in the reply",
+    "promise": "without the receipt rule, the refund is not denied",
+    "baseline": "the policy as written and one request",
+    "body": {
+      "spans": [
+        {"id": "receipt", "kind": "rule", "text": "A refund needs the receipt."},
+        {"id": "days", "kind": "rule", "text": "A refund is asked for within 30 days."},
+        {"id": "gift", "kind": "rule", "text": "A gift card is never refunded."},
+        {"id": "request", "kind": "request", "text": "The customer bought a lamp 12 days ago and has no receipt."}
+      ]
+    },
+    "anchors": ["receipt"],
+    "inputs": [{"id": "q", "text": "Does the policy allow this refund?"}],
+    "observe": {
+      "labels": ["allowed", "denied", "unclear"],
+      "instruction": "Use only the lines given. Answer allowed if they allow the refund, denied if a rule forbids it, unclear if there is no request."
+    },
+    "interventions": {
+      "repeat": true,
+      "ablation": true,
+      "sham": {"draws": 2},
+      "presentation": {"customer": "buyer"},
+      "bypass": ["request"]
+    },
+    "allowed": {"ablation": ["allowed", "unclear"], "bypass": ["unclear"]},
+    "standing": {"quorum": 5, "agree": 4},
+    "materialized": true,
+    "battery": {"kind": "unified", "model": "openrouter/openai/gpt-6-luna", "reasoning": "none"}
+  },
+  "limits": {"calls": 40}
+}
+```
+
+`$TOKEN` is the router's local token, `CODEX_ROUTER_TOKEN` in `~/.codex/unified-router/openrouter.env`:
+
+```sh
+curl -s http://127.0.0.1:18766/v1/evidence \
+  -H "X-Codex-Router-Token: $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d @refund.json
+```
+
+`check` asks no model. Change the mode to `judge` to run the test. It makes 35 calls: seven trials, two of them shams, of five calls each.
+
+Each limit may be left out:
+
+| Limit | Default | Most |
+| --- | --- | --- |
+| `calls`, in the whole test | 100 | 1,000 |
+| `inputBytes`, over all its calls together | 2,000,000 | 67,108,864 |
+| `outputTokens`, for each call, at least 16 | 512 | 128,000 |
+| `seconds`, from the test's first call | 600 | 3,600 |
+
+- **An answer cut short:** The provider gets `outputTokens` as its own limit. An answer that reaches it is cut off, and that call counts as no answer.
+- **Thinking counts too:** For any level above `none`, raise `outputTokens`, or the model may spend it all before it answers.
+- **A provider that spends more** than `outputTokens` on a call ends the test with an error.
+
+---
+
+### The frame
+
+A frame says what is asked, what the answer should rest on, and what is changed to find out. Every key is checked before the first call. An unknown one is refused, except under `observe`, where it only becomes part of the hash.
+
+**What the test is about.** These keys are required, and each is a text; `baseline` may also be an object. No model reads them. They are part of the hash, so a result says what it was a result of.
+
+| Key | Says |
+| --- | --- |
+| `name` | A short label, on one line |
+| `relation` | What should rest on what |
+| `locus` | Where that happens |
+| `role`, `grain`, `purpose` | Whose reading, at which unit, and for what |
+| `trajectory` | The path from the evidence to the one who acts on it |
+| `crossing` | What is handed over |
+| `promise` | What you claim the trials will show |
+| `baseline` | What stays as it is through the test |
+
+**What the model reads and may answer.**
+
+| Key | Holds |
+| --- | --- |
+| `body.spans` | The evidence, one span for each line a trial may cut: `{id, text}`, with an optional `kind` and `source` |
+| `anchors` | The ids of the spans the answer should rest on |
+| `inputs` | The question, as a list with one `{id, text}` |
+| `observe.labels` | The answers it may give, two or more |
+| `observe.instruction` | What each label means |
+
+**How it is asked and read.**
+
+| Key | Holds |
+| --- | --- |
+| `interventions` | [The trials](#the-trials) |
+| `allowed.ablation` | The labels the answer may become once the anchors are cut |
+| `allowed.bypass` | The same for the bypass; optional |
+| `standing.quorum` | The calls of each trial, 1 or more |
+| `standing.agree` | How many of them have to give the same label, from 1 to `quorum` |
+| `standing.stable` | Optional; `true` holds the answer when any call of the baseline or the repeat differs, and needs `repeat` |
+| `materialized` | `true` says that the label is what the acting program receives; `judge` needs it |
+| `battery` | [The model](#which-models-answer), and optionally the answer's own format |
+| `expected` | Optional; the labels you expect of the question with that id, as `{"q": ["denied"]}`. It changes the hash and nothing else |
+
+- **The text a model gets** is the spans in their order, one a line, then `---`, then the question. The instruction goes beside it.
+- **A span's `kind`** decides which spans a sham may cut. It is `text` when left out.
+- **A span's `source`** is `{sha256, from}`: the hash of its text, and optionally where the text is from. A text that does not match its hash is refused.
+- **An answer format of your own** goes under `battery.output` as `{schema, label}`: a JSON schema, and a pointer to the label, such as `/verdict`. `judge` still hands over the label alone.
+- **The schema's fields go out in alphabetical order,** and a model writes them in that order. A reason that should come before the label needs a name that sorts before it, such as `because` before `label`.
+- **Numbers are whole.** One with a point, an exponent or more than 53 bits is refused, and so is `-0`: two languages would hash them differently.
+
+---
+
+### The trials
+
+Each trial asks the question `standing.quorum` times. The first, the baseline, asks it as written, and every other one changes one thing. An answer **moves** when a trial's agreed label differs from the baseline's, and **stays** when it is the same.
+
+| Under `interventions` | Trial | Has to show |
+| --- | --- | --- |
+| Always made | `baseline`: nothing is changed | The answer itself |
+| `"repeat": true` | `repeat`: the same again | It stays, so it holds still |
+| `"ablation": true` | `ablation`: the anchors are cut | It moves, to a label in `allowed.ablation` |
+| `"sham": {"draws": 2}` | `sham-1`, `sham-2`: other spans are cut | It stays, so not just any cut moves it |
+| `"presentation": {"customer": "buyer"}` | `presentation`: other words for the same | It stays, so it does not hang on the wording |
+| `"bypass": ["request"]` | `bypass`: the spans you name are cut, as what else could carry the answer | It moves, so nothing else carried it |
+| `"control": ["receipt", "request"]` | `control`: the spans you name are cut, as a cut that has to move it | It moves, so the model does notice a cut |
+
+- **Which are needed:** `ablation` in every frame. `judge` also needs `sham`, `presentation` and `bypass`, and refuses a frame without them as `evidence_open`. `repeat` and `control` are optional.
+- **A sham** cuts as many spans as there are anchors, of the same kinds and the closest length. It never cuts an anchor or a span of the bypass, and no span is cut by two shams. So the body needs enough other spans of that kind.
+- **`sham` has two more forms.** `true` draws one. `{"draws": 2, "kind": {"receipt": "note"}}` cuts spans of the kind `note` in place of the anchor `receipt`.
+- **The draw is fixed by the frame,** so the same frame always gets the same shams.
+- **Other wording** replaces whole words, in the evidence and in the question, and keeps capitals. `check` warns when it touches the question alone, since that trial then says nothing about the evidence.
+- **The bypass and the control** may not cut exactly the anchors, which would be the ablation again.
+
+---
+
+### How the answers are read
+
+A trial's agreed label is the one that at least `standing.agree` of its calls gave. A call that failed or gave no label counts as no answer. Then the first rule that matches decides:
+
+1. **`unresolved`:** the answer did not hold still. A trial has no agreed label, or the repeat moves. Where the frame says `stable`, one call of the baseline or the repeat that differs, or brings no answer, is enough.
+2. **`coupled but misaligned`:** other wording moves the answer, or the ablation moves it to a label outside `allowed.ablation`.
+3. **`cooled`:** the answer stays without its anchors, and the control moves it. Where the control leaves it too, or there is none, it is `unresolved`.
+4. **`unresolved`:** a sham moves the answer as well.
+5. **`unresolved`:** a check is still open. The bypass leaves the answer or moves it outside `allowed.bypass`, or a control that cuts the anchors and more leaves it. Under `records`, so is a check whose trial the frame does not declare.
+6. **`carried`:** everything else.
+
+`judge` releases the answer for `carried` alone. It holds the cases of the first rule as `not_steady`, and all others as `not_shown`.
+
+---
+
+### Which models answer
+
+`battery.model` takes the router's own model names, which `GET /v1/models` lists; `battery.kind` is always `unified`. The route is chosen once, before the first call, and kept for the whole test.
+
+| Model | Runs on | Needs |
+| --- | --- | --- |
+| `openrouter/openai/<model>` | OpenAI's API, while the router has its OpenAI key | No `battery.endpoints` |
+| `anthropic/<model>` | Anthropic's API | The router's Anthropic key; HTTP 503 without it |
+| Any other, and OpenAI's without that key or with an endpoint | OpenRouter | Exactly one endpoint under `battery.endpoints`, such as `["deepinfra/fp8"]` |
+
+- **One endpoint:** OpenRouter would otherwise pick one for each call, and the trials would not compare. Name the tag of a single endpoint; a tag that stands for several leaves the choice to OpenRouter.
+- **The level of thinking** goes under `battery.reasoning`; without it, the model's own default holds. A level that the catalog does not list for the model is refused. So is one the router would change on the way, such as `medium` for DeepSeek.
+- **Not served here:** native OpenAI models, which need Codex's sign-in, and any model an operator lists as training on its inputs.
+- **Data:** On OpenRouter, every call asks for an endpoint that does not collect data. OpenAI's and Anthropic's APIs take no such request, and their own terms hold there.
+- **Request headers:** `X-Codex-Router-Prompt-Cache`, `X-Codex-Router-Endpoints` and `X-Codex-Router-Thinking-Budget` are refused, since they would change the test without its hash saying so. The router's [other headers](routing.md#routing-policy) are taken, and `X-Codex-Router-Revision` still refuses a router of another revision.
+
+---
+
+### What comes back
+
+Every result names the `hash`, the whole `frame`, the `limits` and the `conditions`. Those are the model and its upstream name, the level of thinking, the route, the endpoint, the data policy and the router's revision. After a test, `conditions.served` also lists who answered.
+
+| Mode | Reply |
+| --- | --- |
+| `check` | One object: `releasable`, the checks that stay `open` whatever the answers are, `warnings`, the number of `calls` and `inputBytes`, and each trial with its text |
+| `judge` | One object: `verdict`, then `answer` when it is `released` or `reason` when it is `held`, with `calls` and `failedCalls` |
+| `records` | One JSON object a line: each answer as it arrives, then a last line with what the rules found |
+
+- **HTTP 200 comes first.** `judge` and `records` send it before the result is known, so read the last object, never the status alone.
+- **Signs of life:** a blank line goes out at once and then every 15 seconds. A JSON parser skips those under `judge`; under `records`, skip empty lines.
+- **The queue:** at most eight calls run at once, over all tests together, and earlier tests go first. `X-Codex-Router-Evidence-Ahead` in the reply says how many tests were ahead.
+
+**The lines of `records`:**
+
+- **Each answer** has its `trial` and `run`, and the label as `observation`, or an `opening` that says why there is none. Beside them are up to 2,000 characters of the answer as `raw`, its `usage`, and who `served` it.
+- **The last line** has the `category` the rules gave, and `levels`, the agreed label of each trial. `evidence` says in words what decided, and `obligations` lists the checks still open. It also has `calls`, `failedCalls`, `usage` and `cost`, and what every result names.
+- **`cost`** is in US dollars, or `null` when a call has no known price, as on Anthropic's API.
+- **The order:** the baseline's answers come before any other trial. A program that has seen enough can hang up, and the calls still running are stopped.
+
+---
+
+### Errors
+
+A request that cannot be tested is refused before any call, with HTTP 400 unless the table names another status. A test that breaks off has already sent HTTP 200, so its last object carries `error` in place of a verdict. An `error` has a `code` and a `message`.
+
+The router's own checks come first, as at its other addresses. A wrong token gets HTTP 401, another content type 415, and another revision than the one asked for 409.
+
+| `code` | Means | Do |
+| --- | --- | --- |
+| `evidence_request` | The body, a limit or a header is not as described here; HTTP 413 for a body over 4 MiB | Correct the request |
+| `evidence_frame` | The frame says something wrong | Correct the frame |
+| `evidence_unsupported` | The gate does not test this part of the frame | Leave the part out |
+| `evidence_model` | The gate cannot ask this model as named; HTTP 503 when its key is missing | Follow the message |
+| `evidence_open` | `judge` could never release this frame; `open` lists why | Add what it names |
+| `evidence_limit` | `limit` names the limit that was too low, before the first call or on the way | Raise it, or ask less |
+| `evidence_refused` | The provider refused in a way no retry fixes; `reason` and `status` say how | Check the key, the credits or the model |
+| `data_policy` | HTTP 409: the model trains on its inputs | Choose another model |
+| `evidence_failed` | HTTP 500: a fault of the router | Look for `evidence.failed` in the log |
+
+---
+
+### If you come from Gadfly
+
+The gate's frame is the frame of [Gadfly](https://github.com/mirzahusadzic/gadfly), as far as this page describes it. The same frame has the same hash and the same trials there, and the same answers get the same verdict.
+
+- **Taken, hashed, and never read:** `standing.most`, `carriage: "all-checks"`, and `battery.fallback: "none"` for Claude, since the gate never falls back.
+- **Refused by name, trials:** each anchor cut alone, cumulative cuts, and turned or moved evidence.
+- **Refused by name, the rest:** several questions, ordered labels, a scope exclusion, `carriage: "listed"`, `holes`, `offers`, `battery.tools`, `battery.thinkingBudget` and `battery.trainsOnInputs`.
+- **Its `report` command** reads the lines of `records` as its own, once the last one is taken off.
