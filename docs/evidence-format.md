@@ -281,12 +281,14 @@ A rule that nobody asked about is missing from this table without a trace. So wi
 
 ### Word a question that holds
 
-A test holds an answer that changes from call to call, so the wording decides how much is ever released. This advice comes from one board game, and that on [how many lines to send](#how-many-lines-to-send) from cases held against the text of a law, all read by `openrouter/openai/gpt-6-luna` without thinking. Another model or another text may need something else.
+A test holds an answer that changes from call to call, so the wording decides how much is ever released. This advice comes from one board game, and that on two labels and on [how many lines to send](#how-many-lines-to-send) from cases held against the text of a law, all read by `openrouter/openai/gpt-6-luna` without thinking. Another model or another text may need something else.
 
 - **Ask about one rule, and have the reason written before the label.** As first answers, before any test, 18 of 22 moves were then right and none wrong. One question for all the rules brought 13 to 15 right and 4 wrong. Neither change was enough alone.
 - **Put every fact in a line, and none in the question.** A trial can cut a line, but never the question. A fact that the question repeats is still there after the bypass, so the answer can stay, and is then held.
 - **Say what to answer when something is missing.** Have the model look first whether the rule and the facts are among the lines, and answer `unclear` if not.
 - **Cut every fact in the bypass,** and always send along the lines that explain the words. These two and the two above were tried at once: the questions that passed the baseline, the ablation and the bypass rose from 31 to 60 of 67.
+- **Give a missing line one label, not two.** With both `missing` and `unclear`, the calls after a cut can split between them, and a right answer is then held as `not_steady`. With the two read as one, 11 more of 196 kept tests would have been released: 8 right, and 3 with no known answer. Where `allowed.bypass` names only one of them, the other is released like any answer.
+- **Write a gap out.** The gate cannot see a line that is not there, so keep the line of a fact you lack and write "not told" in it. With the needed line left out, 6 of 17 questions came back `open`, and 2 were released with a wrong answer. With "not told" in that line and in a second one, 15 came back `open`, and none was released. Your program has to know what it lacks, since a text that someone wrote freely does not say so.
 - **Count in your program.** Told which square a move leads to, the model was right in 115 of 120 calls. Told only the number rolled, in 55 of 120. So work out a date, a sum or a distance in code, and add the result as a line.
 - **Stop at the fact.** "The request came 19 days after the purchase" leaves the rule to the model. "The request came in time" is already the answer, and the model only repeats it. No trial notices that, nor whether the line is true.
 - **Let a rule say when it does not apply.** One rule was rewritten to say first what its term means, and last which case it does not cover. Its right first answers rose from 55 to 67 of 72. Whether that also releases more was not measured.
@@ -407,7 +409,7 @@ A decision model picks one of the options it is given, and writes no text. OpenR
 - **How sure it was** comes as `probabilities`, as the provider sent them. The gate sets no lower bound. A program can set its own, for one model and one kind of question.
 - **Refused by name:** `point`, `battery.reasoning`, `battery.output`, more than one call for each trial, and a label that is a whole number.
 - **Not listed** by `GET /v1/models`, since they answer nothing but such questions.
-- **Not measured yet:** No decision model has been through the gate, so how well these two read labels by name alone is open.
+- **Measured with the first of the two:** 90 questions on one board game went through `judge`, with the labels by name alone. 87 were released, none of them wrong, and 3 were held. OpenAI's was not measured at the gate, and neither was asked with a fact missing from the start.
 
 ---
 
