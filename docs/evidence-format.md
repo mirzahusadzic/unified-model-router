@@ -6,7 +6,7 @@ How a program writes a test for `POST /v1/evidence`: what is asked, what is chan
 - [The frame](#the-frame): the question, its evidence, and the line the answer should rest on
 - [Point at the lines](#point-at-the-lines): which lines bear on a question, before a frame names its evidence
 - [The trials](#the-trials): what is changed, and what each change has to show
-- [How the answers are read](#how-the-answers-are-read): the rules, in their order
+- [How the answers are read](#how-the-answers-are-read): the rules, in their order, and an answer that stays open
 - [When several rules decide](#when-several-rules-decide): one frame for each rule, and what the program does with the answers
 - [Word a question that holds](#word-a-question-that-holds): why an answer wavers, what to do about it, and how many lines to send
 - [Which models answer](#which-models-answer): the three routes, the level of thinking, and decision models
@@ -112,7 +112,7 @@ This is the frame of a test. [`point`](#point-at-the-lines) takes three of its k
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------- |
 | `interventions`    | [The trials](#the-trials)                                                                                                  |
 | `allowed.ablation` | The labels the answer may become once the anchors are cut                                                                  |
-| `allowed.bypass`   | The same for the bypass; optional.                                                                                         |
+| `allowed.bypass`   | The same for the bypass; optional. One label alone also marks [an open answer](#an-open-answer)                            |
 | `standing.quorum`  | The calls of each trial, 1 or more                                                                                         |
 | `standing.agree`   | How many of them have to give the same label, from 1 to `quorum`                                                           |
 | `standing.stable`  | Optional; `true` holds the answer when any call of the baseline or the repeat differs, and needs `repeat`                  |
@@ -223,13 +223,25 @@ A trial's agreed label is the one that at least `standing.agree` of its calls ga
 5. **`unresolved`:** a check is still open. The bypass leaves the answer or moves it outside `allowed.bypass` where the frame has one, or a control that cuts the anchors and more leaves it. Under `records`, so is a check whose trial the frame does not declare.
 6. **`carried`:** everything else.
 
-`judge` releases the answer for `carried` alone. It holds the cases of the first rule as `not_steady`, and all others as `not_shown`.
+`judge` releases the answer for `carried` alone. It holds the cases of the first rule as `not_steady`, and all others as `not_shown`, or as `open` where the answer stayed at the label for a question without its evidence.
 
 **The calls it skips.** A call is made only while its answer could still change the result:
 
 - **A trial ends once its label is settled.** Where four of five calls have to agree, four alike are enough, and so is a split that leaves no label able to reach four.
 - **Under `stable`,** the baseline and the repeat make all their calls, since the rule reads each one.
 - **Under `judge`, the whole test ends** once the first rule is sure to match. Calls already on their way are waited for and counted.
+
+#### An open answer
+
+One label under `allowed.bypass`, such as `unclear`, says what the model answers when its evidence is missing. When the question comes out at that label with nothing cut, the model finds something missing already. The reason is then `open`, and what the model wrote comes along, so that the program can ask a person for it.
+
+- **When it is `open`:** The first rule did not match, and the baseline, the repeat, the other wording and every sham all came out at that label. Such an answer can never be released, since the bypass has nowhere to move it.
+- **What comes along:** All that the model wrote in the baseline's first call with that label. A decision model writes no text, so its probabilities come in place of that.
+- **What to do with it:** Ask a person what is missing, add the reply as a line, and send a new test. Never make the model's own words a line, since it would then rest on itself. Decide beforehand how many questions you ask.
+- **It is a hint.** The trials compare labels and never read the text, so it can name the wrong thing beside the right label.
+- **Name a label you would never act on.** The gate cannot tell it from a real answer. With `denied` there alone, a held `denied` would come back as `open`.
+- **Have at least two other labels.** With only one, an answer held as `not_shown` is most likely that one, and the reason gives it away. Leave `allowed.bypass` out there.
+- **Two labels under `allowed.bypass`** never make an answer `open`, since either of them could then be released.
 
 ---
 
@@ -337,7 +349,7 @@ These keys take the place of the same ones in the [first example](#send-a-test),
 }
 ```
 
-- **The reason** has a field of its own, `because`, whose name [sorts before](#the-frame) `label`. `judge` does not hand it over; `records` shows it under `raw`.
+- **The reason** has a field of its own, `because`, whose name [sorts before](#the-frame) `label`. `judge` hands it over only when the answer is `open`; `records` shows it under `raw`.
 - **The counted line** is for the question on the 30 days, since every question of a program can send the same lines.
 
 **What did not help.** Every rule was put into cleaner words with the same meaning, all at once, and the facts were told more fully. 57 of 68 questions were released before and 57 after. What helped was to read the wrong answers on one rule, and to mend what the model had misread.
@@ -407,5 +419,5 @@ The gate's frame is the frame of [Gadfly](https://github.com/mirzahusadzic/gadfl
 - **`null` counts as left out** for `battery.reasoning`, `battery.output`, `battery.fallback` and `battery.thinkingBudget`, and changes the hash.
 - **Refused by name, trials:** each anchor cut alone, cumulative cuts, and turned or moved evidence.
 - **Refused by name, the rest:** several questions, ordered labels, a scope exclusion, `carriage: "listed"`, `holes`, `offers`, `battery.tools`, `battery.thinkingBudget`, `battery.trainsOnInputs`, an answer format with a name that is a whole number, and other wording for a word with the capital `İ`.
-- **`point` is the router's own,** and its frame has no hash.
+- **`point` is the router's own,** and its frame has no hash. So is the reason `open`, which changes no verdict.
 - **Its `report` command** reads the lines of `records` as its own, once the last one is taken off.

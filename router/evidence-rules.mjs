@@ -5,7 +5,8 @@
 //
 // The rules and their words are Gadfly's (https://github.com/mirzahusadzic/gadfly),
 // for the trials the gate takes, in its strict reading. The key in
-// tests/evidence-key/ holds this copy to them.
+// tests/evidence-key/ holds this copy to them. `stayedOpen` alone is the gate's
+// own, and changes no verdict.
 //
 // In this order:
 // 1. unresolved: a trial has no agreed answer; or, where the frame says
@@ -265,4 +266,17 @@ export function judgeAnswers(frame, answers) {
     };
   }
   return result;
+}
+
+// Whether an answer that is not carried stayed open, steadily: the frame names one
+// label for a question without its evidence, under `allowed.bypass`, and the first
+// question, its repeat, the other wording and every sham all came out at it. With
+// two such labels one of them could be a real answer, so then it never did.
+export function stayedOpen({ allowed: { bypass: openings = [] } }, { category, steady, levels }) {
+  const harmless = Object.keys(levels).filter(
+    trial => ['baseline', 'repeat', 'presentation'].includes(trial) || isSham(trial),
+  );
+  return (
+    category !== carried && steady && openings.length === 1 && harmless.every(trial => levels[trial] === openings[0])
+  );
 }

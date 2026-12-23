@@ -24,7 +24,7 @@ import {
   readPointing,
   readStrictJson,
 } from './evidence-frame.mjs';
-import { alwaysOpen, carried, enough, judgeAnswers, neverSteady, wanted } from './evidence-rules.mjs';
+import { alwaysOpen, carried, enough, judgeAnswers, neverSteady, stayedOpen, wanted } from './evidence-rules.mjs';
 import { openaiPrices, responseCost } from './openai-pricing.mjs';
 import { judgeRefusal } from './refusals.mjs';
 import { callerInstructions, chooseRoute, parseEndpoints } from './routing.mjs';
@@ -42,6 +42,8 @@ export const evidenceModes = ['check', 'judge', 'records', 'point'];
 // What battery.kind may name: a model that writes its answer, or a decision
 // model, which picks one of the frame's labels and writes nothing.
 export const evidenceKinds = ['unified', 'decision'];
+// Why `judge` holds an answer.
+export const evidenceReasons = ['not_steady', 'not_shown', 'open'];
 export const maxEvidenceBytes = 4 * 1024 * 1024;
 
 // Each limit a program may set, and what holds when it sets none.
@@ -70,6 +72,9 @@ const maxRawCharacters = 2_000;
 
 const isDecision = ({ battery }) => battery.kind === 'decision';
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+// Half of a character that takes two would make the reply unreadable.
+const wellFormed = text => text.replace(/[\ud800-\udfff]/gu, '\ufffd');
 
 class Refusal extends Error {
   constructor(status, error) {
@@ -737,7 +742,7 @@ function fillQueue() {
 // Runs the calls a test needs, and no more. A trial makes none after its last
 // answer that could change it, and under `judge` nothing starts once the answer
 // can only be held as not steady. `done` resolves with `calls`, how many were
-// made, and { records, costs }, or { error } when the test broke off, or nothing
+// made, and { records, costs, whole }, or { error } when the test broke off, or nothing
 // more when it was stopped.
 function runTest(test, { log, onRecord }) {
   const { mode, frame, trials, hash, limits, standing } = test;
@@ -757,6 +762,8 @@ function runTest(test, { log, onRecord }) {
   const running = new Set();
   const records = [];
   const costs = [];
+  // What the first question's calls said, whole: a record holds only its beginning.
+  const whole = [];
   let calls = 0;
   let decided = false;
   let timer = null;
@@ -808,14 +815,12 @@ function runTest(test, { log, onRecord }) {
       observation: named,
       opening,
       ...(isDecision(frame) ? { probabilities } : {}),
-      raw: [...raw]
-        .slice(0, maxRawCharacters)
-        .join('')
-        .replace(/[\ud800-\udfff]/gu, '\ufffd'),
+      raw: wellFormed([...raw].slice(0, maxRawCharacters).join('')),
       usage,
       served,
     };
     records.push(record);
+    if (trial === trials[0]) whole[run] = wellFormed(raw);
     costs.push({ cost, failed, billed });
     onRecord(record);
     state.out -= 1;
@@ -828,7 +833,7 @@ function runTest(test, { log, onRecord }) {
         'outputTokens',
         `The provider spent more output tokens on a call than the ${limits.outputTokens} limits.outputTokens allows`,
       );
-    } else if (running.size === 0 && (decided || states.every(({ over }) => over))) finish({ records, costs });
+    } else if (running.size === 0 && (decided || states.every(({ over }) => over))) finish({ records, costs, whole });
   };
   const mayAsk = ({ trial: { prompt }, made, out: now, room, over }) =>
     !over && made < standing.quorum && now < room && (!asked.has(prompt) || answered.has(prompt));
@@ -904,11 +909,13 @@ function concludePointing({ mode, pointable, about }, outcome) {
 }
 
 // The last line of a reply: under `judge`, the verdict, and for a held answer
-// nothing that could give it away; under `records`, what the rules saw. How many
-// calls were skipped shows how evenly the answers fell, and never which they were:
-// the rules that skip a call compare labels, and read none.
+// nothing that could give it away, unless it is the label the frame itself gives a
+// question without its evidence: that one comes with what the model wrote. Under
+// `records`, what the rules saw. How many calls were skipped shows how evenly the
+// answers fell, and never which they were: the rules that skip a call compare
+// labels, and read none.
 function conclude({ mode, frame, trials, calls: planned, about }, outcome) {
-  const { records, calls } = outcome;
+  const { records, calls, whole } = outcome;
   const skippedCalls = planned - calls;
   const answers = Object.fromEntries(
     trials.map(({ id }) => [
@@ -919,21 +926,31 @@ function conclude({ mode, frame, trials, calls: planned, about }, outcome) {
         .map(record => record.observation),
     ]),
   );
-  const { category, steady, levels, evidence, obligations } = judgeAnswers(frame, answers);
+  const judged = judgeAnswers(frame, answers);
+  const { category, steady, levels, evidence, obligations } = judged;
   const { spent, failedCalls, conditions } = tallied(outcome, about);
-  const verdict =
-    category === carried ? { verdict: 'released' } : { verdict: 'held', reason: steady ? 'not_shown' : 'not_steady' };
-  // How sure a decision model was goes out with the answer alone: under a held
-  // one it would tell the label. It is asked once a form, so one record has it.
-  const sure = () =>
-    isDecision(frame) ? { probabilities: records.find(({ trial }) => trial === 'baseline').probabilities } : {};
+  const released = category === carried;
+  const open = stayedOpen(frame, judged);
+  const verdict = released
+    ? { verdict: 'released' }
+    : { verdict: 'held', reason: open ? 'open' : steady ? 'not_shown' : 'not_steady' };
+  // How sure a decision model was, and what any other wrote, would tell a held
+  // answer, so nothing but these two verdicts brings it.
+  const said = released ? { answer: levels.baseline } : {};
+  if (released || open) {
+    const [first] = records
+      .filter(({ trial, observation }) => trial === 'baseline' && observation === levels.baseline)
+      .sort((a, b) => a.run - b.run);
+    if (isDecision(frame)) said.probabilities = first.probabilities;
+    else if (open) said.raw = whole[first.run];
+  }
   const answer =
     mode === 'records'
       ? { mode, category, levels, evidence, obligations, calls, skippedCalls, failedCalls, ...spent }
       : {
           mode,
           ...verdict,
-          ...(category === carried ? { answer: levels.baseline, ...sure() } : {}),
+          ...said,
           calls,
           skippedCalls,
           failedCalls,

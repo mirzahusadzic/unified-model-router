@@ -88,6 +88,7 @@ curl -s http://127.0.0.1:18766/health
 | `generationLookup`            | boolean | It has `GET /v1/generations/<id>`                                                                 |
 | `evidenceModes`               | list    | Modes of `POST /v1/evidence`: `check`, `judge`, `records`, `point`                                |
 | `evidenceKinds`               | list    | What its `battery.kind` may be: `unified`, `decision`                                             |
+| `evidenceReasons`             | list    | Why `judge` holds an answer: `not_steady`, `not_shown`, `open`                                    |
 | `trainingDeclarations`        | list    | Values of `training` in `GET /v1/models`                                                          |
 | `modelTraining`               | string  | What those values mean, as a version: `training-v1`                                               |
 | `thinkingOff`                 | object  | The `effort` that turns Claude's thinking off on Anthropic's API, and the `models` it does so for |
@@ -397,12 +398,13 @@ The real cost is far lower, since English text has four or five bytes to a token
 
 `judge` hands over the answer, or holds it.
 
-| Key             | Type           | Holds                                                                                                                                          |
-| --------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `verdict`       | string         | `released` or `held`                                                                                                                           |
-| `answer`        | string         | The label the model agreed on; only when `released`                                                                                            |
-| `reason`        | string         | `not_steady`: the answer did not hold still. `not_shown`: it did, and was not shown to rest on its evidence. Only when `held`                  |
-| `probabilities` | object or null | The probability a decision model gave each label in the baseline's call, from 0 to 1; `null` when the provider sent none. Only when `released` |
+| Key             | Type           | Holds                                                                                                                                                                                                                                         |
+| --------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `verdict`       | string         | `released` or `held`                                                                                                                                                                                                                          |
+| `answer`        | string         | The label the model agreed on; only when `released`                                                                                                                                                                                           |
+| `reason`        | string         | `not_steady`: the answer did not hold still. `not_shown`: it did, and was not shown to rest on its evidence. `open`: it held still at [the one label](evidence-format.md#an-open-answer) of a question without its evidence. Only when `held` |
+| `raw`           | string         | All that the model wrote in the baseline's first call with the agreed label; only when `open`, and not for a decision model                                                                                                                   |
+| `probabilities` | object or null | The probability a decision model gave each label in the baseline's call, from 0 to 1; `null` when the provider sent none. Only when `released` or `open`                                                                                      |
 
 A released answer, without its `frame`:
 

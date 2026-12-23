@@ -38,7 +38,8 @@ The router enforces the first list below, since it makes every call and holds ev
 
 **The router enforces:**
 
-- **The answer is held.** Under `judge`, an answer that did not pass is not handed over. The reply gives one of two reasons. It leaves out the tokens and the cost, which differ with the answer and could give it away.
+- **The answer is held.** Under `judge`, an answer that did not pass is not handed over. The reply gives one of three reasons. It leaves out the tokens and the cost, which differ with the answer and could give it away.
+- **One held answer says more.** A frame can name one label for a question without its evidence, such as `unclear`. An answer that stays there through every harmless change is held as `open`, and [what the model wrote](evidence-format.md#an-open-answer) comes along. Give such a frame at least two other labels: with only one, `not_shown` would point at it.
 - **Fixed rules decide.** Models answer the trials, and no model reads the results. The same results always give the same verdict.
 - **Nothing left open passes.** A trial with no agreed answer holds the answer, and a frame that lacks a trial the rules need is refused.
 - **Only calls that cannot matter are left out.** A trial ends once no further answer could change its label. `judge` ends the whole test once the answer can only be held as not steady. The verdict and the reason are the ones all the calls would have given.
@@ -86,8 +87,8 @@ Where both lists are `null`, the program can send the request again, since no ve
 ### How a program learns whether it held
 
 - **Before it asks:** `GET /health` lists the modes it knows under `capabilities.evidenceModes`. An older router has no such key, and answers HTTP 404 at the address. A program that relies on the gate must not act then.
-- **Before it relies on a decision model,** it looks for `evidenceKinds` there. Without it, an older router refuses such a model as `evidence_unsupported`.
-- **From the verdict,** under `judge`: `released` comes with the answer. `held` comes with its reason: a trial had no agreed answer or the repeat differed, or the answer was not shown to rest on its evidence. No held answer is one to act on, whatever its reason.
+- **Before it relies on `open` or on a decision model,** it looks for `evidenceReasons` and `evidenceKinds` there. Without them, an older router holds an open answer as `not_shown`, and refuses a decision model as `evidence_unsupported`.
+- **From the verdict,** under `judge`: `released` comes with the answer. `held` comes with its reason: a trial had no agreed answer or the repeat differed, the answer was not shown to rest on its evidence, or it stayed open. No held answer is one to act on, whatever its reason.
 - **From the failed calls:** `failedCalls` counts the calls that brought no response. Only where there are some is a held request worth sending again; repeating it until it is released would pick the answer by luck. Trying [new wordings](evidence-format.md#word-a-question-that-holds) can do the same.
 - **From the conditions:** Every result but that of `point` repeats the frame and its hash. All of them name the model, the level of thinking, the route, the data policy, and the router's revision, and after a call who answered.
 
@@ -111,4 +112,5 @@ The gate fails closed: whatever goes wrong, no answer is released.
 - **The permission stays with the program.** Whether an action is allowed at all is its own rule, tested or not.
 - **The evidence may be wrong.** The gate tests whether the answer rests on the line, never whether the line is true. A line that someone planted passes.
 - **The answer may be wrong.** A model can misread the evidence the same way every time. A release shows that the answer needed the line, and not that it follows from what the line says.
+- **What the model wrote may be wrong.** The trials compare labels, and never read the text that comes with an open answer. It is a hint for what to ask a person, and no evidence.
 - **One test is one run.** Another run of the same request can come out differently.

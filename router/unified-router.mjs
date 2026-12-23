@@ -16,7 +16,7 @@ import {
   trainingDeclaration,
   trainingDeclarations,
 } from './sessions.mjs';
-import { evidenceKinds, evidenceModes, maxEvidenceBytes, serveEvidence } from './evidence.mjs';
+import { evidenceKinds, evidenceModes, evidenceReasons, maxEvidenceBytes, serveEvidence } from './evidence.mjs';
 import { costStream } from './openai-pricing.mjs';
 import { judgeRefusal, judgesStatus, refusesModelAlone, streamedRefusal } from './refusals.mjs';
 import { callerInstructions, chooseRoute, dataPolicies, fallbackPolicies, promptCacheModes } from './routing.mjs';
@@ -327,9 +327,11 @@ const server = http.createServer((request, response) => {
         // Each GET /v1/models entry's `training`; see trainingDeclaration.
         trainingDeclarations,
         modelTraining: 'training-v1',
-        // The modes of POST /v1/evidence, and what its battery.kind may name.
+        // The modes of POST /v1/evidence, what its battery.kind may name, and why
+        // `judge` holds an answer.
         evidenceModes,
         evidenceKinds,
+        evidenceReasons,
       },
     });
     return;

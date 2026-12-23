@@ -168,10 +168,11 @@ async function until(holds) {
   }
 }
 
-test('evidence: the health answer names the modes and the kinds', async () => {
+test('evidence: the health answer names the modes, the kinds and the reasons', async () => {
   const health = await fetch(`http://127.0.0.1:${port}/health`).then(reply => reply.json());
   assert.deepEqual(health.capabilities.evidenceModes, ['check', 'judge', 'records', 'point']);
   assert.deepEqual(health.capabilities.evidenceKinds, ['unified', 'decision']);
+  assert.deepEqual(health.capabilities.evidenceReasons, ['not_steady', 'not_shown', 'open']);
 });
 
 test('evidence: check gives the trials and the calls, and asks no model', async () => {
@@ -337,6 +338,8 @@ test('evidence: the API page names every code, and every key of every reply', as
   const lines = { body: frame.body, inputs: frame.inputs, battery: { ...frame.battery, reasoning: 'low' } };
   answer = call => call.send(ended('no list'));
   await take({ mode: 'point', frame: lines });
+  answer = call => call.send(ended(labelled('unclear')));
+  await take({ mode: 'judge', frame: opens });
   answer = chooses(byRule);
   for (const mode of ['judge', 'records']) await take({ mode, frame: gemini });
   answer = call => call.refuse(401, { error: { message: 'Bad key', code: 'invalid_api_key' } });
@@ -359,6 +362,10 @@ test('evidence: the API page names every code, and every key of every reply', as
     [...answered].filter(name => !section.includes(`\`${name}\``)),
     [],
   );
+  // The part on `judge` names what comes with a held answer, and every reason.
+  const judged = section.slice(section.indexOf('\n#### `judge`\n'), section.indexOf('\n#### `records`\n'));
+  for (const name of ['raw', 'probabilities', 'not_steady', 'not_shown', 'open'])
+    assert.ok(judged.includes(`\`${name}\``), name);
 });
 
 test('evidence: the example of a decision model in the docs is a test that can release its answer', async () => {
@@ -398,25 +405,31 @@ test('evidence: judge releases an answer that rests on its evidence', async () =
   assert.equal(hash, planTrials(readFrame(frame)).hash);
   assert.deepEqual(conditions.served, ['gpt-6-luna-0901 via OpenAI (route openai-api)']);
   assert.deepEqual(last.frame, readFrame(frame));
+  // The answer alone: what the model wrote beside it is for `records`.
+  assert.ok(!('raw' in last) && !('probabilities' in last));
 });
 
-test('evidence: judge holds with one of two reasons, and nothing that tells the answer', async () => {
-  const held = async labels => {
+// A frame that names one label for a question without its evidence.
+const opens = { ...frame, allowed: { ablation: ['yes', 'unclear'], bypass: ['unclear'] } };
+const heldKeys = [
+  'calls',
+  'conditions',
+  'failedCalls',
+  'frame',
+  'hash',
+  'limits',
+  'mode',
+  'reason',
+  'skippedCalls',
+  'verdict',
+];
+
+test('evidence: judge holds with one of three reasons, and only open says more', async () => {
+  const held = async (labels, { asked = opens, more = [], write = labelled } = {}) => {
     calls.length = 0;
-    answer = call => call.send(ended(labelled(labels(call))));
-    const { last } = await judge();
-    assert.deepEqual(Object.keys(last).sort(), [
-      'calls',
-      'conditions',
-      'failedCalls',
-      'frame',
-      'hash',
-      'limits',
-      'mode',
-      'reason',
-      'skippedCalls',
-      'verdict',
-    ]);
+    answer = call => call.send(ended(write(labels(call))));
+    const { last } = await judge({ frame: asked });
+    assert.deepEqual(Object.keys(last).sort(), [...heldKeys, ...more].sort());
     assert.equal(last.verdict, 'held');
     assert.deepEqual([last.calls, last.skippedCalls], [calls.length, 35 - calls.length]);
     return last;
@@ -435,6 +448,69 @@ test('evidence: judge holds with one of two reasons, and nothing that tells the 
   assert.equal(unsteady.reason, 'not_steady');
   assert.ok(unsteady.calls <= 5);
   assert.deepEqual({ ...unsteady, reason: cooled.reason, calls: 28, skippedCalls: 7 }, cooled);
+
+  // The label the frame gives a question without its evidence, whatever the cuts
+  // do: the reply has what the model wrote first, whole.
+  let turns = 0;
+  const reasoned = label =>
+    JSON.stringify({ because: `${'The card is not given. '.repeat(200)}${(turns += 1)}`, label });
+  const open = await held(() => 'unclear', { more: ['raw'], write: reasoned });
+  assert.deepEqual([open.reason, open.calls], ['open', 28]);
+  assert.ok(open.raw.length > 4000);
+  assert.deepEqual([JSON.parse(open.raw).because.endsWith('given. 1'), JSON.parse(open.raw).label], [true, 'unclear']);
+  const { raw, ...rest } = open;
+  assert.deepEqual({ ...rest, reason: cooled.reason }, cooled);
+  assert.equal(
+    (await held(call => (trialOf(call) === 'ablation' ? 'yes' : 'unclear'), { more: ['raw'] })).reason,
+    'open',
+  );
+
+  // The same answers without that one label in the frame, or with two, stay not shown.
+  for (const allowed of [frame.allowed, { ...opens.allowed, bypass: ['unclear', 'no'] }]) {
+    const { reason } = await held(() => 'unclear', { asked: { ...frame, allowed } });
+    assert.equal(reason, 'not_shown', JSON.stringify(allowed));
+  }
+  // So do an answer other wording moves, and one a sham moves; and one that wavers is not steady.
+  for (const [trial, reason] of [
+    ['presentation', 'not_shown'],
+    ['sham-1', 'not_shown'],
+  ]) {
+    assert.equal((await held(call => (trialOf(call) === trial ? 'no' : 'unclear'))).reason, reason, trial);
+  }
+  turn = 0;
+  const wavers = await held(call => (trialOf(call) === 'baseline' ? ['unclear', 'no'][(turn += 1) % 2] : 'unclear'));
+  assert.equal(wavers.reason, 'not_steady');
+});
+
+test("evidence: open brings the first question's first answer at that label, and nothing of the others", async () => {
+  // One stray answer of five leaves the first question settled, and it may come first.
+  const says = [
+    { because: 'The mark is there.', label: 'no' },
+    { because: 'The card \ud83d is missing.', label: 'unclear' },
+  ];
+  let turn = 0;
+  answer = call => {
+    const said =
+      trialOf(call) === 'baseline' ? says[Math.min(turn, 1)] : { because: 'Another form.', label: 'unclear' };
+    if (trialOf(call) === 'baseline') turn += 1;
+    call.send(ended(JSON.stringify(said).replace('\\ud83d', '\ud83d')));
+  };
+  const { last, text } = await judge({ frame: opens });
+  assert.deepEqual([last.reason, last.raw], ['open', '{"because":"The card \ufffd is missing.","label":"unclear"}']);
+  assert.doesNotMatch(text, /The mark is there|Another form/);
+  // Records say what they said before, and the log keeps no word of it.
+  turn = 0;
+  const { lines, last: rule } = await ask({ mode: 'records', frame: opens });
+  assert.equal(rule.category, 'unresolved');
+  assert.ok(lines.every(line => line.reason === undefined));
+  assert.deepEqual(
+    logged('evidence.finished').map(({ verdict, reason }) => [verdict, reason]),
+    [
+      ['held', 'open'],
+      ['held', 'open'],
+    ],
+  );
+  assert.doesNotMatch(logs.join('\n'), /missing|unclear/);
 });
 
 // Runs a test whose every answer is written down before it: `table` has what
@@ -1501,6 +1577,13 @@ test('evidence: a decision model says how sure it was with a released answer alo
       [['no', null]],
     );
   }
+});
+
+test('evidence: a decision model that stays open says how sure it was, and has nothing written', async () => {
+  answer = chooses(() => 'unclear');
+  const { last } = await judge({ frame: { ...gemini, allowed: opens.allowed } });
+  assert.deepEqual(Object.keys(last).sort(), [...heldKeys, 'probabilities'].sort());
+  assert.deepEqual([last.reason, last.probabilities], ['open', weighed('unclear')]);
 });
 
 test('evidence: a decision model that gives none of the labels brings no answer', async () => {

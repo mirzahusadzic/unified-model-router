@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { agreed, alwaysOpen, enough, judgeAnswers, neverSteady, settled } from '../router/evidence-rules.mjs';
+import {
+  agreed,
+  alwaysOpen,
+  enough,
+  judgeAnswers,
+  neverSteady,
+  settled,
+  stayedOpen,
+} from '../router/evidence-rules.mjs';
 
 // Holds the evidence gate's rules to tests/evidence-key/.
 const key = name => JSON.parse(readFileSync(new URL(`evidence-key/${name}.json`, import.meta.url), 'utf8'));
@@ -201,4 +209,39 @@ test('evidence: a frame with a check no answer can settle is never carried', () 
     if (open.length > 0) never += 1;
   }
   assert.ok(never > 0);
+});
+
+test('evidence: open takes the place of not_shown alone, over every pattern of answers', () => {
+  const [{ frame }] = key('frames').frames;
+  const { control, ...interventions } = frame.interventions;
+  const labels = [...frame.observe.labels, null];
+  const trials = ['baseline', 'repeat', 'ablation', 'sham-1', 'sham-2', 'presentation', 'bypass'];
+  const harmless = ['baseline', 'repeat', 'presentation', 'sham-1', 'sham-2'];
+  const counts = openings => {
+    const asked = {
+      ...frame,
+      interventions,
+      standing: { quorum: 1, agree: 1 },
+      allowed: { ablation: frame.observe.labels, ...(openings ? { bypass: openings } : {}) },
+    };
+    const seen = { released: 0, not_shown: 0, not_steady: 0, open: 0 };
+    for (let at = 0; at < labels.length ** trials.length; at += 1) {
+      const given = Object.fromEntries(
+        trials.map((trial, index) => [trial, [labels[Math.floor(at / labels.length ** index) % labels.length]]]),
+      );
+      const judged = judgeAnswers(asked, given);
+      const verdict = judged.category === 'carried' ? 'released' : judged.steady ? 'not_shown' : 'not_steady';
+      const open = stayedOpen(asked, judged);
+      // Only where nothing harmless moved it from the one label the frame names.
+      const all = openings?.length === 1 && harmless.every(trial => given[trial][0] === openings[0]);
+      if (open !== (all && verdict === 'not_shown')) assert.fail(JSON.stringify({ openings, given, verdict, open }));
+      // One such label can never be released, so an answer given back as open never was one.
+      assert.ok(!(verdict === 'released' && openings?.length === 1 && given.baseline[0] === openings[0]));
+      seen[open ? 'open' : verdict] += 1;
+    }
+    return seen;
+  };
+  const one = counts(['unclear']);
+  assert.equal(one.open, 9);
+  for (const openings of [undefined, ['unclear', 'no']]) assert.equal(counts(openings).open, 0);
 });
