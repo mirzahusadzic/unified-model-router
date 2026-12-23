@@ -30,34 +30,37 @@ const generations = new Map();
 
 function lookupOnce(id) {
   return new Promise(resolve => {
-    const request = https.request({
-      hostname: 'openrouter.ai',
-      path: `/api/v1/generation?id=${encodeURIComponent(id)}`,
-      method: 'GET',
-      headers: { authorization: `Bearer ${openrouterApiKey}`, accept: 'application/json' },
-      timeout: lookupTimeoutMs,
-    }, response => {
-      const chunks = [];
-      let bytes = 0;
-      response.on('data', chunk => {
-        const data = Buffer.from(chunk);
-        bytes += data.length;
-        if (bytes <= maxLookupBytes) chunks.push(data);
-      });
-      response.on('end', () => {
-        let name = null;
-        if (response.statusCode === 200 && bytes <= maxLookupBytes) {
-          try {
-            const value = JSON.parse(Buffer.concat(chunks).toString('utf8'))?.data?.provider_name;
-            if (typeof value === 'string' && value.length > 0 && value.length <= 100) name = value;
-          } catch {
-            // An unreadable record names no provider.
+    const request = https.request(
+      {
+        hostname: 'openrouter.ai',
+        path: `/api/v1/generation?id=${encodeURIComponent(id)}`,
+        method: 'GET',
+        headers: { authorization: `Bearer ${openrouterApiKey}`, accept: 'application/json' },
+        timeout: lookupTimeoutMs,
+      },
+      response => {
+        const chunks = [];
+        let bytes = 0;
+        response.on('data', chunk => {
+          const data = Buffer.from(chunk);
+          bytes += data.length;
+          if (bytes <= maxLookupBytes) chunks.push(data);
+        });
+        response.on('end', () => {
+          let name = null;
+          if (response.statusCode === 200 && bytes <= maxLookupBytes) {
+            try {
+              const value = JSON.parse(Buffer.concat(chunks).toString('utf8'))?.data?.provider_name;
+              if (typeof value === 'string' && value.length > 0 && value.length <= 100) name = value;
+            } catch {
+              // An unreadable record names no provider.
+            }
           }
-        }
-        resolve({ status: response.statusCode ?? null, name });
-      });
-      response.on('error', () => resolve({ status: null, name: null }));
-    });
+          resolve({ status: response.statusCode ?? null, name });
+        });
+        response.on('error', () => resolve({ status: null, name: null }));
+      },
+    );
     request.on('timeout', () => request.destroy(new Error('Generation lookup timed out')));
     request.on('error', () => resolve({ status: null, name: null }));
     request.end();
@@ -67,8 +70,13 @@ function lookupOnce(id) {
 // `id` is the response ID the caller sees; `generation` is the OpenRouter
 // generation that produced the final answer, which differs after a search.
 function rememberGeneration(id, generation = id) {
-  if (typeof id !== 'string' || typeof generation !== 'string' || !generationIdPattern.test(generation)
-    || generations.has(id)) return;
+  if (
+    typeof id !== 'string' ||
+    typeof generation !== 'string' ||
+    !generationIdPattern.test(generation) ||
+    generations.has(id)
+  )
+    return;
   const cutoff = Date.now() - keepMs;
   for (const [key, entry] of generations) {
     if (entry.at > cutoff && generations.size < maxGenerations) break;
@@ -88,11 +96,13 @@ export async function generationReport(id) {
   const open = () => !entry.provider && Date.now() - entry.at < pendingMs;
   if (open() && openrouterApiKey && !entry.inFlight && Date.now() - entry.lookedUpAt >= minLookupGapMs) {
     entry.lookedUpAt = Date.now();
-    entry.inFlight = lookupOnce(entry.generation).then(({ name }) => {
-      if (name) entry.provider = name;
-    }).finally(() => {
-      entry.inFlight = null;
-    });
+    entry.inFlight = lookupOnce(entry.generation)
+      .then(({ name }) => {
+        if (name) entry.provider = name;
+      })
+      .finally(() => {
+        entry.inFlight = null;
+      });
   }
   if (entry.inFlight) await entry.inFlight;
   const status = entry.provider ? 'resolved' : open() ? 'pending' : 'unknown';
@@ -100,8 +110,11 @@ export async function generationReport(id) {
 }
 
 export function finalEvent(block) {
-  const data = block.split(/\r?\n/).filter(line => line.startsWith('data:'))
-    .map(line => line.slice('data:'.length).replace(/^ /, '')).join('\n');
+  const data = block
+    .split(/\r?\n/)
+    .filter(line => line.startsWith('data:'))
+    .map(line => line.slice('data:'.length).replace(/^ /, ''))
+    .join('\n');
   if (!data || !finalEventPattern.test(data)) return null;
   try {
     const event = JSON.parse(data);
@@ -116,8 +129,9 @@ export function finalEvent(block) {
 export function withEventData(block, event) {
   const lines = block.split(/\r?\n/);
   const firstData = lines.findIndex(line => line.startsWith('data:'));
-  const kept = lines.flatMap((line, index) => (index === firstData ? [`data: ${JSON.stringify(event)}`]
-    : line.startsWith('data:') ? [] : [line]));
+  const kept = lines.flatMap((line, index) =>
+    index === firstData ? [`data: ${JSON.stringify(event)}`] : line.startsWith('data:') ? [] : [line],
+  );
   const newline = block.includes('\r\n') ? '\r\n' : '\n';
   return `${kept.join(newline)}${newline}${newline}`;
 }
@@ -151,11 +165,12 @@ export function servedByStream({ provider = null, route = null, endpoint = null,
         continue;
       }
       // A final event the router wrote, such as after a refused search step, names its provider `unknown`.
-      event.response.provider = source.upstreamFinal === false ? 'unknown' : provider ?? 'unknown';
+      event.response.provider = source.upstreamFinal === false ? 'unknown' : (provider ?? 'unknown');
       if (route) event.response.route = route;
       if (thinking) event.response.thinking = thinking;
       if (endpoint && source.upstreamFinal !== false) event.response.endpoint = endpoint;
-      if (!provider && source.upstreamFinal !== false) rememberGeneration(event.response.id, source.generationId ?? event.response.id);
+      if (!provider && source.upstreamFinal !== false)
+        rememberGeneration(event.response.id, source.generationId ?? event.response.id);
       stream.push(withEventData(block, event));
     }
     if (passThrough) {

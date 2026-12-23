@@ -41,7 +41,8 @@ const packageRoot = join(codexHome, 'packages', 'app-server-daemon');
 const installed = running || existsSync(join(packageRoot, 'current'));
 const pinCommand = 'codex app-server daemon update --from-cli --yes';
 // Codex installs the daemon the first time it needs one, which may be after this installation.
-const notInstalled = 'No Codex app-server daemon is installed, so there is none to pin. If Codex installs one later, rerun the installer to pin it to the CLI\'s Codex.';
+const notInstalled =
+  "No Codex app-server daemon is installed, so there is none to pin. If Codex installs one later, rerun the installer to pin it to the CLI's Codex.";
 
 if (verify) {
   if (!pin) process.exit(0);
@@ -52,11 +53,15 @@ if (verify) {
   // Codex keeps this marker while the daemon follows its own updates and
   // removes it when `update --from-cli` pins the CLI's package.
   if (existsSync(join(packageRoot, 'auto-update-version'))) {
-    console.error(`The Codex app-server daemon updates itself instead of following the CLI; rerun the installer, or run: ${pinCommand}`);
+    console.error(
+      `The Codex app-server daemon updates itself instead of following the CLI; rerun the installer, or run: ${pinCommand}`,
+    );
     process.exit(1);
   }
   if (running && daemon.managedCodexVersion !== daemon.cliVersion) {
-    console.error(`The Codex app-server daemon runs Codex ${daemon.managedCodexVersion}, but the CLI is ${daemon.cliVersion}; rerun the installer, or run: ${pinCommand}`);
+    console.error(
+      `The Codex app-server daemon runs Codex ${daemon.managedCodexVersion}, but the CLI is ${daemon.cliVersion}; rerun the installer, or run: ${pinCommand}`,
+    );
     process.exit(1);
   }
   process.exit(0);
@@ -67,15 +72,20 @@ if (!installed) {
   process.exit(0);
 }
 if (running && codexRunsInstaller) {
-  console.error(`Codex is running this installer, so its daemon was not restarted${pin ? ' or pinned' : ''}. Afterwards run: ${pin ? pinCommand : 'codex app-server daemon restart'}`);
+  console.error(
+    `Codex is running this installer, so its daemon was not restarted${pin ? ' or pinned' : ''}. Afterwards run: ${pin ? pinCommand : 'codex app-server daemon restart'}`,
+  );
   process.exit(0);
 }
 if (running && !restart) {
-  if (pin) console.error(`The running Codex app-server daemon was not pinned, because CODEX_ROUTER_RESTART_DAEMON=0 skips restarting it. To pin it, run: ${pinCommand}`);
+  if (pin)
+    console.error(
+      `The running Codex app-server daemon was not pinned, because CODEX_ROUTER_RESTART_DAEMON=0 skips restarting it. To pin it, run: ${pinCommand}`,
+    );
   process.exit(0);
 }
 if (pin) {
-  console.error('==> Pinning the Codex app-server daemon to the CLI\'s Codex');
+  console.error("==> Pinning the Codex app-server daemon to the CLI's Codex");
   if (codex(['app-server', 'daemon', 'update', '--from-cli', '--yes']).status === 0) {
     console.log(`Pinned the Codex app-server daemon to the CLI's Codex${running ? ' and restarted it' : ''}.`);
     process.exit(0);

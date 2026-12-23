@@ -4,8 +4,27 @@ import { anthropicMaxTokens, anthropicMaxTokensLimit, messagesMaxTokens } from '
 import { logEvent } from './config.mjs';
 import { anthropicRefusedError } from './refusals.mjs';
 import { reportValues } from './served-by.mjs';
-import { claudeRoute, openaiRoute, protectedSession, recordClaudeRoute, recordOpenaiRoute, sessionRefusal, sessionSide } from './sessions.mjs';
-import { effectiveAnthropicKey, effectiveOpenaiKey, effectiveOpenrouterKey, openaiApiCandidate, openaiApiTarget, openaiOnOpenrouter, openrouterTarget, retiredModels, routeFor, upstreamModelFor } from './upstream.mjs';
+import {
+  claudeRoute,
+  openaiRoute,
+  protectedSession,
+  recordClaudeRoute,
+  recordOpenaiRoute,
+  sessionRefusal,
+  sessionSide,
+} from './sessions.mjs';
+import {
+  effectiveAnthropicKey,
+  effectiveOpenaiKey,
+  effectiveOpenrouterKey,
+  openaiApiCandidate,
+  openaiApiTarget,
+  openaiOnOpenrouter,
+  openrouterTarget,
+  retiredModels,
+  routeFor,
+  upstreamModelFor,
+} from './upstream.mjs';
 
 // Values of X-Codex-Router-Prompt-Cache, where a caller places Claude's cache
 // breakpoint instead of the router; see messagesRequest. `none` also turns
@@ -19,8 +38,12 @@ export const dataPolicies = ['deny'];
 const maxEndpoints = 16;
 const endpointTagPattern = /^[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9._-]+)*$/i;
 export function parseEndpoints(value) {
-  const tags = String(value).split(',').map(tag => tag.trim());
-  return tags.length > 0 && tags.length <= maxEndpoints && tags.every(tag => endpointTagPattern.test(tag)) ? tags : null;
+  const tags = String(value)
+    .split(',')
+    .map(tag => tag.trim());
+  return tags.length > 0 && tags.length <= maxEndpoints && tags.every(tag => endpointTagPattern.test(tag))
+    ? tags
+    : null;
 }
 // Values of X-Codex-Router-Fallback: `none` keeps a Claude request on
 // Anthropic's API, and an OpenAI one on OpenAI's API when the router has its
@@ -41,7 +64,8 @@ export function callerInstructions(headers, body) {
   const routingPolicy = headers['x-codex-routing-policy'];
   if (routingPolicy !== undefined && routingPolicy !== 'preserve-model-v1') return refuse('Unsupported routing policy');
   const promptCache = headers['x-codex-router-prompt-cache'];
-  if (promptCache !== undefined && !promptCacheModes.includes(promptCache)) return refuse('Unsupported prompt cache mode');
+  if (promptCache !== undefined && !promptCacheModes.includes(promptCache))
+    return refuse('Unsupported prompt cache mode');
   const dataPolicy = headers['x-codex-router-data-policy'];
   if (dataPolicy !== undefined && !dataPolicies.includes(dataPolicy)) return refuse('Unsupported data policy');
   const report = headers['x-codex-router-report'];
@@ -55,19 +79,31 @@ export function callerInstructions(headers, body) {
     return refuse('Pin endpoints with X-Codex-Router-Endpoints or provider.order, not both');
   }
   const fallbackPolicy = headers['x-codex-router-fallback'];
-  if (fallbackPolicy !== undefined && !fallbackPolicies.includes(fallbackPolicy)) return refuse('Unsupported fallback policy');
+  if (fallbackPolicy !== undefined && !fallbackPolicies.includes(fallbackPolicy))
+    return refuse('Unsupported fallback policy');
   const budgetHeader = headers['x-codex-router-thinking-budget'];
   const thinkingBudget = budgetHeader === undefined ? null : Number(budgetHeader);
   if (budgetHeader !== undefined) {
     if (routeFor(body.model).provider !== 'anthropic') {
-      return refuse('X-Codex-Router-Thinking-Budget applies only to anthropic/ models on Anthropic\'s API');
+      return refuse("X-Codex-Router-Thinking-Budget applies only to anthropic/ models on Anthropic's API");
     }
-    if (!thinkingBudgetPattern.test(budgetHeader) || thinkingBudget < minThinkingBudget || thinkingBudget >= messagesMaxTokens(body)) {
-      return refuse(`X-Codex-Router-Thinking-Budget must be a whole number of tokens from ${minThinkingBudget} to below this request's max_tokens, ${messagesMaxTokens(body)}: its max_output_tokens up to ${anthropicMaxTokensLimit}, or ${anthropicMaxTokens} when unset`);
+    if (
+      !thinkingBudgetPattern.test(budgetHeader) ||
+      thinkingBudget < minThinkingBudget ||
+      thinkingBudget >= messagesMaxTokens(body)
+    ) {
+      return refuse(
+        `X-Codex-Router-Thinking-Budget must be a whole number of tokens from ${minThinkingBudget} to below this request's max_tokens, ${messagesMaxTokens(body)}: its max_output_tokens up to ${anthropicMaxTokensLimit}, or ${anthropicMaxTokens} when unset`,
+      );
     }
   }
   return {
-    routingPolicy, promptCache, dataPolicy, report, endpoints, thinkingBudget,
+    routingPolicy,
+    promptCache,
+    dataPolicy,
+    report,
+    endpoints,
+    thinkingBudget,
     // A declared thinking budget cannot be expressed on OpenRouter, so it never falls back either.
     directFallback: fallbackPolicy !== 'none' && thinkingBudget === null,
   };
@@ -85,7 +121,14 @@ export function chooseRoute({ requestId, sessionId, threadId, headers, body, ins
   let target = routeFor(model);
   if (target.provider === 'anthropic' && claudeRoute(sessionId, { model, fallback: directFallback }) === 'openrouter') {
     if (!directFallback) {
-      return { status: 409, error: { code: 'route', message: 'This session moved to OpenRouter after Anthropic\'s API refused it, and this request asks to stay on Anthropic\'s API. Start a new session.' } };
+      return {
+        status: 409,
+        error: {
+          code: 'route',
+          message:
+            "This session moved to OpenRouter after Anthropic's API refused it, and this request asks to stay on Anthropic's API. Start a new session.",
+        },
+      };
     }
     target = openrouterTarget;
   }
@@ -97,10 +140,20 @@ export function chooseRoute({ requestId, sessionId, threadId, headers, body, ins
   const openaiCandidate = Boolean(effectiveOpenaiKey()) && openaiApiCandidate(model, headers, body, endpoints);
   if (openaiCandidate) {
     const route = openaiRoute(sessionId, {
-      model, fallback: directFallback, directKey: effectiveOpenaiKey(), openrouterKey: effectiveOpenrouterKey(),
+      model,
+      fallback: directFallback,
+      directKey: effectiveOpenaiKey(),
+      openrouterKey: effectiveOpenrouterKey(),
     });
     if (route === 'openrouter' && !directFallback) {
-      return { status: 409, error: { code: 'route', message: 'This session moved to OpenRouter after OpenAI\'s API refused it, and this request asks to stay on OpenAI\'s API. Start a new session.' } };
+      return {
+        status: 409,
+        error: {
+          code: 'route',
+          message:
+            "This session moved to OpenRouter after OpenAI's API refused it, and this request asks to stay on OpenAI's API. Start a new session.",
+        },
+      };
     }
     if (route === 'openai-api') target = openaiApiTarget;
   }
@@ -116,7 +169,14 @@ export function chooseRoute({ requestId, sessionId, threadId, headers, body, ins
   const side = sessionSide(model, target.provider, upstreamModel) ?? (dataPolicy === 'deny' ? 'private' : null);
   if (dataPolicy === 'deny' && side === 'training') {
     logEvent('error', 'data_policy.refused', { requestId, sessionId, model });
-    return { status: 409, error: { code: 'data_policy', message: 'This request asks for endpoints that do not train on inputs, and this model\'s provider trains on them. Choose a model outside the training tier.' } };
+    return {
+      status: 409,
+      error: {
+        code: 'data_policy',
+        message:
+          "This request asks for endpoints that do not train on inputs, and this model's provider trains on them. Choose a model outside the training tier.",
+      },
+    };
   }
   const refusal = sessionRefusal({ requestId, sessionId, threadId, requestedModel: model, side });
   if (refusal) return { status: 409, error: refusal };

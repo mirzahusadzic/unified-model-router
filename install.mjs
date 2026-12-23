@@ -99,13 +99,22 @@ for (let index = 0; index < args.length; index += 1) {
     continue;
   }
   switch (arg) {
-    case '--verify': options.verify = true; break;
-    case '--force': options.force = true; break;
-    case '--no-service': options.noService = true; break;
-    case '--change-api-key': options.changeApiKey = true; break;
+    case '--verify':
+      options.verify = true;
+      break;
+    case '--force':
+      options.force = true;
+      break;
+    case '--no-service':
+      options.noService = true;
+      break;
+    case '--change-api-key':
+      options.changeApiKey = true;
+      break;
     case '--api-key-file':
       options.apiKeyFile = args[index + 1] ?? null;
-      if (!options.apiKeyFile || options.apiKeyFile.startsWith('-')) fail('--api-key-file needs a path, for example: --api-key-file ~/openrouter.key');
+      if (!options.apiKeyFile || options.apiKeyFile.startsWith('-'))
+        fail('--api-key-file needs a path, for example: --api-key-file ~/openrouter.key');
       index += 1;
       break;
     case '--help':
@@ -146,22 +155,42 @@ try {
 } catch {}
 const pinsDaemon = !options.verify && !options.noService && (process.env.CODEX_ROUTER_PIN_DAEMON || '1') === '1';
 const cliNote = cliVersion && cliVersion !== testedCodexVersion && `the Codex CLI is ${cliVersion}`;
-const daemonNote = !pinsDaemon && daemon?.status === 'running' && typeof daemon.appServerVersion === 'string'
-  && daemon.appServerVersion !== testedCodexVersion && `the Codex app-server daemon runs ${daemon.appServerVersion}`;
+const daemonNote =
+  !pinsDaemon &&
+  daemon?.status === 'running' &&
+  typeof daemon.appServerVersion === 'string' &&
+  daemon.appServerVersion !== testedCodexVersion &&
+  `the Codex app-server daemon runs ${daemon.appServerVersion}`;
 if (cliNote || daemonNote) {
-  const fixes = [cliNote && `npm install -g @openai/codex@${testedCodexVersion}`,
-    daemonNote && 'codex app-server daemon update --from-cli --yes'].filter(Boolean);
-  console.error(`Warning: this router is tested with Codex ${testedCodexVersion}, but ${[cliNote, daemonNote].filter(Boolean).join(' and ')}.`
-    + ` To match it: ${fixes.join(', then ')}`);
+  const fixes = [
+    cliNote && `npm install -g @openai/codex@${testedCodexVersion}`,
+    daemonNote && 'codex app-server daemon update --from-cli --yes',
+  ].filter(Boolean);
+  console.error(
+    `Warning: this router is tested with Codex ${testedCodexVersion}, but ${[cliNote, daemonNote].filter(Boolean).join(' and ')}.` +
+      ` To match it: ${fixes.join(', then ')}`,
+  );
 }
 
-const script = join(fileURLToPath(new URL('.', import.meta.url)), 'platform', windows ? 'windows' : 'unix',
-  `${options.verify ? 'verify-install' : 'install'}.${windows ? 'ps1' : 'sh'}`);
+const script = join(
+  fileURLToPath(new URL('.', import.meta.url)),
+  'platform',
+  windows ? 'windows' : 'unix',
+  `${options.verify ? 'verify-install' : 'install'}.${windows ? 'ps1' : 'sh'}`,
+);
 const flags = windows
-  ? [options.force && '-Force', options.noService && '-NoService', options.changeApiKey && '-ChangeApiKey',
-    ...(options.apiKeyFile ? ['-ApiKeyFile', options.apiKeyFile] : [])]
-  : [options.force && '--force', options.noService && '--no-service', options.changeApiKey && '--change-api-key',
-    ...(options.apiKeyFile ? ['--api-key-file', options.apiKeyFile] : [])];
+  ? [
+      options.force && '-Force',
+      options.noService && '-NoService',
+      options.changeApiKey && '-ChangeApiKey',
+      ...(options.apiKeyFile ? ['-ApiKeyFile', options.apiKeyFile] : []),
+    ]
+  : [
+      options.force && '--force',
+      options.noService && '--no-service',
+      options.changeApiKey && '--change-api-key',
+      ...(options.apiKeyFile ? ['--api-key-file', options.apiKeyFile] : []),
+    ];
 // Bypass applies to this one PowerShell process, so a restrictive default
 // execution policy does not block the installer the user just asked to run.
 const [command, commandArgs] = windows

@@ -12,10 +12,11 @@ export function compareCatalogFiles(a, b) {
 }
 
 export function catalogFiles(directory) {
-  const walk = folder => readdirSync(join(directory, folder), { withFileTypes: true }).flatMap(entry => {
-    const name = folder ? `${folder}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) return walk(name);
-    return name.endsWith('.json') ? [name] : [];
-  });
+  const walk = folder =>
+    readdirSync(join(directory, folder), { withFileTypes: true }).flatMap(entry => {
+      const name = folder ? `${folder}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) return walk(name);
+      return name.endsWith('.json') ? [name] : [];
+    });
   return walk('').sort(compareCatalogFiles);
 }

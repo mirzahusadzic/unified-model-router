@@ -16,10 +16,13 @@ const rejectedRequestDir = routerHome;
 process.env.CODEX_ROUTER_ENV_FILE = join(routerHome, 'openrouter.env');
 // Isolation records from an earlier run: one inside the retention window, one past it.
 const dayMs = 24 * 60 * 60 * 1000;
-writeFileSync(join(routerHome, 'session-sides.json'), JSON.stringify({
-  'isolation-stale': { side: 'openai', at: Date.now() - 25 * dayMs },
-  'isolation-expired': { side: 'openai', at: Date.now() - 31 * dayMs },
-}));
+writeFileSync(
+  join(routerHome, 'session-sides.json'),
+  JSON.stringify({
+    'isolation-stale': { side: 'openai', at: Date.now() - 25 * dayMs },
+    'isolation-expired': { side: 'openai', at: Date.now() - 31 * dayMs },
+  }),
+);
 process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
 process.env.ANTHROPIC_API_KEY = 'test-anthropic-key';
 // OpenAI's API is off unless a test sets the key through testKeyOverrides.
@@ -33,7 +36,8 @@ process.env.CODEX_ROUTER_TRAINING_MODELS = 'vendor/trains,openai/gpt-6.2-sol,ant
 // Absent until a test writes it, so no test reads a real Codex catalog.
 const modelCatalog = join(routerHome, 'models.json');
 process.env.CODEX_MODEL_CATALOG = modelCatalog;
-process.env.CODEX_ROUTER_PROVIDER_ORDER = 'vendor/pinned = google-vertex/us, google-ai-studio; vendor/other=other-endpoint';
+process.env.CODEX_ROUTER_PROVIDER_ORDER =
+  'vendor/pinned = google-vertex/us, google-ai-studio; vendor/other=other-endpoint';
 const clientHeaders = {
   host: '127.0.0.1:18766',
   'content-type': 'application/json',
@@ -62,12 +66,14 @@ mock.method(https, 'request', (options, onResponse) => {
       const body = JSON.parse(rawBody.toString('utf8'));
       forwarded.push({ ...options, body, byteLength: rawBody.length });
       // Reproduce the Codex backend's rejection of plaintext reasoning input.
-      const invalidIndex = options.hostname === 'chatgpt.com' && Array.isArray(body.input)
-        ? body.input.findIndex(item => item?.type === 'reasoning' && item.content?.length > 0)
-        : -1;
-      const payload = invalidIndex >= 0
-        ? { error: { code: 'array_above_max_length', param: `input[${invalidIndex}].content` } }
-        : { id: 'resp_test', output: [] };
+      const invalidIndex =
+        options.hostname === 'chatgpt.com' && Array.isArray(body.input)
+          ? body.input.findIndex(item => item?.type === 'reasoning' && item.content?.length > 0)
+          : -1;
+      const payload =
+        invalidIndex >= 0
+          ? { error: { code: 'array_above_max_length', param: `input[${invalidIndex}].content` } }
+          : { id: 'resp_test', output: [] };
       const response = Readable.from([JSON.stringify(payload)]);
       response.statusCode = invalidIndex >= 0 ? 400 : 200;
       response.headers = {
@@ -88,7 +94,11 @@ after(() => {
   rmSync(routerHome, { recursive: true, force: true });
 });
 
-async function exchangeRaw(rawBody, headers = {}, { method = 'POST', url = '/v1/responses', socket, recordStatus = true } = {}) {
+async function exchangeRaw(
+  rawBody,
+  headers = {},
+  { method = 'POST', url = '/v1/responses', socket, recordStatus = true } = {},
+) {
   const request = new PassThrough();
   Object.assign(request, {
     method,
@@ -145,7 +155,8 @@ function parsedLogEntries() {
 }
 
 function parseSse(rawBody) {
-  return rawBody.split(/\r?\n/)
+  return rawBody
+    .split(/\r?\n/)
     .filter(line => line.startsWith('data: '))
     .map(line => JSON.parse(line.slice('data: '.length)));
 }
@@ -247,7 +258,10 @@ test('OpenAI can continue mixed history after a DeepSeek turn', async () => {
   const upstream = await send({ model: 'gpt-6-astra', input: mixedHistory, reasoning: { effort: 'max' } });
   assert.equal(upstream.hostname, 'chatgpt.com');
   assert.equal(upstream.path, '/backend-api/codex/responses');
-  assert.deepEqual(upstream.body.input, mixedHistory.filter(item => item !== deepseekReasoning));
+  assert.deepEqual(
+    upstream.body.input,
+    mixedHistory.filter(item => item !== deepseekReasoning),
+  );
   assert.deepEqual(upstream.body.reasoning, { effort: 'max' });
   assert.equal(upstream.headers.authorization, 'Bearer test-codex-token');
   assert.equal(upstream.headers['chatgpt-account-id'], 'test-account');
@@ -256,8 +270,11 @@ test('OpenAI can continue mixed history after a DeepSeek turn', async () => {
 test('DeepSeek structured output stays on DeepSeek as JSON mode with the schema appended last', async () => {
   const schema = { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] };
   const format = { type: 'json_schema', name: 'observation', strict: true, schema };
-  for (const model of ['deepseek/deepseek-v4.1-flash-1017', 'openrouter/deepseek/deepseek-v4.1-flash-1017',
-    'ultra-spark/deepseek-v4.1-flash-1017']) {
+  for (const model of [
+    'deepseek/deepseek-v4.1-flash-1017',
+    'openrouter/deepseek/deepseek-v4.1-flash-1017',
+    'ultra-spark/deepseek-v4.1-flash-1017',
+  ]) {
     for (const headers of [{}, { 'x-codex-routing-policy': 'preserve-model-v1' }]) {
       const upstream = await send({ model, input: mixedHistory, text: { format, verbosity: 'low' } }, headers);
       assert.equal(upstream.hostname, 'openrouter.ai');
@@ -272,7 +289,9 @@ test('DeepSeek structured output stays on DeepSeek as JSON mode with the schema 
       assert.doesNotMatch(instruction.content[0].text, /named|observation/);
       assert.match(instruction.content[0].text, /at the top level, not wrapped/);
       assert.ok(instruction.content[0].text.includes(JSON.stringify(schema)));
-      const forwardedLog = parsedLogEntries().filter(entry => entry.event === 'request.forwarded').at(-1);
+      const forwardedLog = parsedLogEntries()
+        .filter(entry => entry.event === 'request.forwarded')
+        .at(-1);
       assert.equal(forwardedLog.structuredOutputAdapted, true);
     }
   }
@@ -299,9 +318,13 @@ test('structured output on other OpenRouter models and DeepSeek JSON mode pass t
 
 test('preserve-model text requests keep OpenRouter model selection without requiring OpenAI login', async () => {
   for (const model of ['deepseek/deepseek-v4.1-flash-1017', 'openrouter/vendor/model']) {
-    const upstream = await send({ model, input: 'Synthetic request', text: { format: { type: 'text' } } }, {
-      'x-codex-routing-policy': 'preserve-model-v1', authorization: undefined,
-    });
+    const upstream = await send(
+      { model, input: 'Synthetic request', text: { format: { type: 'text' } } },
+      {
+        'x-codex-routing-policy': 'preserve-model-v1',
+        authorization: undefined,
+      },
+    );
     assert.equal(upstream.body.model, model.replace(/^openrouter\//, ''));
     assert.equal(upstream.hostname, 'openrouter.ai');
     assert.equal(upstream.headers['x-codex-routing-policy'], undefined);
@@ -311,8 +334,10 @@ test('preserve-model text requests keep OpenRouter model selection without requi
 
 test('preserve-model policy leaves native structured output on the requested native model', async () => {
   const format = { type: 'json_schema', name: 'result', schema: { type: 'object' } };
-  const upstream = await send({ model: 'gpt-6-astra', input: 'Synthetic request', text: { format } },
-    { 'x-codex-routing-policy': 'preserve-model-v1' });
+  const upstream = await send(
+    { model: 'gpt-6-astra', input: 'Synthetic request', text: { format } },
+    { 'x-codex-routing-policy': 'preserve-model-v1' },
+  );
   assert.equal(upstream.hostname, 'chatgpt.com');
   assert.equal(upstream.body.model, 'gpt-6-astra');
   assert.deepEqual(upstream.body.text.format, format);
@@ -330,8 +355,7 @@ test('routing capabilities and implementation revision are discoverable; unknown
   // The verifier matches it against the service's own process.
   assert.equal(health.body.pid, process.pid);
   const count = forwarded.length;
-  const result = await exchange(JSON.stringify({ model: 'deepseek/example' }),
-    { 'x-codex-routing-policy': 'typo' });
+  const result = await exchange(JSON.stringify({ model: 'deepseek/example' }), { 'x-codex-routing-policy': 'typo' });
   assert.equal(result.status, 400);
   assert.equal(forwarded.length, count);
 });
@@ -351,16 +375,26 @@ test('revision preconditions reject stale or malformed revisions before either u
       assert.equal(result.body.error.code, code);
       assert.equal(forwarded.length, count);
     }
-    const upstream = await send({ model, input: 'Synthetic revision check' }, {
-      'x-codex-router-revision': health.body.revision, 'x-codex-routing-policy': 'preserve-model-v1',
-    });
+    const upstream = await send(
+      { model, input: 'Synthetic revision check' },
+      {
+        'x-codex-router-revision': health.body.revision,
+        'x-codex-routing-policy': 'preserve-model-v1',
+      },
+    );
     assert.equal(forwarded.length, count + 1);
     assert.equal(upstream.headers['x-codex-router-revision'], undefined);
     assert.equal(upstream.body.model, model.replace(/^openrouter\//, ''));
   }
-  assert.equal((await exchange('{}', {
-    'x-codex-router-token': undefined, 'x-codex-router-revision': 'invalid',
-  })).status, 401);
+  assert.equal(
+    (
+      await exchange('{}', {
+        'x-codex-router-token': undefined,
+        'x-codex-router-revision': 'invalid',
+      })
+    ).status,
+    401,
+  );
 });
 
 test('native reasoning, messages, tool calls, and tool results survive unchanged', async () => {
@@ -399,15 +433,27 @@ test('DeepSeek and other OpenRouter routes retain their reasoning history', asyn
 
 test('only DeepSeek reasoning efforts are remapped; other OpenRouter models keep standard efforts', async () => {
   for (const [requested, deepseek] of [
-    ['minimal', 'low'], ['low', 'low'], ['medium', 'high'], ['high', 'high'], ['xhigh', 'max'], ['max', 'max'],
+    ['minimal', 'low'],
+    ['low', 'low'],
+    ['medium', 'high'],
+    ['high', 'high'],
+    ['xhigh', 'max'],
+    ['max', 'max'],
     ['none', 'none'],
   ]) {
-    for (const model of ['deepseek/deepseek-v4.1-flash-1017', 'openrouter/deepseek/deepseek-v4.1-flash-1017',
-    'ultra-spark/deepseek-v4.1-flash-1017']) {
+    for (const model of [
+      'deepseek/deepseek-v4.1-flash-1017',
+      'openrouter/deepseek/deepseek-v4.1-flash-1017',
+      'ultra-spark/deepseek-v4.1-flash-1017',
+    ]) {
       const upstream = await send({ model, input: 'Hello', reasoning: { effort: requested } });
       assert.deepEqual(upstream.body.reasoning, { effort: deepseek });
     }
-    const muse = await send({ model: 'openrouter/meta/muse-ember-1.1', input: 'Hello', reasoning: { effort: requested } });
+    const muse = await send({
+      model: 'openrouter/meta/muse-ember-1.1',
+      input: 'Hello',
+      reasoning: { effort: requested },
+    });
     assert.equal(muse.body.model, 'meta/muse-ember-1.1');
     assert.deepEqual(muse.body.reasoning, { effort: requested });
   }
@@ -421,12 +467,17 @@ test('Claude requests through OpenRouter get automatic prompt caching; other mod
     assert.equal(upstream.body.model, model.slice('openrouter/'.length));
     assert.deepEqual(upstream.body.cache_control, { type: 'ephemeral' });
     assert.deepEqual(upstream.body.reasoning, { effort: 'xhigh', summary: 'auto' });
-    const forwardedLog = parsedLogEntries().slice(logsBefore).find(entry => entry.event === 'request.forwarded');
+    const forwardedLog = parsedLogEntries()
+      .slice(logsBefore)
+      .find(entry => entry.event === 'request.forwarded');
     assert.equal(forwardedLog.promptCachingAdded, true);
   }
   // A caller's own cache setting is kept as sent.
-  const explicit = await send({ model: 'openrouter/anthropic/claude-sonnet-5.5', input: 'Hello',
-    cache_control: { type: 'ephemeral', ttl: '1h' } });
+  const explicit = await send({
+    model: 'openrouter/anthropic/claude-sonnet-5.5',
+    input: 'Hello',
+    cache_control: { type: 'ephemeral', ttl: '1h' },
+  });
   assert.deepEqual(explicit.body.cache_control, { type: 'ephemeral', ttl: '1h' });
   for (const model of ['deepseek/deepseek-v4.1-flash-1017', 'openrouter/meta/muse-ember-1.1']) {
     const upstream = await send({ model, input: 'Hello' });
@@ -438,7 +489,9 @@ test('configured OpenRouter endpoint preferences apply only to their model', asy
   const logsBefore = parsedLogEntries().length;
   const pinned = await send({ model: 'openrouter/vendor/pinned', input: 'Hello' });
   assert.deepEqual(pinned.body.provider, { order: ['google-vertex/us', 'google-ai-studio'] });
-  const forwardedLog = parsedLogEntries().slice(logsBefore).find(entry => entry.event === 'request.forwarded');
+  const forwardedLog = parsedLogEntries()
+    .slice(logsBefore)
+    .find(entry => entry.event === 'request.forwarded');
   assert.deepEqual(forwardedLog.providerOrder, ['google-vertex/us', 'google-ai-studio']);
 
   const unpinned = await send({ model: 'openrouter/vendor/model', input: 'Hello' });
@@ -465,12 +518,17 @@ test('native OpenAI and training-tier models never share a session, including it
 
   // A listed training model and its spawned agents share one session and one side.
   await send({ model: 'openrouter/vendor/trains', input: 'Hello' }, inSession('isolation-training'));
-  await send({ model: 'openrouter/vendor/trains', input: 'Hello' }, { 'session-id': 'isolation-training', 'thread-id': 'isolation-worker' });
+  await send(
+    { model: 'openrouter/vendor/trains', input: 'Hello' },
+    { 'session-id': 'isolation-training', 'thread-id': 'isolation-worker' },
+  );
   await refused('gpt-6-astra', 'isolation-training');
 
   // Earlier Codex versions sent session_id; it identifies the same session.
   await refused('gpt-6-astra', 'isolation-training');
-  const legacy = await exchange(JSON.stringify({ model: 'gpt-6-astra', input: 'Hello' }), { session_id: 'isolation-training' });
+  const legacy = await exchange(JSON.stringify({ model: 'gpt-6-astra', input: 'Hello' }), {
+    session_id: 'isolation-training',
+  });
   assert.equal(legacy.status, 409);
 
   // Without a session ID there is nothing to isolate.
@@ -500,7 +558,10 @@ test('Claude and training-tier models never share a session; Claude may share on
   await refused('openrouter/vendor/trains', 'isolation-claude', /already used a Claude model/);
   await send({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello' }, inSession('isolation-claude'));
   // Muse Spark 1.3 is not a training-tier model.
-  const museStandard = await send({ model: 'openrouter/meta/muse-spark-1.3', input: 'Hello' }, inSession('isolation-claude'));
+  const museStandard = await send(
+    { model: 'openrouter/meta/muse-spark-1.3', input: 'Hello' },
+    inSession('isolation-claude'),
+  );
   assert.equal(museStandard.body.model, 'meta/muse-spark-1.3');
   assert.equal(museStandard.body.provider.data_collection, 'deny');
   await send({ model: 'gpt-6-astra', input: 'Hello' }, inSession('isolation-claude'));
@@ -561,7 +622,10 @@ test('non-training Ultra Spark keeps its whole session off collecting endpoints 
   }
   await send({ model: 'anthropic/claude-sonnet-5-5', input: 'Hello' }, inSession('private-lead'));
   const count = forwarded.length;
-  const training = await exchange(JSON.stringify({ model: 'openrouter/vendor/trains', input: 'Hello' }), inSession('private-lead'));
+  const training = await exchange(
+    JSON.stringify({ model: 'openrouter/vendor/trains', input: 'Hello' }),
+    inSession('private-lead'),
+  );
   assert.equal(training.status, 409);
   assert.match(training.body.error.message, /already used the non-training tier/);
   assert.equal(forwarded.length, count);
@@ -581,7 +645,12 @@ test('the deny data policy keeps a request off collecting endpoints and the trai
   const pinned = await send({ model: 'openrouter/vendor/pinned', input: 'Hello' }, deny);
   assert.deepEqual(pinned.body.provider, { order: ['google-vertex/us', 'google-ai-studio'], data_collection: 'deny' });
   assert.equal(pinned.headers['x-codex-router-data-policy'], undefined);
-  assert.equal(parsedLogEntries().slice(before).find(entry => entry.event === 'request.forwarded').requestDataPolicy, 'deny');
+  assert.equal(
+    parsedLogEntries()
+      .slice(before)
+      .find(entry => entry.event === 'request.forwarded').requestDataPolicy,
+    'deny',
+  );
   const claude = await send({ model: 'openrouter/anthropic/claude-sonnet-5.5', input: 'Hello' }, deny);
   assert.equal(claude.body.provider.data_collection, 'deny');
   const count = forwarded.length;
@@ -591,14 +660,16 @@ test('the deny data policy keeps a request off collecting endpoints and the trai
   assert.equal(forwarded.length, count);
   // A session with no side yet becomes non-training, for its later requests too.
   await send({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello' }, { ...deny, 'session-id': 'deny-policy' });
-  const later = await exchange(JSON.stringify({ model: 'openrouter/vendor/trains', input: 'Hello' }),
-    { 'session-id': 'deny-policy' });
+  const later = await exchange(JSON.stringify({ model: 'openrouter/vendor/trains', input: 'Hello' }), {
+    'session-id': 'deny-policy',
+  });
   assert.equal(later.status, 409);
   assert.equal(later.body.error.code, 'provider_isolation');
   const health = await exchange('', {}, { method: 'GET', url: '/health' });
   assert.deepEqual(health.body.capabilities.dataPolicies, ['deny']);
-  const unknown = await exchange(JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello' }),
-    { 'x-codex-router-data-policy': 'allow' });
+  const unknown = await exchange(JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello' }), {
+    'x-codex-router-data-policy': 'allow',
+  });
   assert.equal(unknown.status, 400);
   // Without the header nothing changes.
   const plain = await send({ model: 'openrouter/vendor/pinned', input: 'Hello' });
@@ -611,23 +682,36 @@ test('X-Codex-Router-Endpoints pins OpenRouter endpoints in its order, with no f
   assert.deepEqual(pinned.body.provider, { order: ['deepinfra/fp8', 'fireworks'], allow_fallbacks: false });
   assert.equal(pinned.headers['x-codex-router-endpoints'], undefined);
   // It replaces the router's configured order, and the deny policy joins it.
-  const both = await send({ model: 'openrouter/vendor/pinned', input: 'Hello' }, { ...pin, 'x-codex-router-data-policy': 'deny' });
-  assert.deepEqual(both.body.provider, { order: ['deepinfra/fp8', 'fireworks'], allow_fallbacks: false, data_collection: 'deny' });
+  const both = await send(
+    { model: 'openrouter/vendor/pinned', input: 'Hello' },
+    { ...pin, 'x-codex-router-data-policy': 'deny' },
+  );
+  assert.deepEqual(both.body.provider, {
+    order: ['deepinfra/fp8', 'fireworks'],
+    allow_fallbacks: false,
+    data_collection: 'deny',
+  });
   const tooMany = Array.from({ length: 17 }, (_, index) => `endpoint-${index}`).join(',');
   for (const value of ['', 'fire works', 'deepinfra,,fireworks', '/fireworks', tooMany]) {
     const count = forwarded.length;
-    const result = await exchange(JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello' }),
-      { 'x-codex-router-endpoints': value });
+    const result = await exchange(JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello' }), {
+      'x-codex-router-endpoints': value,
+    });
     assert.equal(result.status, 400, value);
     assert.equal(forwarded.length, count);
   }
-  const conflict = await exchange(JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello',
-    provider: { order: ['deepseek'] } }), pin);
+  const conflict = await exchange(
+    JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello', provider: { order: ['deepseek'] } }),
+    pin,
+  );
   assert.equal(conflict.status, 400);
   // OpenRouter's provider settings, when sent, must be an object.
   for (const provider of ['x', null, ['fireworks']]) {
     const count = forwarded.length;
-    const result = await exchange(JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello', provider }), pin);
+    const result = await exchange(
+      JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello', provider }),
+      pin,
+    );
     assert.equal(result.status, 400, JSON.stringify(provider));
     assert.equal(forwarded.length, count);
   }
@@ -646,14 +730,23 @@ test('Ultra Spark Ember pins its workers to Muse Ember 1.1, and non-training Ult
     await send({ model: `ultra-spark/deepseek-v4.1-flash-${version}`, input: 'Lead Ember.' }, lead(emberLead));
     const emberWorker = await send({ model: ember, input: 'Ember worker.' }, worker(emberLead, `${emberLead}-worker`));
     assert.equal(emberWorker.body.model, 'meta/muse-ember-1.1');
-    const wrongEmber = await exchange(JSON.stringify({ model: standard, input: 'Wrong worker.' }), worker(emberLead, `${emberLead}-wrong`));
+    const wrongEmber = await exchange(
+      JSON.stringify({ model: standard, input: 'Wrong worker.' }),
+      worker(emberLead, `${emberLead}-wrong`),
+    );
     assert.equal(wrongEmber.status, 409);
     assert.equal(wrongEmber.body.error.code, 'subagent_model_mismatch');
     assert.match(wrongEmber.body.error.message, /muse-ember-1\.1/);
 
-    await send({ model: `ultra-spark-private/deepseek-v4.1-flash-${version}`, input: 'Lead private.' }, lead(privateLead));
+    await send(
+      { model: `ultra-spark-private/deepseek-v4.1-flash-${version}`, input: 'Lead private.' },
+      lead(privateLead),
+    );
     await send({ model: standard, input: 'Private worker.' }, worker(privateLead, `${privateLead}-worker`));
-    const wrongPrivate = await exchange(JSON.stringify({ model: ember, input: 'Wrong worker.' }), worker(privateLead, `${privateLead}-wrong`));
+    const wrongPrivate = await exchange(
+      JSON.stringify({ model: ember, input: 'Wrong worker.' }),
+      worker(privateLead, `${privateLead}-wrong`),
+    );
     assert.equal(wrongPrivate.status, 409);
     assert.equal(wrongPrivate.body.error.code, 'subagent_model_mismatch');
     assert.match(wrongPrivate.body.error.message, /muse-spark-1\.3 workers/);
@@ -668,7 +761,7 @@ test('Ultra Spark Ember pins its workers to Muse Ember 1.1, and non-training Ult
   assert.equal(direct.body.model, 'meta/muse-spark-1.3');
 });
 
-test('Ultra Spark Ember sessions carry the deny on the lead\'s and the workers\' requests, and refuse the training tier', async () => {
+test("Ultra Spark Ember sessions carry the deny on the lead's and the workers' requests, and refuse the training tier", async () => {
   for (const version of ['1017', '1214']) {
     const leadModel = `ultra-spark/deepseek-v4.1-flash-${version}`;
     const session = `ember-deny-${version}`;
@@ -678,11 +771,15 @@ test('Ultra Spark Ember sessions carry the deny on the lead\'s and the workers\'
     assert.equal(bare.body.provider.data_collection, 'deny');
     const lead = await send({ model: leadModel, input: 'Hello' }, { 'session-id': session, 'thread-id': session });
     assert.equal(lead.body.provider.data_collection, 'deny');
-    const worker = await send({ model: 'openrouter/meta/muse-ember-1.1', input: 'Chore.' },
-      { 'session-id': session, 'thread-id': `${session}-worker` });
+    const worker = await send(
+      { model: 'openrouter/meta/muse-ember-1.1', input: 'Chore.' },
+      { 'session-id': session, 'thread-id': `${session}-worker` },
+    );
     assert.equal(worker.body.provider.data_collection, 'deny');
     const count = forwarded.length;
-    const training = await exchange(JSON.stringify({ model: 'openrouter/vendor/trains', input: 'Hello' }), { 'session-id': session });
+    const training = await exchange(JSON.stringify({ model: 'openrouter/vendor/trains', input: 'Hello' }), {
+      'session-id': session,
+    });
     assert.equal(training.status, 409);
     assert.equal(training.body.error.code, 'provider_isolation');
     assert.equal(forwarded.length, count);
@@ -698,7 +795,10 @@ test('Ultra Spark Ember shares a session with OpenAI and Claude models', async (
   const native = await send({ model: 'gpt-6-astra', input: 'Hello' }, session);
   assert.equal(native.hostname, 'chatgpt.com');
   // Ultra Spark makes the shared session private for good.
-  assert.equal(JSON.parse(readFileSync(join(routerHome, 'session-sides.json'), 'utf8'))['ember-shared'].side, 'private');
+  assert.equal(
+    JSON.parse(readFileSync(join(routerHome, 'session-sides.json'), 'utf8'))['ember-shared'].side,
+    'private',
+  );
 });
 
 test('the 1214 Ultra Spark leads route and pin like the 1017 ones, also when a lead switches between them', async () => {
@@ -711,12 +811,18 @@ test('the 1214 Ultra Spark leads route and pin like the 1017 ones, also when a l
   await send({ model: 'openrouter/meta/muse-ember-1.1', input: 'Ember worker.' }, worker('mixed-ember'));
   // The main thread moves to non-training Ultra Spark on 1017: its pin follows.
   await send({ model: 'ultra-spark-private/deepseek-v4.1-flash-1017', input: 'Lead on 1017.' }, lead);
-  const stale = await exchange(JSON.stringify({ model: 'openrouter/meta/muse-ember-1.1', input: 'Ember worker.' }), worker('mixed-ember-again'));
+  const stale = await exchange(
+    JSON.stringify({ model: 'openrouter/meta/muse-ember-1.1', input: 'Ember worker.' }),
+    worker('mixed-ember-again'),
+  );
   assert.equal(stale.status, 409);
   assert.equal(stale.body.error.code, 'subagent_model_mismatch');
   await send({ model: 'openrouter/meta/muse-spark-1.3', input: 'Standard worker.' }, worker('mixed-standard'));
   // A worker on the lead model itself is not the pinned worker model.
-  const asLead = await exchange(JSON.stringify({ model: 'ultra-spark/deepseek-v4.1-flash-1214', input: 'Inherited.' }), worker('mixed-inherited'));
+  const asLead = await exchange(
+    JSON.stringify({ model: 'ultra-spark/deepseek-v4.1-flash-1214', input: 'Inherited.' }),
+    worker('mixed-inherited'),
+  );
   assert.equal(asLead.status, 409);
   const sides = JSON.parse(readFileSync(join(routerHome, 'session-sides.json'), 'utf8'));
   assert.equal(sides[session].leadModel, 'ultra-spark-private/deepseek-v4.1-flash-1017');
@@ -726,21 +832,29 @@ test('the 1214 Ultra Spark leads route and pin like the 1017 ones, also when a l
 test('a retired Contributor model gets a diagnostic naming Muse Ember 1.1, and nothing is forwarded', async () => {
   for (const model of ['openrouter/meta/muse-spark-1.3-contributor']) {
     const count = forwarded.length;
-    const result = await exchangeRaw(JSON.stringify({ model, input: 'Hello', stream: true }), { 'session-id': 'retired' });
+    const result = await exchangeRaw(JSON.stringify({ model, input: 'Hello', stream: true }), {
+      'session-id': 'retired',
+    });
     assert.equal(result.status, 200, model);
     assert.equal(result.headers['x-codex-router-diagnostic'], 'model-retired');
-    assert.match(result.rawBody, /\[router diagnostic\] openrouter\/meta\/muse-spark-1\.3-contributor was retired by its provider/);
+    assert.match(
+      result.rawBody,
+      /\[router diagnostic\] openrouter\/meta\/muse-spark-1\.3-contributor was retired by its provider/,
+    );
     assert.match(result.rawBody, /openrouter\/meta\/muse-ember-1\.1/);
     assert.match(result.rawBody, /response\.completed/);
     assert.equal(forwarded.length, count, model);
   }
-  assert.equal(parsedLogEntries().findLast(entry => entry.event === 'model.retired').model, 'openrouter/meta/muse-spark-1.3-contributor');
+  assert.equal(
+    parsedLogEntries().findLast(entry => entry.event === 'model.retired').model,
+    'openrouter/meta/muse-spark-1.3-contributor',
+  );
   // The retired slug claims no side, so the session stays open to every model.
   assert.equal(JSON.parse(readFileSync(join(routerHome, 'session-sides.json'), 'utf8')).retired, undefined);
   await send({ model: 'gpt-6-astra', input: 'Hello' }, { 'session-id': 'retired' });
 });
 
-test('the worker pin follows the main thread\'s model when it leaves Ultra Spark and returns', async () => {
+test("the worker pin follows the main thread's model when it leaves Ultra Spark and returns", async () => {
   const session = 'policy-switch';
   const lead = { 'session-id': session, 'thread-id': session };
   const worker = thread => ({ 'session-id': session, 'thread-id': thread });
@@ -750,10 +864,16 @@ test('the worker pin follows the main thread\'s model when it leaves Ultra Spark
   const lunaWorker = await send({ model: luna, input: 'Luna worker.' }, worker('policy-switch-luna'));
   assert.equal(lunaWorker.body.model, 'openai/gpt-6-luna');
   assert.equal(lunaWorker.body.provider.data_collection, 'deny');
-  assert.equal(JSON.parse(readFileSync(join(routerHome, 'session-sides.json'), 'utf8'))[session].workerModel, undefined);
+  assert.equal(
+    JSON.parse(readFileSync(join(routerHome, 'session-sides.json'), 'utf8'))[session].workerModel,
+    undefined,
+  );
 
   await send({ model: 'ultra-spark-private/deepseek-v4.1-flash-1017', input: 'Back to Ultra Spark.' }, lead);
-  const pinned = await exchange(JSON.stringify({ model: luna, input: 'Luna worker again.' }), worker('policy-switch-again'));
+  const pinned = await exchange(
+    JSON.stringify({ model: luna, input: 'Luna worker again.' }),
+    worker('policy-switch-again'),
+  );
   assert.equal(pinned.status, 409);
   assert.equal(pinned.body.error.code, 'subagent_model_mismatch');
 });
@@ -772,20 +892,27 @@ test('isolation records survive restarts, refresh on use, and expire after 30 id
 });
 
 test('OpenRouter continuation is stateless without forwarding the native session ID', async () => {
-  const upstream = await send({
-    model: 'deepseek/deepseek-v4.1-flash-1017',
-    input: 'Continue after a tool call',
-    previous_response_id: 'resp_upstream_state',
-    store: true,
-  }, { 'session-id': 'codex-thread-session' });
+  const upstream = await send(
+    {
+      model: 'deepseek/deepseek-v4.1-flash-1017',
+      input: 'Continue after a tool call',
+      previous_response_id: 'resp_upstream_state',
+      store: true,
+    },
+    { 'session-id': 'codex-thread-session' },
+  );
   assert.equal(upstream.headers['session-id'], undefined);
   assert.equal(upstream.body.previous_response_id, undefined);
   assert.equal(upstream.body.store, false);
-  const forwardedLog = parsedLogEntries().filter(entry => entry.event === 'request.forwarded').at(-1);
+  const forwardedLog = parsedLogEntries()
+    .filter(entry => entry.event === 'request.forwarded')
+    .at(-1);
   assert.equal(forwardedLog.stateReset, true);
 
-  const native = await send({ model: 'gpt-6-astra', input: 'Native continuation', store: true },
-    { 'session-id': 'native-session', 'thread-id': 'native-thread', 'x-codex-window-id': 'native-window' });
+  const native = await send(
+    { model: 'gpt-6-astra', input: 'Native continuation', store: true },
+    { 'session-id': 'native-session', 'thread-id': 'native-thread', 'x-codex-window-id': 'native-window' },
+  );
   assert.equal(native.headers['session-id'], 'native-session');
   assert.equal(native.headers['thread-id'], 'native-thread');
   assert.equal(native.headers['x-codex-window-id'], 'native-window');
@@ -823,7 +950,9 @@ test('OpenRouter tool history drops invalid records and keeps one ordered output
     { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Continue.' }] },
   ]);
 
-  const forwardedLog = parsedLogEntries().filter(entry => entry.event === 'request.forwarded').at(-1);
+  const forwardedLog = parsedLogEntries()
+    .filter(entry => entry.event === 'request.forwarded')
+    .at(-1);
   assert.deepEqual(forwardedLog.historyRepairs, {
     changed: true,
     droppedInvalidCalls: 1,
@@ -847,11 +976,15 @@ test('OpenRouter drops native tool declarations after a switch from a Responses 
   const tools = [{ type: 'function', name: 'lookup', parameters: { type: 'object', properties: {} } }];
 
   const upstream = await send({
-    model: 'deepseek/deepseek-v4.1-flash-1017', input: [declarations, developer, user], tools,
+    model: 'deepseek/deepseek-v4.1-flash-1017',
+    input: [declarations, developer, user],
+    tools,
   });
   assert.deepEqual(upstream.body.input, [developer, user]);
   assert.deepEqual(upstream.body.tools, tools);
-  const repaired = parsedLogEntries().filter(entry => entry.event === 'history.repaired').at(-1);
+  const repaired = parsedLogEntries()
+    .filter(entry => entry.event === 'history.repaired')
+    .at(-1);
   assert.equal(repaired.droppedToolDeclarations, 1);
 
   // Native requests keep them: the Codex backend accepts its own declarations.
@@ -859,44 +992,79 @@ test('OpenRouter drops native tool declarations after a switch from a Responses 
   assert.deepEqual(native.body.input, [declarations, developer, user]);
 });
 
-test('untrusted context sent as a named output without a call ID reaches OpenRouter and Claude as Codex\'s message form', async () => {
+test("untrusted context sent as a named output without a call ID reaches OpenRouter and Claude as Codex's message form", async () => {
   const user = { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Count them.' }] };
   // Codex 0.176 groups the goal tools, and dispatches their calls by namespace.
-  const goalCall = { type: 'function_call', call_id: 'call_goal', name: 'create_goal', namespace: 'goals', arguments: '{"objective":"Count the lines"}' };
+  const goalCall = {
+    type: 'function_call',
+    call_id: 'call_goal',
+    name: 'create_goal',
+    namespace: 'goals',
+    arguments: '{"objective":"Count the lines"}',
+  };
   const goalResult = { type: 'function_call_output', call_id: 'call_goal', output: '{"goal":{"status":"active"}}' };
   // Codex 0.170 sends a thread goal's objective this way.
-  const objective = { type: 'function_call_output', name: 'goal_objective', namespace: 'agent', output: 'Count the lines' };
-  const asMessage = { type: 'message', role: 'user', content: [
-    { type: 'input_text', text: '<external_goal_objective>Count the lines</external_goal_objective>' }] };
+  const objective = {
+    type: 'function_call_output',
+    name: 'goal_objective',
+    namespace: 'agent',
+    output: 'Count the lines',
+  };
+  const asMessage = {
+    type: 'message',
+    role: 'user',
+    content: [{ type: 'input_text', text: '<external_goal_objective>Count the lines</external_goal_objective>' }],
+  };
   const input = [user, goalCall, goalResult, objective];
 
   const openrouter = await send({ model: 'deepseek/deepseek-v4.1-flash-1017', input });
   assert.deepEqual(openrouter.body.input, [user, goalCall, goalResult, asMessage]);
-  const forwarded = parsedLogEntries().filter(entry => entry.event === 'request.forwarded').at(-1);
+  const forwarded = parsedLogEntries()
+    .filter(entry => entry.event === 'request.forwarded')
+    .at(-1);
   assert.equal(forwarded.historyRepairs, null);
   assert.equal(forwarded.untrustedContext, 1);
 
   const claude = await send(JSON.parse(claudeRequest(input)));
-  assert.deepEqual(claude.body.messages.at(-1).content.at(-1),
-    { type: 'text', text: '<external_goal_objective>Count the lines</external_goal_objective>' });
+  assert.deepEqual(claude.body.messages.at(-1).content.at(-1), {
+    type: 'text',
+    text: '<external_goal_objective>Count the lines</external_goal_objective>',
+  });
 
   // Native requests keep it: OpenAI's API reads the tool-output form.
   const native = await send({ model: 'gpt-6-sol', input });
   assert.deepEqual(native.body.input, input);
-  assert.equal(parsedLogEntries().filter(entry => entry.event === 'request.forwarded').at(-1).untrustedContext, 0);
+  assert.equal(
+    parsedLogEntries()
+      .filter(entry => entry.event === 'request.forwarded')
+      .at(-1).untrustedContext,
+    0,
+  );
 });
 
-test('only Codex\'s exact untrusted form is rewritten: no call ID at all, and a string value, empty included', async () => {
+test("only Codex's exact untrusted form is rewritten: no call ID at all, and a string value, empty included", async () => {
   const user = { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Go on.' }] };
-  const nulled = { type: 'function_call_output', call_id: null, name: 'goal_objective', namespace: 'agent', output: 'Count the lines' };
+  const nulled = {
+    type: 'function_call_output',
+    call_id: null,
+    name: 'goal_objective',
+    namespace: 'agent',
+    output: 'Count the lines',
+  };
   const empty = { type: 'function_call_output', name: 'goal_objective', namespace: 'agent', output: '' };
   const upstream = await send({ model: 'deepseek/deepseek-v4.1-flash-1017', input: [user, nulled, empty] });
   // A null call ID is a broken tool record, dropped as an orphan; an empty value keeps its marker.
-  assert.deepEqual(upstream.body.input, [user, { type: 'message', role: 'user', content: [
-    { type: 'input_text', text: '<external_goal_objective></external_goal_objective>' }] }]);
+  assert.deepEqual(upstream.body.input, [
+    user,
+    {
+      type: 'message',
+      role: 'user',
+      content: [{ type: 'input_text', text: '<external_goal_objective></external_goal_objective>' }],
+    },
+  ]);
 });
 
-test('a recovery that trims a goal thread keeps the user\'s task ahead of the goal\'s objective on both routes', async t => {
+test("a recovery that trims a goal thread keeps the user's task ahead of the goal's objective on both routes", async t => {
   const text = value => [{ type: 'input_text', text: value }];
   const task = 'Count the non-blank lines and keep the file mode.';
   const objective = '<external_goal_objective>Count lines</external_goal_objective>';
@@ -905,7 +1073,13 @@ test('a recovery that trims a goal thread keeps the user\'s task ahead of the go
     { type: 'message', role: 'user', content: text('Earlier task.') },
     { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Done.' }] },
     { type: 'message', role: 'user', content: text(task) },
-    { type: 'function_call', call_id: 'call_goal', name: 'create_goal', namespace: 'goals', arguments: '{"objective":"Count lines"}' },
+    {
+      type: 'function_call',
+      call_id: 'call_goal',
+      name: 'create_goal',
+      namespace: 'goals',
+      arguments: '{"objective":"Count lines"}',
+    },
     { type: 'function_call_output', call_id: 'call_goal', output: '{"goal":{"status":"active"}}' },
     // Codex 0.170 records the objective here, ahead of the turn's later steps.
     { type: 'function_call_output', name: 'goal_objective', namespace: 'agent', output: 'Count lines' },
@@ -918,19 +1092,37 @@ test('a recovery that trims a goal thread keeps the user\'s task ahead of the go
   ];
   mockUpstreamSequence(t, [
     { status: 400, body: JSON.stringify({ error: { message: 'invalid request', code: 400 } }) },
-    { status: 200, contentType: 'text/event-stream',
-      body: 'data: {"type":"response.completed","response":{"id":"resp_goal_recovery","end_turn":true}}\n\n' },
-    { status: 400, body: JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'invalid request' } }) },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: 'data: {"type":"response.completed","response":{"id":"resp_goal_recovery","end_turn":true}}\n\n',
+    },
+    {
+      status: 400,
+      body: JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'invalid request' } }),
+    },
     { status: 200, contentType: 'text/event-stream', body: claudeStream([]) },
   ]);
   const before = forwarded.length;
   await exchangeRaw(JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: history }));
   const openrouter = JSON.stringify(forwarded.at(-1).body.input);
   // A grouped call the retry keeps keeps its namespace.
-  assert.equal(forwarded.at(-1).body.input.find(item => item.type === 'function_call' && item.call_id === 'call_goal_check')?.namespace, 'goals');
+  assert.equal(
+    forwarded.at(-1).body.input.find(item => item.type === 'function_call' && item.call_id === 'call_goal_check')
+      ?.namespace,
+    'goals',
+  );
   // The retry's log counts the messages it carries.
-  const attempts = parsedLogEntries().filter(entry => entry.event === 'request.forwarded').slice(-2);
-  assert.deepEqual(attempts.map(entry => [entry.attempt, entry.untrustedContext]), [[1, 1], [2, 1]]);
+  const attempts = parsedLogEntries()
+    .filter(entry => entry.event === 'request.forwarded')
+    .slice(-2);
+  assert.deepEqual(
+    attempts.map(entry => [entry.attempt, entry.untrustedContext]),
+    [
+      [1, 1],
+      [2, 1],
+    ],
+  );
   await exchangeRaw(claudeRequest(history));
   const claude = JSON.stringify(forwarded.at(-1).body.messages);
   assert.equal(forwarded.length, before + 4);
@@ -979,10 +1171,13 @@ test('OpenRouter retries one compacted history after a pre-stream 400', async t 
   ]);
   const before = forwarded.length;
   const logsBefore = parsedLogEntries().length;
-  const result = await exchangeRaw(JSON.stringify({
-    model: 'deepseek/deepseek-v4.1-flash-1017',
-    input: recoveryHistory,
-  }), { 'x-codex-routing-policy': 'preserve-model-v1' });
+  const result = await exchangeRaw(
+    JSON.stringify({
+      model: 'deepseek/deepseek-v4.1-flash-1017',
+      input: recoveryHistory,
+    }),
+    { 'x-codex-routing-policy': 'preserve-model-v1' },
+  );
 
   assert.equal(result.status, 200);
   assert.match(result.rawBody, /resp_recovered/);
@@ -1027,12 +1222,18 @@ test('DeepSeek structured-output recovery keeps the real developer instructions 
     },
   ]);
   const before = forwarded.length;
-  const format = { type: 'json_schema', name: 'result', schema: { type: 'object', properties: { value: { type: 'string' } } } };
-  const result = await exchangeRaw(JSON.stringify({
-    model: 'deepseek/deepseek-v4.1-flash-1017',
-    input: recoveryHistory,
-    text: { format },
-  }));
+  const format = {
+    type: 'json_schema',
+    name: 'result',
+    schema: { type: 'object', properties: { value: { type: 'string' } } },
+  };
+  const result = await exchangeRaw(
+    JSON.stringify({
+      model: 'deepseek/deepseek-v4.1-flash-1017',
+      input: recoveryHistory,
+      text: { format },
+    }),
+  );
 
   assert.equal(result.status, 200);
   assert.equal(forwarded.length, before + 2);
@@ -1044,8 +1245,19 @@ test('DeepSeek structured-output recovery keeps the real developer instructions 
 });
 
 test('OpenRouter recovery keeps a tool call paired with an output selected at the tail boundary', async t => {
-  const call = { type: 'function_call', id: 'fc_boundary', call_id: 'call_boundary', name: 'exec_command', arguments: '{}' };
-  const output = { type: 'function_call_output', id: 'fco_boundary', call_id: 'call_boundary', output: 'boundary result' };
+  const call = {
+    type: 'function_call',
+    id: 'fc_boundary',
+    call_id: 'call_boundary',
+    name: 'exec_command',
+    arguments: '{}',
+  };
+  const output = {
+    type: 'function_call_output',
+    id: 'fco_boundary',
+    call_id: 'call_boundary',
+    output: 'boundary result',
+  };
   // Four pinned items (the opening developer and user messages, the current
   // user message, and room for the omission notice) leave a 76-item tail: the
   // output and 75 newer items, so the tail begins between the call and its output.
@@ -1071,16 +1283,20 @@ test('OpenRouter recovery keeps a tool call paired with an output selected at th
     },
   ]);
   const before = forwarded.length;
-  const result = await exchangeRaw(JSON.stringify({
-    model: 'deepseek/deepseek-v4.1-flash-1017',
-    input: history,
-  }));
+  const result = await exchangeRaw(
+    JSON.stringify({
+      model: 'deepseek/deepseek-v4.1-flash-1017',
+      input: history,
+    }),
+  );
 
   assert.equal(result.status, 200);
   assert.equal(forwarded.length, before + 2);
   const recovery = forwarded.at(-1).body.input;
   const callIndex = recovery.findIndex(item => item.call_id === 'call_boundary' && item.type === 'function_call');
-  const outputIndex = recovery.findIndex(item => item.call_id === 'call_boundary' && item.type === 'function_call_output');
+  const outputIndex = recovery.findIndex(
+    item => item.call_id === 'call_boundary' && item.type === 'function_call_output',
+  );
   assert.ok(callIndex >= 0, 'recovery retained the tool call');
   assert.equal(outputIndex, callIndex + 1, 'the tool output immediately follows its call after normalization');
 });
@@ -1113,10 +1329,13 @@ test('OpenRouter recovery keeps a bounded recent tail for a long single-turn his
   ]);
   const before = forwarded.length;
   const logsBefore = parsedLogEntries().length;
-  const result = await exchangeRaw(JSON.stringify({
-    model: 'deepseek/deepseek-v4.1-flash-1017',
-    input: singleTurnHistory,
-  }), { 'x-codex-routing-policy': 'preserve-model-v1' });
+  const result = await exchangeRaw(
+    JSON.stringify({
+      model: 'deepseek/deepseek-v4.1-flash-1017',
+      input: singleTurnHistory,
+    }),
+    { 'x-codex-routing-policy': 'preserve-model-v1' },
+  );
 
   assert.equal(result.status, 200);
   assert.equal(forwarded.length, before + 2);
@@ -1124,7 +1343,8 @@ test('OpenRouter recovery keeps a bounded recent tail for a long single-turn his
   assert.ok(recovery.body.input.length <= 80);
   assert.equal(recovery.body.input[0].id, 'msg_long_user');
   assert.equal(recovery.body.input.at(-1).id, 'msg_long_assistant_99');
-  const retry = parsedLogEntries().slice(logsBefore)
+  const retry = parsedLogEntries()
+    .slice(logsBefore)
     .find(entry => entry.event === 'openrouter.recovery_attempt');
   assert.equal(retry.compactionStrategy, 'recent-tail');
 });
@@ -1149,10 +1369,12 @@ test('OpenRouter recovery bounds a long latest turn that follows earlier turns',
     },
   ]);
   const before = forwarded.length;
-  const result = await exchangeRaw(JSON.stringify({
-    model: 'deepseek/deepseek-v4.1-flash-1017',
-    input: longTurnHistory,
-  }));
+  const result = await exchangeRaw(
+    JSON.stringify({
+      model: 'deepseek/deepseek-v4.1-flash-1017',
+      input: longTurnHistory,
+    }),
+  );
 
   assert.equal(result.status, 200);
   assert.equal(forwarded.length, before + 2);
@@ -1160,10 +1382,16 @@ test('OpenRouter recovery bounds a long latest turn that follows earlier turns',
   const input = recovery.body.input;
   assert.ok(recovery.byteLength < primary.byteLength / 2);
   assert.ok(Buffer.byteLength(JSON.stringify(input)) <= 1024 * 1024);
-  assert.deepEqual(input.slice(0, 2).map(item => item.id), ['msg_current_developer', 'msg_earlier_user']);
+  assert.deepEqual(
+    input.slice(0, 2).map(item => item.id),
+    ['msg_current_developer', 'msg_earlier_user'],
+  );
   assert.match(input[2].content[0].text, /^\[router note\]/);
   assert.equal(input[3].id, 'msg_task');
-  assert.equal(input.some(item => item.id === 'msg_earlier_reply'), false);
+  assert.equal(
+    input.some(item => item.id === 'msg_earlier_reply'),
+    false,
+  );
   assert.equal(input.at(-1).call_id, 'call_long_119');
   const callIds = new Set(input.filter(item => item.type === 'function_call').map(item => item.call_id));
   const outputIds = input.filter(item => item.type === 'function_call_output').map(item => item.call_id);
@@ -1179,7 +1407,11 @@ test('OpenRouter recovery keeps the thread opening, including injected AGENTS.md
   });
   const opening = [
     message('msg_permissions', 'developer', 'Sandbox and approval policy.'),
-    message('msg_agents', 'user', '# AGENTS.md instructions\n\nNever start a paid run without the operator\'s go-ahead.'),
+    message(
+      'msg_agents',
+      'user',
+      "# AGENTS.md instructions\n\nNever start a paid run without the operator's go-ahead.",
+    ),
     message('msg_environment', 'user', '<environment_context><cwd>/work</cwd></environment_context>'),
     message('msg_first_task', 'user', 'Review the study.'),
   ];
@@ -1199,10 +1431,12 @@ test('OpenRouter recovery keeps the thread opening, including injected AGENTS.md
   ]);
   const before = forwarded.length;
   const logsBefore = parsedLogEntries().length;
-  const result = await exchangeRaw(JSON.stringify({
-    model: 'deepseek/deepseek-v4.1-flash-1017',
-    input: history,
-  }));
+  const result = await exchangeRaw(
+    JSON.stringify({
+      model: 'deepseek/deepseek-v4.1-flash-1017',
+      input: history,
+    }),
+  );
 
   assert.equal(result.status, 200);
   assert.equal(forwarded.length, before + 2);
@@ -1215,19 +1449,24 @@ test('OpenRouter recovery keeps the thread opening, including injected AGENTS.md
   assert.equal(input.at(-1).id, 'msg_late_59');
   // A pinned item inside the tail is counted once, so the tail fills the item limit.
   assert.equal(input.length, 80);
-  const retry = parsedLogEntries().slice(logsBefore)
+  const retry = parsedLogEntries()
+    .slice(logsBefore)
     .find(entry => entry.event === 'openrouter.recovery_attempt');
   assert.equal(retry.omissionNotice, true);
   assert.equal(retry.inputItems, 80);
 });
 
-test('OpenRouter recovery keeps the context and summary that follow a compacted thread\'s retained user messages', async t => {
+test("OpenRouter recovery keeps the context and summary that follow a compacted thread's retained user messages", async t => {
   const message = (id, role, text) => ({ type: 'message', id, role, content: [{ type: 'input_text', text }] });
   // After a compaction, Codex lists the retained user messages first, then its
   // context, then the summary; the next turn follows.
   const context = [
     message('msg_permissions', 'developer', 'Sandbox and approval policy.'),
-    message('msg_agents', 'user', '# AGENTS.md instructions\n\nNever start a paid run without the operator\'s go-ahead.'),
+    message(
+      'msg_agents',
+      'user',
+      "# AGENTS.md instructions\n\nNever start a paid run without the operator's go-ahead.",
+    ),
     message('msg_summary', 'user', 'Summary of the conversation so far.'),
     message('msg_task', 'user', 'Continue the refactor.'),
   ];
@@ -1248,21 +1487,26 @@ test('OpenRouter recovery keeps the context and summary that follow a compacted 
     },
   ]);
   const before = forwarded.length;
-  const result = await exchangeRaw(JSON.stringify({
-    model: 'deepseek/deepseek-v4.1-flash-1017',
-    input: history,
-  }));
+  const result = await exchangeRaw(
+    JSON.stringify({
+      model: 'deepseek/deepseek-v4.1-flash-1017',
+      input: history,
+    }),
+  );
 
   assert.equal(result.status, 200);
   assert.equal(forwarded.length, before + 2);
   const input = forwarded.at(-1).body.input;
   assert.deepEqual(input.slice(0, context.length), context);
   assert.match(input[context.length].content[0].text, /^\[router note\]/);
-  assert.equal(input.some(item => item.id?.startsWith('msg_retained_')), false);
+  assert.equal(
+    input.some(item => item.id?.startsWith('msg_retained_')),
+    false,
+  );
   assert.equal(input.at(-1).call_id, 'call_compacted_59');
 });
 
-test('the omission notice follows Codex\'s context even when an earlier item is kept', async t => {
+test("the omission notice follows Codex's context even when an earlier item is kept", async t => {
   const message = (id, role) => ({
     type: 'message',
     id,
@@ -1286,17 +1530,25 @@ test('the omission notice follows Codex\'s context even when an earlier item is 
     },
   ]);
   const before = forwarded.length;
-  const result = await exchangeRaw(JSON.stringify({
-    model: 'deepseek/deepseek-v4.1-flash-1017',
-    input: history,
-  }));
+  const result = await exchangeRaw(
+    JSON.stringify({
+      model: 'deepseek/deepseek-v4.1-flash-1017',
+      input: history,
+    }),
+  );
 
   assert.equal(result.status, 200);
   assert.equal(forwarded.length, before + 2);
   const input = forwarded.at(-1).body.input;
-  assert.deepEqual(input.slice(0, 2).map(item => item.id), ['msg_latest_user', 'msg_developer']);
+  assert.deepEqual(
+    input.slice(0, 2).map(item => item.id),
+    ['msg_latest_user', 'msg_developer'],
+  );
   assert.match(input[2].content[0].text, /^\[router note\]/);
-  assert.equal(input.some(item => item.id === 'msg_older_user'), false);
+  assert.equal(
+    input.some(item => item.id === 'msg_older_user'),
+    false,
+  );
 });
 
 test('OpenRouter recovery pins a bounded opening when a thread has no model output yet', async t => {
@@ -1315,16 +1567,21 @@ test('OpenRouter recovery pins a bounded opening when a thread has no model outp
     },
   ]);
   const before = forwarded.length;
-  const result = await exchangeRaw(JSON.stringify({
-    model: 'deepseek/deepseek-v4.1-flash-1017',
-    input: history,
-  }));
+  const result = await exchangeRaw(
+    JSON.stringify({
+      model: 'deepseek/deepseek-v4.1-flash-1017',
+      input: history,
+    }),
+  );
 
   assert.equal(result.status, 200);
   assert.equal(forwarded.length, before + 2);
   const input = forwarded.at(-1).body.input;
   assert.ok(input.length <= 80);
-  assert.deepEqual(input.slice(0, 16).map(item => item.id), history.slice(0, 16).map(item => item.id));
+  assert.deepEqual(
+    input.slice(0, 16).map(item => item.id),
+    history.slice(0, 16).map(item => item.id),
+  );
   assert.match(input[16].content[0].text, /^\[router note\]/);
   assert.equal(input.at(-1).id, 'msg_user_99');
 });
@@ -1339,52 +1596,70 @@ test('OpenRouter recovery drops encrypted reasoning from a short history', async
     },
   ]);
   const before = forwarded.length;
-  const result = await exchangeRaw(JSON.stringify({
-    model: 'deepseek/deepseek-v4.1-flash-1017',
-    input: mixedHistory,
-  }));
+  const result = await exchangeRaw(
+    JSON.stringify({
+      model: 'deepseek/deepseek-v4.1-flash-1017',
+      input: mixedHistory,
+    }),
+  );
 
   assert.equal(result.status, 200);
   assert.match(result.rawBody, /resp_no_reasoning/);
   assert.equal(forwarded.length, before + 2);
-  assert.deepEqual(forwarded.at(-1).body.input, mixedHistory.filter(item => item !== nativeReasoning));
+  assert.deepEqual(
+    forwarded.at(-1).body.input,
+    mixedHistory.filter(item => item !== nativeReasoning),
+  );
 });
 
 test('an OpenRouter context-window rejection fails the response so Codex can compact', async t => {
-  mockUpstreamSequence(t, [{
-    status: 400,
-    body: JSON.stringify({ error: {
-      message: "This endpoint's maximum context length is 163840 tokens. However, you requested about 200000 tokens.",
-      code: 400,
-    } }),
-  }]);
+  mockUpstreamSequence(t, [
+    {
+      status: 400,
+      body: JSON.stringify({
+        error: {
+          message:
+            "This endpoint's maximum context length is 163840 tokens. However, you requested about 200000 tokens.",
+          code: 400,
+        },
+      }),
+    },
+  ]);
   const before = forwarded.length;
   const logsBefore = parsedLogEntries().length;
-  const result = await exchangeRaw(JSON.stringify({
-    model: 'deepseek/deepseek-v4.1-flash-1017',
-    input: recoveryHistory,
-  }));
+  const result = await exchangeRaw(
+    JSON.stringify({
+      model: 'deepseek/deepseek-v4.1-flash-1017',
+      input: recoveryHistory,
+    }),
+  );
 
   assert.equal(result.status, 200);
   assert.equal(result.headers['x-codex-router-diagnostic'], 'openrouter-context-overflow');
   assert.equal(forwarded.length, before + 1);
   const events = parseSse(result.rawBody);
-  assert.deepEqual(events.map(event => event.type), ['response.created', 'response.failed']);
+  assert.deepEqual(
+    events.map(event => event.type),
+    ['response.created', 'response.failed'],
+  );
   assert.equal(events[1].response.error.code, 'context_length_exceeded');
   assert.doesNotMatch(result.rawBody, /163840/);
-  const rejected = parsedLogEntries().slice(logsBefore)
+  const rejected = parsedLogEntries()
+    .slice(logsBefore)
     .find(entry => entry.event === 'openrouter.request_rejected');
   assert.equal(rejected.contextOverflow, true);
 });
 
 test('a context overflow reported only through error_type also fails the response', async t => {
-  mockUpstreamSequence(t, [{
-    status: 400,
-    body: JSON.stringify({
-      error_type: 'context_length_exceeded',
-      error: { code: 'invalid_prompt', message: 'Request rejected' },
-    }),
-  }]);
+  mockUpstreamSequence(t, [
+    {
+      status: 400,
+      body: JSON.stringify({
+        error_type: 'context_length_exceeded',
+        error: { code: 'invalid_prompt', message: 'Request rejected' },
+      }),
+    },
+  ]);
   const before = forwarded.length;
   const result = await exchangeRaw(JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello' }));
   assert.equal(result.headers['x-codex-router-diagnostic'], 'openrouter-context-overflow');
@@ -1402,7 +1677,8 @@ test('OpenRouter rejection capture stops reading an error body at the 256 KiB li
   assert.equal(result.status, 200);
   assert.equal(result.headers['x-codex-router-diagnostic'], 'openrouter-request-rejected');
   assert.equal(forwarded.length, before + 1);
-  const rejected = parsedLogEntries().slice(logsBefore)
+  const rejected = parsedLogEntries()
+    .slice(logsBefore)
     .find(entry => entry.event === 'openrouter.request_rejected');
   assert.equal(rejected.upstreamErrorBytes, 256 * 1024);
   assert.equal(rejected.upstreamErrorTruncated, true);
@@ -1410,22 +1686,27 @@ test('OpenRouter rejection capture stops reading an error body at the 256 KiB li
 
 test('an endless OpenRouter 400 body is closed at the capture limit instead of drained', { timeout: 5000 }, async t => {
   let upstreamResponse;
-  t.mock.method(https, 'request', (options, onResponse) => new Writable({
-    write(_chunk, _encoding, callback) {
-      callback();
-    },
-    final(callback) {
-      upstreamResponse = new PassThrough();
-      upstreamResponse.statusCode = 400;
-      upstreamResponse.headers = { 'content-type': 'application/json' };
-      queueMicrotask(() => {
-        onResponse(upstreamResponse);
-        // More than the 256 KiB limit, and the body never ends.
-        for (let chunk = 0; chunk < 5; chunk += 1) upstreamResponse.write('x'.repeat(64 * 1024));
-      });
-      callback();
-    },
-  }));
+  t.mock.method(
+    https,
+    'request',
+    (options, onResponse) =>
+      new Writable({
+        write(_chunk, _encoding, callback) {
+          callback();
+        },
+        final(callback) {
+          upstreamResponse = new PassThrough();
+          upstreamResponse.statusCode = 400;
+          upstreamResponse.headers = { 'content-type': 'application/json' };
+          queueMicrotask(() => {
+            onResponse(upstreamResponse);
+            // More than the 256 KiB limit, and the body never ends.
+            for (let chunk = 0; chunk < 5; chunk += 1) upstreamResponse.write('x'.repeat(64 * 1024));
+          });
+          callback();
+        },
+      }),
+  );
   const result = await exchangeRaw(JSON.stringify({ model: 'openrouter/vendor/model', input: 'Hello' }));
   assert.equal(result.status, 200);
   assert.equal(result.headers['x-codex-router-diagnostic'], 'openrouter-request-rejected');
@@ -1442,22 +1723,27 @@ test('Windows rejection captures are limited to the private router directory its
 });
 
 test('an OpenRouter 400 that closes before ending returns 502 instead of hanging', async t => {
-  t.mock.method(https, 'request', (options, onResponse) => new Writable({
-    write(_chunk, _encoding, callback) {
-      callback();
-    },
-    final(callback) {
-      const response = new PassThrough();
-      response.statusCode = 400;
-      response.headers = { 'content-type': 'application/json' };
-      queueMicrotask(() => {
-        onResponse(response);
-        response.write('{"error":');
-        response.destroy();
-      });
-      callback();
-    },
-  }));
+  t.mock.method(
+    https,
+    'request',
+    (options, onResponse) =>
+      new Writable({
+        write(_chunk, _encoding, callback) {
+          callback();
+        },
+        final(callback) {
+          const response = new PassThrough();
+          response.statusCode = 400;
+          response.headers = { 'content-type': 'application/json' };
+          queueMicrotask(() => {
+            onResponse(response);
+            response.write('{"error":');
+            response.destroy();
+          });
+          callback();
+        },
+      }),
+  );
   const result = await exchangeRaw(JSON.stringify({ model: 'openrouter/vendor/model', input: 'Hello' }));
   assert.equal(result.status, 502);
 });
@@ -1494,24 +1780,28 @@ test('a repeated OpenRouter 400 completes with a router diagnostic instead of br
   const before = forwarded.length;
   const captureBefore = readdirSync(rejectedRequestDir).sort();
   const logsBefore = parsedLogEntries().length;
-  const result = await exchangeRaw(JSON.stringify({
-    model: 'openrouter/vendor/model',
-    input: recoveryHistory,
-  }), { 'x-codex-routing-policy': 'preserve-model-v1' });
+  const result = await exchangeRaw(
+    JSON.stringify({
+      model: 'openrouter/vendor/model',
+      input: recoveryHistory,
+    }),
+    { 'x-codex-routing-policy': 'preserve-model-v1' },
+  );
 
   assert.equal(result.status, 200);
   assert.equal(result.headers['content-type'], 'text/event-stream');
   assert.equal(result.headers['x-codex-router-diagnostic'], 'openrouter-request-rejected');
   assert.doesNotMatch(result.rawBody, /"error"/);
   const events = parseSse(result.rawBody);
-  assert.deepEqual(events.map(event => event.type), [
-    'response.created',
-    'response.output_item.done',
-    'response.completed',
-  ]);
+  assert.deepEqual(
+    events.map(event => event.type),
+    ['response.created', 'response.output_item.done', 'response.completed'],
+  );
   assert.equal(events[1].item.role, 'assistant');
-  assert.equal(events[1].item.content[0].text,
-    '[router diagnostic] OpenRouter rejected this step. The thread is intact; retry or start a new thread.');
+  assert.equal(
+    events[1].item.content[0].text,
+    '[router diagnostic] OpenRouter rejected this step. The thread is intact; retry or start a new thread.',
+  );
   assert.equal(events[2].response.end_turn, true);
   assert.equal(events[2].response.usage, undefined);
   assert.equal(forwarded.length, before + 2);
@@ -1519,11 +1809,14 @@ test('a repeated OpenRouter 400 completes with a router diagnostic instead of br
   const entries = parsedLogEntries().slice(logsBefore);
   const rejected = entries.filter(entry => entry.event === 'openrouter.request_rejected');
   assert.equal(rejected.length, 2);
-  assert.deepEqual(rejected.map(entry => entry.attempt), [1, 2]);
-  assert.deepEqual(rejected.map(entry => entry.generationId), [
-    'gen_reject_primary',
-    'gen_reject_recovery',
-  ]);
+  assert.deepEqual(
+    rejected.map(entry => entry.attempt),
+    [1, 2],
+  );
+  assert.deepEqual(
+    rejected.map(entry => entry.generationId),
+    ['gen_reject_primary', 'gen_reject_recovery'],
+  );
   for (const entry of rejected) {
     assert.match(entry.payloadSha256, /^[a-f0-9]{64}$/);
     assert.equal(entry.status, 400);
@@ -1532,7 +1825,10 @@ test('a repeated OpenRouter 400 completes with a router diagnostic instead of br
     assert.equal(entry.upstreamErrorCode, 400);
     assert.equal(entry.upstreamErrorBytes > 0, true);
   }
-  assert.equal(entries.some(entry => entry.event === 'openrouter.fallback_completion'), true);
+  assert.equal(
+    entries.some(entry => entry.event === 'openrouter.fallback_completion'),
+    true,
+  );
   const serializedLogs = JSON.stringify(entries);
   assert.doesNotMatch(serializedLogs, /Continue the current task|Old turn 0|printf current/);
 
@@ -1547,11 +1843,13 @@ test('a repeated OpenRouter 400 completes with a router diagnostic instead of br
 });
 
 test('native OpenAI 400 responses remain errors and are never replaced by router diagnostics', async t => {
-  mockUpstreamSequence(t, [{
-    status: 400,
-    generationId: 'gen_native_reject',
-    body: JSON.stringify({ error: { message: 'native rejected this request', code: 400 } }),
-  }]);
+  mockUpstreamSequence(t, [
+    {
+      status: 400,
+      generationId: 'gen_native_reject',
+      body: JSON.stringify({ error: { message: 'native rejected this request', code: 400 } }),
+    },
+  ]);
   const result = await exchangeRaw('{"model":"gpt-6-astra","input":"Hello"}');
   assert.equal(result.status, 400);
   assert.deepEqual(JSON.parse(result.rawBody), {
@@ -1564,11 +1862,16 @@ test('structured router logs correlate requests without recording bodies or cred
   assert.match(ready.revision, /^[a-f0-9]{64}$/);
   const before = logEntries.length;
   const sensitiveBody = 'ROUTER_PRIVATE_BODY_VALUE';
-  await send({ model: 'openrouter/vendor/model', input: sensitiveBody }, {
-    'x-private-header': 'ROUTER_PRIVATE_HEADER_VALUE', 'session-id': 'session-log-test',
+  await send(
+    { model: 'openrouter/vendor/model', input: sensitiveBody },
+    {
+      'x-private-header': 'ROUTER_PRIVATE_HEADER_VALUE',
+      'session-id': 'session-log-test',
+    },
+  );
+  const rejected = await exchange(JSON.stringify({ model: 'openrouter/vendor/model', input: 'Hello' }), {
+    'x-codex-routing-policy': 'unknown-policy',
   });
-  const rejected = await exchange(JSON.stringify({ model: 'openrouter/vendor/model', input: 'Hello' }),
-    { 'x-codex-routing-policy': 'unknown-policy' });
   assert.equal(rejected.status, 400);
   await new Promise(resolve => setImmediate(resolve));
 
@@ -1576,12 +1879,15 @@ test('structured router logs correlate requests without recording bodies or cred
   const forwarded = entries.filter(entry => entry.event === 'request.forwarded').at(-1);
   assert.match(forwarded.requestId, /^[0-9a-f-]{36}$/);
   assert.equal(forwarded.sessionId, 'session-log-test');
-  const started = entries.find(entry => entry.event === 'upstream.response_started'
-    && entry.requestId === forwarded.requestId);
-  const finished = entries.find(entry => entry.event === 'upstream.response_finished'
-    && entry.requestId === forwarded.requestId);
-  const completed = entries.find(entry => entry.event === 'request.finished'
-    && entry.requestId === forwarded.requestId);
+  const started = entries.find(
+    entry => entry.event === 'upstream.response_started' && entry.requestId === forwarded.requestId,
+  );
+  const finished = entries.find(
+    entry => entry.event === 'upstream.response_finished' && entry.requestId === forwarded.requestId,
+  );
+  const completed = entries.find(
+    entry => entry.event === 'request.finished' && entry.requestId === forwarded.requestId,
+  );
   assert.equal(completed.sessionId, 'session-log-test');
   assert.equal(completed.level, 'info');
   assert.equal(completed.status, 200);
@@ -1603,31 +1909,40 @@ test('token usage is logged from the final stream event while every byte passes 
   const events = [
     { type: 'response.created', response: { id: 'resp_usage', status: 'in_progress', output: [] } },
     { type: 'response.output_text.delta', delta: 'Grüße PRIVATE_STREAM_TEXT' },
-    { type: 'response.completed', response: {
-      id: 'resp_usage',
-      status: 'completed',
-      output: [{ type: 'message', content: [{ type: 'output_text', text: 'Grüße PRIVATE_STREAM_TEXT' }] }],
-      usage: {
-        input_tokens: 8208,
-        input_tokens_details: { cached_tokens: 8204, cache_write_tokens: 0 },
-        output_tokens: 4,
-        output_tokens_details: { reasoning_tokens: 0 },
-        total_tokens: 8212,
-        cost: 0.0008684,
-        is_byok: false,
-        note: 'PRIVATE_USAGE_TEXT',
+    {
+      type: 'response.completed',
+      response: {
+        id: 'resp_usage',
+        status: 'completed',
+        output: [{ type: 'message', content: [{ type: 'output_text', text: 'Grüße PRIVATE_STREAM_TEXT' }] }],
+        usage: {
+          input_tokens: 8208,
+          input_tokens_details: { cached_tokens: 8204, cache_write_tokens: 0 },
+          output_tokens: 4,
+          output_tokens_details: { reasoning_tokens: 0 },
+          total_tokens: 8212,
+          cost: 0.0008684,
+          is_byok: false,
+          note: 'PRIVATE_USAGE_TEXT',
+        },
       },
-    } },
+    },
   ];
   const stream = Buffer.from(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''));
   // Split inside the multibyte ü and at several other points.
   const split = stream.indexOf(Buffer.from('ü')) + 1;
-  const chunks = [stream.subarray(0, split), stream.subarray(split, split + 7), stream.subarray(split + 7, -40),
-    stream.subarray(-40)];
+  const chunks = [
+    stream.subarray(0, split),
+    stream.subarray(split, split + 7),
+    stream.subarray(split + 7, -40),
+    stream.subarray(-40),
+  ];
   mockUpstreamSequence(t, [{ status: 200, contentType: 'text/event-stream', chunks, generationId: 'gen_usage' }]);
   const logsBefore = parsedLogEntries().length;
-  const result = await exchangeRaw(JSON.stringify({ model: 'openrouter/anthropic/claude-sonnet-5.5', input: 'Hello' }),
-    { 'session-id': 'usage-session' });
+  const result = await exchangeRaw(
+    JSON.stringify({ model: 'openrouter/anthropic/claude-sonnet-5.5', input: 'Hello' }),
+    { 'session-id': 'usage-session' },
+  );
   assert.equal(result.status, 200);
   assert.equal(result.rawBody, stream.toString('utf8'));
 
@@ -1653,13 +1968,19 @@ test('usage is found whatever the property order of the final event', async t =>
   // `type` follows a long response object, far past the start of the line.
   const finalEvent = `{"response":{"id":"resp_order","status":"incomplete","output":[{"type":"message","content":[{"type":"output_text","text":"${'x'.repeat(4096)}"}]}],"usage":{"input_tokens":12,"output_tokens":3}},"type":"response.incomplete"}`;
   // A delta that quotes a final event type in its text is not a final event.
-  const delta = JSON.stringify({ type: 'response.output_text.delta', delta: '"type":"response.completed"', response: { usage: { input_tokens: 99 } } });
+  const delta = JSON.stringify({
+    type: 'response.output_text.delta',
+    delta: '"type":"response.completed"',
+    response: { usage: { input_tokens: 99 } },
+  });
   const body = `data: ${delta}\n\ndata: ${finalEvent}\n\n`;
   mockUpstreamSequence(t, [{ status: 200, contentType: 'text/event-stream', body }]);
   const logsBefore = parsedLogEntries().length;
   const result = await exchangeRaw(JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello' }));
   assert.equal(result.rawBody, body);
-  const usage = parsedLogEntries().slice(logsBefore).filter(entry => entry.event === 'upstream.usage');
+  const usage = parsedLogEntries()
+    .slice(logsBefore)
+    .filter(entry => entry.event === 'upstream.usage');
   assert.equal(usage.length, 1);
   assert.equal(usage[0].responseStatus, 'incomplete');
   assert.deepEqual(usage[0].usage, { input_tokens: 12, output_tokens: 3 });
@@ -1671,7 +1992,12 @@ test('streams without a final usage event log no usage', async t => {
   const logsBefore = parsedLogEntries().length;
   const result = await exchangeRaw(JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello' }));
   assert.equal(result.rawBody, body);
-  assert.equal(parsedLogEntries().slice(logsBefore).some(entry => entry.event === 'upstream.usage'), false);
+  assert.equal(
+    parsedLogEntries()
+      .slice(logsBefore)
+      .some(entry => entry.event === 'upstream.usage'),
+    false,
+  );
 });
 
 test('string, empty, and absent inputs still pass through', async () => {
@@ -1685,7 +2011,9 @@ for (const phase of ['before headers', 'after headers', 'during streaming', 'aft
   test(`upstream cleanup when the client closes ${phase}`, async t => {
     const upstream = new Writable({
       autoDestroy: false,
-      write(_chunk, _encoding, callback) { callback(); },
+      write(_chunk, _encoding, callback) {
+        callback();
+      },
     });
     const upstreamResponse = new PassThrough();
     upstreamResponse.statusCode = 200;
@@ -1734,7 +2062,9 @@ for (const phase of ['before headers', 'after headers', 'during streaming', 'aft
     await closed;
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(upstream.destroyed, phase !== 'after completion');
-    const events = parsedLogEntries().slice(before).map(entry => entry.event);
+    const events = parsedLogEntries()
+      .slice(before)
+      .map(entry => entry.event);
     assert.equal(events.includes('request.aborted'), phase !== 'after completion');
     assert.equal(events.includes('upstream.error'), false);
   });
@@ -1746,7 +2076,12 @@ test('the training list never moves an OpenAI or Claude model into the training 
     const session = { 'session-id': `listed-${model}`, 'thread-id': `listed-${model}` };
     await send({ model, input: 'Hello' }, session);
     // The session stays protected: its OpenRouter requests carry the deny, and the training tier is refused.
-    assert.equal((await send({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello' }, session)).body.provider?.data_collection, 'deny', model);
+    assert.equal(
+      (await send({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello' }, session)).body.provider
+        ?.data_collection,
+      'deny',
+      model,
+    );
     const before = forwarded.length;
     const result = await exchange(JSON.stringify({ model: muse, input: 'Hello' }), session);
     assert.equal(result.status, 409, model);
@@ -1755,7 +2090,7 @@ test('the training list never moves an OpenAI or Claude model into the training 
   }
 });
 
-test('the model list declares each model\'s training by its weakest route, and health names the values', async () => {
+test("the model list declares each model's training by its weakest route, and health names the values", async () => {
   const expected = {
     'openrouter/vendor/trains': 'declared-training',
     'ultra-spark/deepseek-v4.1-flash-1017': 'provider-terms',
@@ -1775,19 +2110,32 @@ test('the model list declares each model\'s training by its weakest route, and h
     // With an OpenRouter key, a refusal can move Claude there.
     'anthropic/claude-sonnet-5-5': 'endpoint',
   };
-  writeFileSync(modelCatalog, JSON.stringify({ models: [...Object.keys(expected).map(slug => ({ slug })), { slug: 42 }] }));
+  writeFileSync(
+    modelCatalog,
+    JSON.stringify({ models: [...Object.keys(expected).map(slug => ({ slug })), { slug: 42 }] }),
+  );
   const models = await exchange('', {}, { method: 'GET', url: '/v1/models' });
   assert.equal(models.status, 200);
   assert.equal(models.body.object, 'list');
   // Existing callers read `id` and `object`, which keep their values and order.
-  assert.deepEqual(models.body.data, [...Object.entries(expected), [42, 'unknown']]
-    .map(([id, training]) => ({ id, object: 'model', training })));
+  assert.deepEqual(
+    models.body.data,
+    [...Object.entries(expected), [42, 'unknown']].map(([id, training]) => ({ id, object: 'model', training })),
+  );
   for (const entry of models.body.data) assert.deepEqual(Object.keys(entry), ['id', 'object', 'training']);
   const { trainingDeclaration } = await import('../router/sessions.mjs');
-  assert.equal(trainingDeclaration('anthropic/claude-sonnet-5-5', 'anthropic', 'claude-sonnet-5-5', { openrouterFallback: false }), 'provider-terms');
+  assert.equal(
+    trainingDeclaration('anthropic/claude-sonnet-5-5', 'anthropic', 'claude-sonnet-5-5', { openrouterFallback: false }),
+    'provider-terms',
+  );
   assert.equal(trainingDeclaration('example/model', 'other', 'example/model'), 'unknown');
   const health = await exchange('', {}, { method: 'GET', url: '/health' });
-  assert.deepEqual(health.body.capabilities.trainingDeclarations, ['declared-training', 'endpoint', 'provider-terms', 'unknown']);
+  assert.deepEqual(health.body.capabilities.trainingDeclarations, [
+    'declared-training',
+    'endpoint',
+    'provider-terms',
+    'unknown',
+  ]);
   assert.equal(health.body.capabilities.modelTraining, 'training-v1');
   writeFileSync(modelCatalog, '{}');
   assert.deepEqual((await exchange('', {}, { method: 'GET', url: '/v1/models' })).body, { object: 'list', data: [] });
@@ -1812,9 +2160,13 @@ test('router authentication is required even with a Codex bearer token', async (
 test('rejects browser origins, foreign hosts, and non-JSON content before forwarding', async () => {
   const count = forwarded.length;
   for (const headers of [
-    { host: 'evil.example:18766' }, { host: undefined }, { host: '127.0.0.1:1234' },
-    { origin: 'https://evil.example' }, { origin: 'null' },
-    { 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-site': 'same-origin' },
+    { host: 'evil.example:18766' },
+    { host: undefined },
+    { host: '127.0.0.1:1234' },
+    { origin: 'https://evil.example' },
+    { origin: 'null' },
+    { 'sec-fetch-site': 'cross-site' },
+    { 'sec-fetch-site': 'same-origin' },
   ]) {
     assert.equal((await exchange('{"model":"deepseek/example"}', headers)).status, 403);
   }
@@ -1826,10 +2178,20 @@ test('rejects browser origins, foreign hosts, and non-JSON content before forwar
 
 test('malformed JSON and invalid body shapes return 400 and subsequent requests work', async () => {
   const count = forwarded.length;
-  const invalid = [null, [], 1, true, 'hello', {}, { model: 1 }, { model: ' ' },
-    { model: 'deepseek/example', input: {} }, { model: 'deepseek/example', reasoning: [] },
+  const invalid = [
+    null,
+    [],
+    1,
+    true,
+    'hello',
+    {},
+    { model: 1 },
+    { model: ' ' },
+    { model: 'deepseek/example', input: {} },
+    { model: 'deepseek/example', reasoning: [] },
     { model: 'deepseek/example', reasoning: { effort: { toString: null } } },
-    { model: 'deepseek/example', text: { format: 'json' } }];
+    { model: 'deepseek/example', text: { format: 'json' } },
+  ];
   for (const body of ['{broken', ...invalid.map(value => JSON.stringify(value))]) {
     assert.equal((await exchange(body)).status, 400);
   }
@@ -1840,7 +2202,10 @@ test('malformed JSON and invalid body shapes return 400 and subsequent requests 
 test('a model name over 256 characters gets 400 before anything is recorded or forwarded', async () => {
   const lead = id => ({ 'session-id': id, 'thread-id': id });
   const count = forwarded.length;
-  const long = await exchange(JSON.stringify({ model: `ultra-spark-private/${'x'.repeat(237)}`, input: 'Hello' }), lead('long-model'));
+  const long = await exchange(
+    JSON.stringify({ model: `ultra-spark-private/${'x'.repeat(237)}`, input: 'Hello' }),
+    lead('long-model'),
+  );
   assert.equal(long.status, 400);
   assert.equal(forwarded.length, count);
   assert.equal(JSON.parse(readFileSync(join(routerHome, 'session-sides.json'), 'utf8'))['long-model'], undefined);
@@ -1849,12 +2214,18 @@ test('a model name over 256 characters gets 400 before anything is recorded or f
 
 test('only provider-specific headers go upstream; local and unrelated credentials stay local', async () => {
   for (const model of ['gpt-6-astra', 'openrouter/vendor/model']) {
-    const upstream = await send({ model }, {
-      cookie: 'private-cookie', 'proxy-authorization': 'private-proxy-token',
-      'x-private-header': 'private-value', 'openai-beta': 'responses=experimental',
-      'session-id': 'native-session', 'x-codex-turn-state': 'native-state',
-      'content-type': 'application/json; charset=utf-8',
-    });
+    const upstream = await send(
+      { model },
+      {
+        cookie: 'private-cookie',
+        'proxy-authorization': 'private-proxy-token',
+        'x-private-header': 'private-value',
+        'openai-beta': 'responses=experimental',
+        'session-id': 'native-session',
+        'x-codex-turn-state': 'native-state',
+        'content-type': 'application/json; charset=utf-8',
+      },
+    );
     for (const name of ['cookie', 'proxy-authorization', 'x-private-header', 'x-codex-router-token', 'host']) {
       assert.equal(upstream.headers[name], undefined);
     }
@@ -1864,7 +2235,9 @@ test('only provider-specific headers go upstream; local and unrelated credential
 });
 
 test('synchronous upstream failures return 502 without exposing error details', async t => {
-  t.mock.method(https, 'request', () => { throw new Error('private error details'); });
+  t.mock.method(https, 'request', () => {
+    throw new Error('private error details');
+  });
   const result = await exchange('{"model":"gpt-6-astra"}');
   assert.equal(result.status, 502);
   assert.doesNotMatch(JSON.stringify(result.body), /private error details/);
@@ -1872,7 +2245,11 @@ test('synchronous upstream failures return 502 without exposing error details', 
 
 for (const failure of ['error', 'premature close']) {
   test(`upstream ${failure} closes the downstream stream`, async t => {
-    const upstream = new Writable({ write(_chunk, _encoding, callback) { callback(); } });
+    const upstream = new Writable({
+      write(_chunk, _encoding, callback) {
+        callback();
+      },
+    });
     const upstreamResponse = new PassThrough();
     upstreamResponse.statusCode = 200;
     upstreamResponse.headers = { 'content-type': 'text/event-stream' };
@@ -1883,10 +2260,17 @@ for (const failure of ['error', 'premature close']) {
     const request = new PassThrough();
     Object.assign(request, { method: 'POST', url: '/v1/responses', headers: { ...clientHeaders } });
     const response = new PassThrough();
-    response.writeHead = () => { response.headersSent = true; };
+    response.writeHead = () => {
+      response.headersSent = true;
+    };
     response.resume();
     const closed = new Promise(resolve => response.once('close', resolve));
-    t.after(() => { request.destroy(); response.destroy(); upstream.destroy(); upstreamResponse.destroy(); });
+    t.after(() => {
+      request.destroy();
+      response.destroy();
+      upstream.destroy();
+      upstreamResponse.destroy();
+    });
     handleRequest(request, response);
     request.end('{"model":"gpt-6-astra"}');
     await new Promise(resolve => setImmediate(resolve));
@@ -1897,7 +2281,9 @@ for (const failure of ['error', 'premature close']) {
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(response.destroyed, true);
     assert.equal(upstream.destroyed, true);
-    const events = parsedLogEntries().slice(before).map(entry => entry.event);
+    const events = parsedLogEntries()
+      .slice(before)
+      .map(entry => entry.event);
     assert.deepEqual(events, ['upstream.error']);
   });
 }
@@ -1906,31 +2292,105 @@ for (const failure of ['error', 'premature close']) {
 // results only as citations, which later turns do not show the model.
 const sse = events => events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('');
 const webSearchFirstResponse = (extraCall = null) => {
-  const call = { type: 'function_call', id: 'fc_search', call_id: 'call_search', name: 'web_search', arguments: '{"query":"openai codex contributors"}', status: 'completed' };
+  const call = {
+    type: 'function_call',
+    id: 'fc_search',
+    call_id: 'call_search',
+    name: 'web_search',
+    arguments: '{"query":"openai codex contributors"}',
+    status: 'completed',
+  };
   const output = [call, ...(extraCall ? [extraCall] : [])];
   return sse([
     { type: 'response.created', response: { id: 'resp_first', status: 'in_progress', output: [] } },
     { type: 'response.output_item.added', output_index: 0, item: { ...call, arguments: '', status: 'in_progress' } },
-    { type: 'response.function_call_arguments.delta', item_id: 'fc_search', output_index: 0, delta: '{"query":"openai codex contributors"}' },
+    {
+      type: 'response.function_call_arguments.delta',
+      item_id: 'fc_search',
+      output_index: 0,
+      delta: '{"query":"openai codex contributors"}',
+    },
     { type: 'response.function_call_arguments.done', item_id: 'fc_search', output_index: 0, arguments: call.arguments },
     { type: 'response.output_item.done', output_index: 0, item: call },
-    ...(extraCall ? [{ type: 'response.output_item.added', output_index: 1, item: extraCall }, { type: 'response.output_item.done', output_index: 1, item: extraCall }] : []),
-    { type: 'response.completed', response: { id: 'resp_first', status: 'completed', output, usage: { input_tokens: 100, output_tokens: 10 } } },
+    ...(extraCall
+      ? [
+          { type: 'response.output_item.added', output_index: 1, item: extraCall },
+          { type: 'response.output_item.done', output_index: 1, item: extraCall },
+        ]
+      : []),
+    {
+      type: 'response.completed',
+      response: { id: 'resp_first', status: 'completed', output, usage: { input_tokens: 100, output_tokens: 10 } },
+    },
   ]);
 };
-const webSearchResult = status => ({ status, body: JSON.stringify(status === 200 ? { output: [{ type: 'message', role: 'assistant', content: [{
-  type: 'output_text', text: 'OK', annotations: [
-    { type: 'url_citation', url: 'https://github.com/openai/codex', title: 'openai/codex', content: 'Lightweight coding agent. 688 contributors.' },
-    { type: 'url_citation', url: 'https://github.com/openai/codex', title: 'duplicate', content: 'dropped' }] }] }], usage: { cost: 0.007 } } : { error: { message: 'down' } }) });
-const answer = { type: 'message', id: 'msg_answer', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: 'GitHub lists 688 contributors.', annotations: [] }] };
+const webSearchResult = status => ({
+  status,
+  body: JSON.stringify(
+    status === 200
+      ? {
+          output: [
+            {
+              type: 'message',
+              role: 'assistant',
+              content: [
+                {
+                  type: 'output_text',
+                  text: 'OK',
+                  annotations: [
+                    {
+                      type: 'url_citation',
+                      url: 'https://github.com/openai/codex',
+                      title: 'openai/codex',
+                      content: 'Lightweight coding agent. 688 contributors.',
+                    },
+                    {
+                      type: 'url_citation',
+                      url: 'https://github.com/openai/codex',
+                      title: 'duplicate',
+                      content: 'dropped',
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+          usage: { cost: 0.007 },
+        }
+      : { error: { message: 'down' } },
+  ),
+});
+const answer = {
+  type: 'message',
+  id: 'msg_answer',
+  role: 'assistant',
+  status: 'completed',
+  content: [{ type: 'output_text', text: 'GitHub lists 688 contributors.', annotations: [] }],
+};
 const continuationResponse = sse([
   { type: 'response.created', response: { id: 'resp_second', status: 'in_progress', output: [] } },
   { type: 'response.output_item.added', output_index: 0, item: { ...answer, status: 'in_progress', content: [] } },
   { type: 'response.output_item.done', output_index: 0, item: answer },
-  { type: 'response.completed', response: { id: 'resp_second', status: 'completed', output: [answer], usage: { input_tokens: 300, output_tokens: 20 } } },
+  {
+    type: 'response.completed',
+    response: {
+      id: 'resp_second',
+      status: 'completed',
+      output: [answer],
+      usage: { input_tokens: 300, output_tokens: 20 },
+    },
+  },
 ]);
-const searchRequest = (input = 'How many contributors does openai/codex have?') => JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input, stream: true,
-  tools: [{ type: 'web_search', external_web_access: false }, { type: 'function', name: 'exec_command', parameters: { type: 'object' } }] });
+const searchRequest = (input = 'How many contributors does openai/codex have?') =>
+  JSON.stringify({
+    model: 'deepseek/deepseek-v4.1-flash-1017',
+    input,
+    stream: true,
+    tools: [
+      { type: 'web_search', external_web_access: false },
+      { type: 'function', name: 'exec_command', parameters: { type: 'object' } },
+    ],
+  });
 
 test('web search for OpenRouter models runs in the router, reaches Codex as a web_search_call, and stays in later turns', async t => {
   // One sequence for both requests: a second mock in the same test would outlive it.
@@ -1946,11 +2406,17 @@ test('web search for OpenRouter models runs in the router, reaches Codex as a we
   assert.equal(result.status, 200);
   const [first, search, continuation] = forwarded.slice(before);
   // The model is offered a function, never OpenRouter's hosted search.
-  assert.deepEqual(first.body.tools.map(tool => `${tool.type}:${tool.name ?? ''}`), ['function:web_search', 'function:exec_command']);
+  assert.deepEqual(
+    first.body.tools.map(tool => `${tool.type}:${tool.name ?? ''}`),
+    ['function:web_search', 'function:exec_command'],
+  );
   assert.deepEqual(search.body.plugins, [{ id: 'web', engine: 'exa', max_results: 5 }]);
   assert.equal(search.body.model, 'deepseek/deepseek-v4.1-flash-1017');
   assert.match(JSON.stringify(search.body.input), /openai codex contributors/);
-  assert.deepEqual(continuation.body.input.slice(-2).map(item => item.type), ['function_call', 'function_call_output']);
+  assert.deepEqual(
+    continuation.body.input.slice(-2).map(item => item.type),
+    ['function_call', 'function_call_output'],
+  );
   const output = continuation.body.input.at(-1).output;
   assert.match(output, /^Web search results for "openai codex contributors":/);
   assert.match(output, /https:\/\/github\.com\/openai\/codex\n {3}Lightweight coding agent\. 688 contributors\./);
@@ -1959,24 +2425,46 @@ test('web search for OpenRouter models runs in the router, reaches Codex as a we
   // Codex sees one response: a native search item, the answer, and no function call it cannot run.
   const events = parseSse(result.rawBody);
   assert.equal(events.filter(event => event.type === 'response.created').length, 1);
-  assert.ok(!events.some(event => event.item?.type === 'function_call' || event.type?.startsWith('response.function_call_arguments')));
+  assert.ok(
+    !events.some(
+      event => event.item?.type === 'function_call' || event.type?.startsWith('response.function_call_arguments'),
+    ),
+  );
   const final = events.at(-1);
   assert.equal(final.type, 'response.completed');
   assert.equal(final.response.id, 'resp_first');
-  assert.deepEqual(final.response.output.map(item => item.type), ['web_search_call', 'message']);
-  assert.deepEqual(final.response.output[0], { type: 'web_search_call', id: 'call_search', status: 'completed', action: { type: 'search', query: 'openai codex contributors' } });
+  assert.deepEqual(
+    final.response.output.map(item => item.type),
+    ['web_search_call', 'message'],
+  );
+  assert.deepEqual(final.response.output[0], {
+    type: 'web_search_call',
+    id: 'call_search',
+    status: 'completed',
+    action: { type: 'search', query: 'openai codex contributors' },
+  });
   assert.deepEqual(final.response.usage, { input_tokens: 400, output_tokens: 30 });
   const searchLog = parsedLogEntries().find(entry => entry.event === 'web_search.executed');
   assert.deepEqual([searchLog.results, searchLog.failed, searchLog.cost], [1, false, 0.007]);
   assert.doesNotMatch(JSON.stringify(searchLog), /openai codex contributors/, 'logs never carry the query');
 
   // The next request carries the search back as a call with its stored results.
-  const laterInput = [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Earlier question' }] },
-    final.response.output[0], answer, { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'reference?' }] }];
+  const laterInput = [
+    { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Earlier question' }] },
+    final.response.output[0],
+    answer,
+    { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'reference?' }] },
+  ];
   const later = await exchangeRaw(searchRequest(laterInput), { 'session-id': 'web-search-session' });
   assert.equal(later.status, 200);
   const restored = forwarded.at(-1).body.input;
-  assert.deepEqual(restored.slice(1, 3).map(item => [item.type, item.call_id]), [['function_call', 'call_search'], ['function_call_output', 'call_search']]);
+  assert.deepEqual(
+    restored.slice(1, 3).map(item => [item.type, item.call_id]),
+    [
+      ['function_call', 'call_search'],
+      ['function_call_output', 'call_search'],
+    ],
+  );
   assert.equal(restored[2].output, output);
   assert.ok(!restored.some(item => item.type === 'web_search_call'));
   const stored = JSON.parse(readFileSync(join(routerHome, 'web-search-results.json'), 'utf8'));
@@ -1989,42 +2477,97 @@ test('web search for OpenRouter models runs in the router, reaches Codex as a we
 });
 
 test('the excerpts of one search share 10,000 characters, so a long one keeps the room short ones leave', async t => {
-  const searchWith = excerpts => ({ status: 200, body: JSON.stringify({ output: [{ type: 'message', role: 'assistant', content: [{
-    type: 'output_text', text: 'OK', annotations: excerpts.map((content, index) => ({
-      type: 'url_citation', url: `https://example.com/${index}`, title: `Page ${index}`, content })) }] }] }) });
+  const searchWith = excerpts => ({
+    status: 200,
+    body: JSON.stringify({
+      output: [
+        {
+          type: 'message',
+          role: 'assistant',
+          content: [
+            {
+              type: 'output_text',
+              text: 'OK',
+              annotations: excerpts.map((content, index) => ({
+                type: 'url_citation',
+                url: `https://example.com/${index}`,
+                title: `Page ${index}`,
+                content,
+              })),
+            },
+          ],
+        },
+      ],
+    }),
+  });
   const cases = [
-    [[300, 9000, 300, 300, 300], [300, 8800, 300, 300, 300]],
-    [[9000, 300, 9000, 300, 300], [4550, 300, 4550, 300, 300]],
-    [[300, 2000, 300, 300, 300], [300, 2000, 300, 300, 300]],
+    [
+      [300, 9000, 300, 300, 300],
+      [300, 8800, 300, 300, 300],
+    ],
+    [
+      [9000, 300, 9000, 300, 300],
+      [4550, 300, 4550, 300, 300],
+    ],
+    [
+      [300, 2000, 300, 300, 300],
+      [300, 2000, 300, 300, 300],
+    ],
   ];
   // One sequence for every request: a second mock in the same test would outlive it.
-  mockUpstreamSequence(t, cases.flatMap(([sent]) => [
-    { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() },
-    searchWith(sent.map((length, index) => 'abcde'[index].repeat(length))),
-    { status: 200, contentType: 'text/event-stream', body: continuationResponse },
-  ]));
+  mockUpstreamSequence(
+    t,
+    cases.flatMap(([sent]) => [
+      { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() },
+      searchWith(sent.map((length, index) => 'abcde'[index].repeat(length))),
+      { status: 200, contentType: 'text/event-stream', body: continuationResponse },
+    ]),
+  );
   for (const [sent, kept] of cases) {
     const before = forwarded.length;
     const result = await exchangeRaw(searchRequest(), { 'session-id': 'web-search-budget-session' });
     assert.equal(result.status, 200);
     const output = forwarded.slice(before)[2].body.input.at(-1).output;
-    const excerpts = output.split('\n\n').slice(1).map(block => block.split('\n')[2].trim());
-    assert.deepEqual(excerpts.map(excerpt => excerpt.length), kept, `excerpts of ${sent.join(', ')}`);
+    const excerpts = output
+      .split('\n\n')
+      .slice(1)
+      .map(block => block.split('\n')[2].trim());
+    assert.deepEqual(
+      excerpts.map(excerpt => excerpt.length),
+      kept,
+      `excerpts of ${sent.join(', ')}`,
+    );
     excerpts.forEach((excerpt, index) => assert.equal(excerpt.endsWith('…'), kept[index] < sent[index]));
   }
 });
 
 test('a web search beside another call ends the response, and a failed search says so', async t => {
-  const exec = { type: 'function_call', id: 'fc_exec', call_id: 'call_exec', name: 'exec_command', arguments: '{"cmd":"ls"}', status: 'completed' };
-  mockUpstreamSequence(t, [{ status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse(exec) }, webSearchResult(500)]);
+  const exec = {
+    type: 'function_call',
+    id: 'fc_exec',
+    call_id: 'call_exec',
+    name: 'exec_command',
+    arguments: '{"cmd":"ls"}',
+    status: 'completed',
+  };
+  mockUpstreamSequence(t, [
+    { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse(exec) },
+    webSearchResult(500),
+  ]);
   const before = forwarded.length;
   const result = await exchangeRaw(searchRequest(), { 'session-id': 'mixed-session' });
   // Codex runs its own call and comes back with the search in its history, so no continuation is sent.
   assert.equal(forwarded.length - before, 2);
   const final = parseSse(result.rawBody).at(-1);
-  assert.deepEqual(final.response.output.map(item => item.type === 'function_call' ? item.name : item.type), ['web_search_call', 'exec_command']);
+  assert.deepEqual(
+    final.response.output.map(item => (item.type === 'function_call' ? item.name : item.type)),
+    ['web_search_call', 'exec_command'],
+  );
   const stored = JSON.parse(readFileSync(join(routerHome, 'web-search-results.json'), 'utf8'));
-  assert.match(stored[JSON.stringify(['mixed-session', 'call_search'])].text, /^The web search for "openai codex contributors" failed: the search service answered with HTTP 500\./);
+  assert.match(
+    stored[JSON.stringify(['mixed-session', 'call_search'])].text,
+    /^The web search for "openai codex contributors" failed: the search service answered with HTTP 500\./,
+  );
   // Without a session there is nothing to scope results to, so nothing is kept.
   assert.ok(!Object.keys(stored).some(key => JSON.parse(key)[0] === ''));
 });
@@ -2039,51 +2582,107 @@ test('a refused continuation still ends the response with the searches and a rou
   assert.equal(refusedResult.status, 200);
   const refused = parseSse(refusedResult.rawBody);
   assert.equal(refused.at(-1).type, 'response.completed');
-  assert.deepEqual(refused.at(-1).response.output.map(item => item.type), ['web_search_call', 'message']);
-  assert.match(refused.at(-1).response.output[1].content[0].text, /^\[router diagnostic\] The web search ran, but OpenRouter rejected the next step\./);
+  assert.deepEqual(
+    refused.at(-1).response.output.map(item => item.type),
+    ['web_search_call', 'message'],
+  );
+  assert.match(
+    refused.at(-1).response.output[1].content[0].text,
+    /^\[router diagnostic\] The web search ran, but OpenRouter rejected the next step\./,
+  );
 });
 
 test('a step after a search that answers nothing ends the response with a router diagnostic, never searches alone', async t => {
-  const empty = sse([{ type: 'response.created', response: { id: 'resp_empty', status: 'in_progress', output: [] } },
-    { type: 'response.completed', response: { id: 'resp_empty', status: 'completed', output: [] } }]);
-  mockUpstreamSequence(t, [{ status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() }, webSearchResult(200),
-    { status: 200, contentType: 'text/event-stream', body: empty }]);
+  const empty = sse([
+    { type: 'response.created', response: { id: 'resp_empty', status: 'in_progress', output: [] } },
+    { type: 'response.completed', response: { id: 'resp_empty', status: 'completed', output: [] } },
+  ]);
+  mockUpstreamSequence(t, [
+    { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() },
+    webSearchResult(200),
+    { status: 200, contentType: 'text/event-stream', body: empty },
+  ]);
   const logsBefore = logEntries.length;
   const final = parseSse((await exchangeRaw(searchRequest())).rawBody).at(-1);
   assert.equal(final.type, 'response.completed');
-  assert.deepEqual(final.response.output.map(item => item.type), ['web_search_call', 'message']);
-  assert.match(final.response.output[1].content[0].text, /^\[router diagnostic\] The web search ran, but the next step returned no answer\./);
-  assert.ok(parsedLogEntries().slice(logsBefore).some(entry => entry.event === 'web_search.continuation_failed' && entry.errorCode === 'NO_ANSWER'));
+  assert.deepEqual(
+    final.response.output.map(item => item.type),
+    ['web_search_call', 'message'],
+  );
+  assert.match(
+    final.response.output[1].content[0].text,
+    /^\[router diagnostic\] The web search ran, but the next step returned no answer\./,
+  );
+  assert.ok(
+    parsedLogEntries()
+      .slice(logsBefore)
+      .some(entry => entry.event === 'web_search.continuation_failed' && entry.errorCode === 'NO_ANSWER'),
+  );
 });
 
 test('after a search, a message without text is no answer and gets the router diagnostic; a refusal is an answer', async t => {
-  const continuation = (id, output) => sse([{ type: 'response.created', response: { id, status: 'in_progress', output: [] } },
-    ...output.map((item, index) => ({ type: 'response.output_item.done', output_index: index, item })),
-    { type: 'response.completed', response: { id, status: 'completed', output } }]);
-  const blank = { type: 'message', id: 'msg_blank', role: 'assistant', status: 'completed',
-    content: [{ type: 'output_text', annotations: [], text: ' ' }, { type: 'output_image' }] };
+  const continuation = (id, output) =>
+    sse([
+      { type: 'response.created', response: { id, status: 'in_progress', output: [] } },
+      ...output.map((item, index) => ({ type: 'response.output_item.done', output_index: index, item })),
+      { type: 'response.completed', response: { id, status: 'completed', output } },
+    ]);
+  const blank = {
+    type: 'message',
+    id: 'msg_blank',
+    role: 'assistant',
+    status: 'completed',
+    content: [{ type: 'output_text', annotations: [], text: ' ' }, { type: 'output_image' }],
+  };
   const bare = { type: 'message', id: 'msg_bare', role: 'assistant', status: 'completed' };
-  const refusal = { type: 'message', id: 'msg_refusal', role: 'assistant', status: 'completed', content: [{ type: 'refusal', refusal: 'I cannot help with that.' }] };
-  mockUpstreamSequence(t, [{ status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() }, webSearchResult(200),
+  const refusal = {
+    type: 'message',
+    id: 'msg_refusal',
+    role: 'assistant',
+    status: 'completed',
+    content: [{ type: 'refusal', refusal: 'I cannot help with that.' }],
+  };
+  mockUpstreamSequence(t, [
+    { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() },
+    webSearchResult(200),
     { status: 200, contentType: 'text/event-stream', body: continuation('resp_blank', [blank, bare]) },
-    { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() }, webSearchResult(200),
-    { status: 200, contentType: 'text/event-stream', body: continuation('resp_refusal', [refusal]) }]);
+    { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() },
+    webSearchResult(200),
+    { status: 200, contentType: 'text/event-stream', body: continuation('resp_refusal', [refusal]) },
+  ]);
   const final = parseSse((await exchangeRaw(searchRequest())).rawBody).at(-1);
-  assert.deepEqual(final.response.output.map(item => item.id), ['call_search', 'msg_blank', 'msg_bare', final.response.output[3].id]);
-  assert.match(final.response.output[3].content[0].text, /^\[router diagnostic\] The web search ran, but the next step returned no answer\./);
+  assert.deepEqual(
+    final.response.output.map(item => item.id),
+    ['call_search', 'msg_blank', 'msg_bare', final.response.output[3].id],
+  );
+  assert.match(
+    final.response.output[3].content[0].text,
+    /^\[router diagnostic\] The web search ran, but the next step returned no answer\./,
+  );
   const refused = parseSse((await exchangeRaw(searchRequest())).rawBody).at(-1);
-  assert.deepEqual(refused.response.output.map(item => item.id), ['call_search', 'msg_refusal']);
+  assert.deepEqual(
+    refused.response.output.map(item => item.id),
+    ['call_search', 'msg_refusal'],
+  );
 });
 
 test('after a search, an answer streamed but left out of the final event is still the answer', async t => {
-  const omitted = sse([{ type: 'response.created', response: { id: 'resp_omitted', status: 'in_progress', output: [] } },
+  const omitted = sse([
+    { type: 'response.created', response: { id: 'resp_omitted', status: 'in_progress', output: [] } },
     { type: 'response.output_item.done', output_index: 0, item: answer },
-    { type: 'response.completed', response: { id: 'resp_omitted', status: 'completed', output: [] } }]);
-  mockUpstreamSequence(t, [{ status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() }, webSearchResult(200),
-    { status: 200, contentType: 'text/event-stream', body: omitted }]);
+    { type: 'response.completed', response: { id: 'resp_omitted', status: 'completed', output: [] } },
+  ]);
+  mockUpstreamSequence(t, [
+    { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() },
+    webSearchResult(200),
+    { status: 200, contentType: 'text/event-stream', body: omitted },
+  ]);
   const events = parseSse((await exchangeRaw(searchRequest())).rawBody);
   assert.ok(!events.some(event => event.item?.content?.[0]?.text?.startsWith('[router diagnostic]')));
-  assert.deepEqual(events.at(-1).response.output.map(item => item.id), ['call_search', 'msg_answer']);
+  assert.deepEqual(
+    events.at(-1).response.output.map(item => item.id),
+    ['call_search', 'msg_answer'],
+  );
 });
 
 test('a continuation that breaks mid-stream ends the response with a router diagnostic', async t => {
@@ -2094,28 +2693,43 @@ test('a continuation that breaks mid-stream ends the response with a router diag
     () => {
       const broken = new PassThrough();
       queueMicrotask(() => {
-        broken.write(sse([{ type: 'response.created', response: { id: 'resp_second', status: 'in_progress', output: [] } },
-          { type: 'response.output_item.done', output_index: 0, item: answer },
-          { type: 'response.output_item.added', output_index: 1, item: { type: 'message', id: 'msg_partial', role: 'assistant', status: 'in_progress', content: [] } },
-          { type: 'response.output_text.delta', item_id: 'msg_partial', output_index: 1, delta: 'Half an ' },
-          { type: 'response.output_text.delta', item_id: 'msg_partial', output_index: 1, delta: 'answer' }]));
+        broken.write(
+          sse([
+            { type: 'response.created', response: { id: 'resp_second', status: 'in_progress', output: [] } },
+            { type: 'response.output_item.done', output_index: 0, item: answer },
+            {
+              type: 'response.output_item.added',
+              output_index: 1,
+              item: { type: 'message', id: 'msg_partial', role: 'assistant', status: 'in_progress', content: [] },
+            },
+            { type: 'response.output_text.delta', item_id: 'msg_partial', output_index: 1, delta: 'Half an ' },
+            { type: 'response.output_text.delta', item_id: 'msg_partial', output_index: 1, delta: 'answer' },
+          ]),
+        );
         setImmediate(() => broken.destroy(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })));
       });
       return broken;
     },
   ];
   let index = 0;
-  t.mock.method(https, 'request', (_options, onResponse) => new Writable({
-    write(_chunk, _encoding, callback) { callback(); },
-    final(callback) {
-      const response = responses[index]();
-      index += 1;
-      response.statusCode = 200;
-      response.headers = { 'content-type': index === 2 ? 'application/json' : 'text/event-stream' };
-      queueMicrotask(() => onResponse(response));
-      callback();
-    },
-  }));
+  t.mock.method(
+    https,
+    'request',
+    (_options, onResponse) =>
+      new Writable({
+        write(_chunk, _encoding, callback) {
+          callback();
+        },
+        final(callback) {
+          const response = responses[index]();
+          index += 1;
+          response.statusCode = 200;
+          response.headers = { 'content-type': index === 2 ? 'application/json' : 'text/event-stream' };
+          queueMicrotask(() => onResponse(response));
+          callback();
+        },
+      }),
+  );
   const before = logEntries.length;
   const broken = await exchangeRaw(searchRequest());
   assert.equal(broken.status, 200);
@@ -2123,21 +2737,33 @@ test('a continuation that breaks mid-stream ends the response with a router diag
   assert.equal(events.at(-1).type, 'response.completed');
   const output = events.at(-1).response.output;
   // The finished answer stays, the half-streamed message is closed as incomplete, and the diagnostic follows.
-  assert.deepEqual(output.map(item => item.id), ['call_search', 'msg_answer', 'msg_partial', output[3].id]);
+  assert.deepEqual(
+    output.map(item => item.id),
+    ['call_search', 'msg_answer', 'msg_partial', output[3].id],
+  );
   assert.deepEqual([output[2].status, output[2].content[0].text], ['incomplete', 'Half an answer']);
   assert.ok(events.some(event => event.type === 'response.output_item.done' && event.item.id === 'msg_partial'));
   assert.match(output[3].id, /^msg_router_/);
   assert.match(output[3].content[0].text, /the next step was interrupted/);
-  assert.ok(parsedLogEntries().slice(before).some(entry => entry.event === 'web_search.continuation_failed' && entry.errorCode === 'ECONNRESET'));
+  assert.ok(
+    parsedLogEntries()
+      .slice(before)
+      .some(entry => entry.event === 'web_search.continuation_failed' && entry.errorCode === 'ECONNRESET'),
+  );
 });
 
 test('a continuation that ends without a final event still gets one', async t => {
   mockUpstreamSequence(t, [
     { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() },
     webSearchResult(200),
-    { status: 200, contentType: 'text/event-stream', body: sse([
-      { type: 'response.created', response: { id: 'resp_second', status: 'in_progress', output: [] } },
-      { type: 'response.output_item.done', output_index: 0, item: answer }]) },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: sse([
+        { type: 'response.created', response: { id: 'resp_second', status: 'in_progress', output: [] } },
+        { type: 'response.output_item.done', output_index: 0, item: answer },
+      ]),
+    },
   ]);
   const before = logEntries.length;
   const result = await exchangeRaw(searchRequest());
@@ -2145,10 +2771,19 @@ test('a continuation that ends without a final event still gets one', async t =>
   const final = parseSse(result.rawBody).at(-1);
   assert.equal(final.type, 'response.completed');
   // What the continuation finished stays in the response, ahead of the diagnostic.
-  assert.deepEqual(final.response.output.slice(0, 2).map(item => item.id), ['call_search', 'msg_answer']);
+  assert.deepEqual(
+    final.response.output.slice(0, 2).map(item => item.id),
+    ['call_search', 'msg_answer'],
+  );
   assert.match(final.response.output[2].id, /^msg_router_/);
   assert.match(final.response.output[2].content[0].text, /the next step was interrupted/);
-  assert.ok(parsedLogEntries().slice(before).some(entry => entry.event === 'web_search.continuation_failed' && entry.errorCode === 'ENDED_WITHOUT_FINAL_EVENT'));
+  assert.ok(
+    parsedLogEntries()
+      .slice(before)
+      .some(
+        entry => entry.event === 'web_search.continuation_failed' && entry.errorCode === 'ENDED_WITHOUT_FINAL_EVENT',
+      ),
+  );
 });
 
 test('a continuation over the context window fails the response so Codex compacts', async t => {
@@ -2165,11 +2800,27 @@ test('a continuation over the context window fails the response so Codex compact
 });
 
 test('a failed response runs no search, and its search call never reaches Codex', async t => {
-  const call = { type: 'function_call', id: 'fc_search', call_id: 'call_search', name: 'web_search', arguments: '{"query":"x"}' };
-  mockUpstreamSequence(t, [{ status: 200, contentType: 'text/event-stream', body: sse([
-    { type: 'response.created', response: { id: 'resp_failed', status: 'in_progress', output: [] } },
-    { type: 'response.output_item.done', output_index: 0, item: call },
-    { type: 'response.failed', response: { id: 'resp_failed', status: 'failed', output: [call], error: { code: 'server_error' } } }]) }]);
+  const call = {
+    type: 'function_call',
+    id: 'fc_search',
+    call_id: 'call_search',
+    name: 'web_search',
+    arguments: '{"query":"x"}',
+  };
+  mockUpstreamSequence(t, [
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: sse([
+        { type: 'response.created', response: { id: 'resp_failed', status: 'in_progress', output: [] } },
+        { type: 'response.output_item.done', output_index: 0, item: call },
+        {
+          type: 'response.failed',
+          response: { id: 'resp_failed', status: 'failed', output: [call], error: { code: 'server_error' } },
+        },
+      ]),
+    },
+  ]);
   const before = forwarded.length;
   const events = parseSse((await exchangeRaw(searchRequest())).rawBody);
   assert.equal(forwarded.length - before, 1, 'no search request');
@@ -2185,7 +2836,9 @@ test('a client that disconnects during a search stops the search and any continu
     // Like a pending ClientRequest, the mock closes only when it is destroyed.
     const outgoing = new Writable({
       autoDestroy: false,
-      write(_chunk, _encoding, callback) { callback(); },
+      write(_chunk, _encoding, callback) {
+        callback();
+      },
       final(callback) {
         if (index === 0) {
           const first = Readable.from([webSearchFirstResponse()]);
@@ -2203,7 +2856,9 @@ test('a client that disconnects during a search stops the search and any continu
   const request = new PassThrough();
   Object.assign(request, { method: 'POST', url: '/v1/responses', headers: { ...clientHeaders } });
   const response = new PassThrough();
-  response.writeHead = () => { response.headersSent = true; };
+  response.writeHead = () => {
+    response.headersSent = true;
+  };
   response.resume();
   handleRequest(request, response);
   request.end(searchRequest());
@@ -2214,7 +2869,11 @@ test('a client that disconnects during a search stops the search and any continu
   assert.equal(requests.length, 2, 'no continuation after the client left');
   assert.equal(requests[1].destroyed, true, 'the pending search is cancelled');
   // Cancelling settles the search, so nothing waits on it.
-  assert.ok(parsedLogEntries().slice(before).some(entry => entry.event === 'web_search.executed' && entry.failed === true));
+  assert.ok(
+    parsedLogEntries()
+      .slice(before)
+      .some(entry => entry.event === 'web_search.executed' && entry.failed === true),
+  );
 });
 
 test('a client that disconnects while the continuation is pending cancels it', async t => {
@@ -2224,7 +2883,9 @@ test('a client that disconnects while the continuation is pending cancels it', a
     // Like a pending ClientRequest, the mock closes only when it is destroyed.
     const outgoing = new Writable({
       autoDestroy: false,
-      write(_chunk, _encoding, callback) { callback(); },
+      write(_chunk, _encoding, callback) {
+        callback();
+      },
       final(callback) {
         const body = [webSearchFirstResponse(), webSearchResult(200).body][index];
         if (body) {
@@ -2241,9 +2902,15 @@ test('a client that disconnects while the continuation is pending cancels it', a
     return outgoing;
   });
   const request = new PassThrough();
-  Object.assign(request, { method: 'POST', url: '/v1/responses', headers: { ...clientHeaders, 'session-id': 'pending-continuation' } });
+  Object.assign(request, {
+    method: 'POST',
+    url: '/v1/responses',
+    headers: { ...clientHeaders, 'session-id': 'pending-continuation' },
+  });
   const response = new PassThrough();
-  response.writeHead = () => { response.headersSent = true; };
+  response.writeHead = () => {
+    response.headersSent = true;
+  };
   response.resume();
   handleRequest(request, response);
   request.end(searchRequest());
@@ -2254,40 +2921,83 @@ test('a client that disconnects while the continuation is pending cancels it', a
   assert.equal(requests[2].destroyed, true, 'the pending continuation is cancelled');
 });
 
-const searchCalls = (prefix, count) => Array.from({ length: count }, (_, index) => ({ type: 'function_call', id: `fc_${prefix}${index}`,
-  call_id: `call_${prefix}${index}`, name: 'web_search', arguments: JSON.stringify({ query: `query ${prefix}${index}` }), status: 'completed' }));
-const searchCallsResponse = (id, calls) => ({ status: 200, contentType: 'text/event-stream', body: sse([
-  { type: 'response.created', response: { id, status: 'in_progress', output: [] } },
-  ...calls.map((call, index) => ({ type: 'response.output_item.done', output_index: index, item: call })),
-  { type: 'response.completed', response: { id, status: 'completed', output: calls } }]) });
+const searchCalls = (prefix, count) =>
+  Array.from({ length: count }, (_, index) => ({
+    type: 'function_call',
+    id: `fc_${prefix}${index}`,
+    call_id: `call_${prefix}${index}`,
+    name: 'web_search',
+    arguments: JSON.stringify({ query: `query ${prefix}${index}` }),
+    status: 'completed',
+  }));
+const searchCallsResponse = (id, calls) => ({
+  status: 200,
+  contentType: 'text/event-stream',
+  body: sse([
+    { type: 'response.created', response: { id, status: 'in_progress', output: [] } },
+    ...calls.map((call, index) => ({ type: 'response.output_item.done', output_index: index, item: call })),
+    { type: 'response.completed', response: { id, status: 'completed', output: calls } },
+  ]),
+});
 
 test('a step runs at most eight searches; a call past them is answered with a notice, and the model answers from its results', async t => {
   const calls = searchCalls('', 9);
-  mockUpstreamSequence(t, [searchCallsResponse('resp_many', calls), ...Array.from({ length: 8 }, () => webSearchResult(200)),
+  mockUpstreamSequence(t, [
+    searchCallsResponse('resp_many', calls),
+    ...Array.from({ length: 8 }, () => webSearchResult(200)),
     { status: 200, contentType: 'text/event-stream', body: continuationResponse },
-    { status: 200, contentType: 'text/event-stream', body: continuationResponse }]);
+    { status: 200, contentType: 'text/event-stream', body: continuationResponse },
+  ]);
   const before = forwarded.length;
   const logsBefore = logEntries.length;
   const final = parseSse((await exchangeRaw(searchRequest(), { 'session-id': 'many-searches' })).rawBody).at(-1);
   const sent = forwarded.slice(before);
   assert.equal(sent.length, 10, 'the first response, eight searches and one continuation');
-  assert.ok(!sent.slice(1, 9).some(search => JSON.stringify(search.body.input).includes('query 8')), 'the ninth call runs no search');
-  const notice = sent[9].body.input.find(item => item.type === 'function_call_output' && item.call_id === 'call_8').output;
-  assert.match(notice, /^No search ran: this step has used the router's 8 web searches\. Answer from the results above/);
+  assert.ok(
+    !sent.slice(1, 9).some(search => JSON.stringify(search.body.input).includes('query 8')),
+    'the ninth call runs no search',
+  );
+  const notice = sent[9].body.input.find(
+    item => item.type === 'function_call_output' && item.call_id === 'call_8',
+  ).output;
+  assert.match(
+    notice,
+    /^No search ran: this step has used the router's 8 web searches\. Answer from the results above/,
+  );
   // Codex sees every call as a search, then the answer.
-  assert.deepEqual(final.response.output.map(item => item.type), [...Array(9).fill('web_search_call'), 'message']);
-  assert.deepEqual(final.response.output[8], { type: 'web_search_call', id: 'call_8', status: 'completed', action: { type: 'search', query: 'query 8' } });
-  assert.ok(parsedLogEntries().slice(logsBefore).some(entry => entry.event === 'web_search.limit_reached' && entry.notRun === 1));
+  assert.deepEqual(
+    final.response.output.map(item => item.type),
+    [...Array(9).fill('web_search_call'), 'message'],
+  );
+  assert.deepEqual(final.response.output[8], {
+    type: 'web_search_call',
+    id: 'call_8',
+    status: 'completed',
+    action: { type: 'search', query: 'query 8' },
+  });
+  assert.ok(
+    parsedLogEntries()
+      .slice(logsBefore)
+      .some(entry => entry.event === 'web_search.limit_reached' && entry.notRun === 1),
+  );
   // A later request restores the ninth call with its notice, as the model saw it.
-  const later = await exchangeRaw(searchRequest([...final.response.output, { type: 'message', role: 'user', content: 'thanks' }]),
-    { 'session-id': 'many-searches' });
+  const later = await exchangeRaw(
+    searchRequest([...final.response.output, { type: 'message', role: 'user', content: 'thanks' }]),
+    { 'session-id': 'many-searches' },
+  );
   assert.equal(later.status, 200);
-  assert.equal(forwarded.at(-1).body.input.find(item => item.type === 'function_call_output' && item.call_id === 'call_8').output, notice);
+  assert.equal(
+    forwarded.at(-1).body.input.find(item => item.type === 'function_call_output' && item.call_id === 'call_8').output,
+    notice,
+  );
 });
 
 test('a step saves its search results once per round, not once per search', async t => {
-  mockUpstreamSequence(t, [searchCallsResponse('resp_saves', searchCalls('saves', 8)), ...Array.from({ length: 8 }, () => webSearchResult(200)),
-    { status: 200, contentType: 'text/event-stream', body: continuationResponse }]);
+  mockUpstreamSequence(t, [
+    searchCallsResponse('resp_saves', searchCalls('saves', 8)),
+    ...Array.from({ length: 8 }, () => webSearchResult(200)),
+    { status: 200, contentType: 'text/event-stream', body: continuationResponse },
+  ]);
   // Every save of the results file ends with its rename into place.
   let saves = 0;
   const rename = fs.renameSync;
@@ -2309,56 +3019,113 @@ test('a step saves its search results once per round, not once per search', asyn
 });
 
 test('a step that asks to search again after the limit notice ends with a router diagnostic', async t => {
-  mockUpstreamSequence(t, [searchCallsResponse('resp_eight', searchCalls('', 8)), ...Array.from({ length: 8 }, () => webSearchResult(200)),
-    searchCallsResponse('resp_ninth', searchCalls('ninth', 1)), searchCallsResponse('resp_tenth', searchCalls('tenth', 1))]);
+  mockUpstreamSequence(t, [
+    searchCallsResponse('resp_eight', searchCalls('', 8)),
+    ...Array.from({ length: 8 }, () => webSearchResult(200)),
+    searchCallsResponse('resp_ninth', searchCalls('ninth', 1)),
+    searchCallsResponse('resp_tenth', searchCalls('tenth', 1)),
+  ]);
   const before = forwarded.length;
   const events = parseSse((await exchangeRaw(searchRequest(), { 'session-id': 'searches-past-notice' })).rawBody);
   assert.equal(forwarded.length - before, 11, 'the first response, eight searches and two continuations, no third');
   const final = events.at(-1);
   assert.equal(final.type, 'response.completed');
-  assert.deepEqual(final.response.output.map(item => item.type), [...Array(9).fill('web_search_call'), 'message']);
+  assert.deepEqual(
+    final.response.output.map(item => item.type),
+    [...Array(9).fill('web_search_call'), 'message'],
+  );
   assert.equal(final.response.output[8].id, 'call_ninth0');
-  assert.match(final.response.output[9].content[0].text, /^\[router diagnostic\] This step used the router's 8 web searches/);
+  assert.match(
+    final.response.output[9].content[0].text,
+    /^\[router diagnostic\] This step used the router's 8 web searches/,
+  );
   // The call the router did not answer never reaches Codex.
   assert.ok(!events.some(event => JSON.stringify(event).includes('call_tenth0')));
 });
 
 test('the limit diagnostic keeps an item the step streamed, even when its final event leaves it out', async t => {
-  const note = { type: 'message', id: 'msg_streamed_note', role: 'assistant', status: 'completed',
-    content: [{ type: 'output_text', text: 'One more source.', annotations: [] }] };
+  const note = {
+    type: 'message',
+    id: 'msg_streamed_note',
+    role: 'assistant',
+    status: 'completed',
+    content: [{ type: 'output_text', text: 'One more source.', annotations: [] }],
+  };
   const [again] = searchCalls('again', 1);
-  const streamedOnly = { status: 200, contentType: 'text/event-stream', body: sse([
-    { type: 'response.created', response: { id: 'resp_again', status: 'in_progress', output: [] } },
-    { type: 'response.output_item.added', output_index: 0, item: { ...note, status: 'in_progress', content: [] } },
-    { type: 'response.output_item.done', output_index: 0, item: note },
-    { type: 'response.output_item.done', output_index: 1, item: again },
-    { type: 'response.completed', response: { id: 'resp_again', status: 'completed', output: [again] } }]) };
-  mockUpstreamSequence(t, [searchCallsResponse('resp_eight_more', searchCalls('', 8)), ...Array.from({ length: 8 }, () => webSearchResult(200)),
-    searchCallsResponse('resp_ninth_more', searchCalls('ninth', 1)), streamedOnly]);
+  const streamedOnly = {
+    status: 200,
+    contentType: 'text/event-stream',
+    body: sse([
+      { type: 'response.created', response: { id: 'resp_again', status: 'in_progress', output: [] } },
+      { type: 'response.output_item.added', output_index: 0, item: { ...note, status: 'in_progress', content: [] } },
+      { type: 'response.output_item.done', output_index: 0, item: note },
+      { type: 'response.output_item.done', output_index: 1, item: again },
+      { type: 'response.completed', response: { id: 'resp_again', status: 'completed', output: [again] } },
+    ]),
+  };
+  mockUpstreamSequence(t, [
+    searchCallsResponse('resp_eight_more', searchCalls('', 8)),
+    ...Array.from({ length: 8 }, () => webSearchResult(200)),
+    searchCallsResponse('resp_ninth_more', searchCalls('ninth', 1)),
+    streamedOnly,
+  ]);
   const final = parseSse((await exchangeRaw(searchRequest(), { 'session-id': 'limit-keeps-streamed' })).rawBody).at(-1);
-  assert.deepEqual(final.response.output.slice(-2).map(item => item.id ?? item.type), ['msg_streamed_note', final.response.output.at(-1).id]);
-  assert.match(final.response.output.at(-1).content[0].text, /^\[router diagnostic\] This step used the router's 8 web searches/);
+  assert.deepEqual(
+    final.response.output.slice(-2).map(item => item.id ?? item.type),
+    ['msg_streamed_note', final.response.output.at(-1).id],
+  );
+  assert.match(
+    final.response.output.at(-1).content[0].text,
+    /^\[router diagnostic\] This step used the router's 8 web searches/,
+  );
 });
 
 test('a call past the search limit beside another call gets the notice, and a later request restores it with the step', async t => {
-  const exec = { type: 'function_call', id: 'fc_exec', call_id: 'call_exec', name: 'exec_command', arguments: '{}', status: 'completed' };
-  mockUpstreamSequence(t, [searchCallsResponse('resp_mixed_many', [...searchCalls('', 9), exec]),
-    ...Array.from({ length: 8 }, () => webSearchResult(200)), { status: 200, body: JSON.stringify({ id: 'resp_next', output: [] }) }]);
+  const exec = {
+    type: 'function_call',
+    id: 'fc_exec',
+    call_id: 'call_exec',
+    name: 'exec_command',
+    arguments: '{}',
+    status: 'completed',
+  };
+  mockUpstreamSequence(t, [
+    searchCallsResponse('resp_mixed_many', [...searchCalls('', 9), exec]),
+    ...Array.from({ length: 8 }, () => webSearchResult(200)),
+    { status: 200, body: JSON.stringify({ id: 'resp_next', output: [] }) },
+  ]);
   const session = { 'session-id': 'mixed-past-limit' };
   const before = forwarded.length;
   const final = parseSse((await exchangeRaw(searchRequest(), session)).rawBody).at(-1);
   // Codex runs its own call and comes back with the searches, so nothing continues.
   assert.equal(forwarded.length - before, 9, 'the first response and eight searches');
-  assert.deepEqual(final.response.output.map(item => item.type === 'function_call' ? item.name : item.type),
-    [...Array(9).fill('web_search_call'), 'exec_command']);
+  assert.deepEqual(
+    final.response.output.map(item => (item.type === 'function_call' ? item.name : item.type)),
+    [...Array(9).fill('web_search_call'), 'exec_command'],
+  );
   const user = { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Check.' }] };
-  const later = await send({ model: 'deepseek/deepseek-v4.1-flash-1017', tools: [{ type: 'web_search' }],
-    input: [user, ...final.response.output, { type: 'function_call_output', call_id: 'call_exec', output: 'ok' }] }, session);
+  const later = await send(
+    {
+      model: 'deepseek/deepseek-v4.1-flash-1017',
+      tools: [{ type: 'web_search' }],
+      input: [user, ...final.response.output, { type: 'function_call_output', call_id: 'call_exec', output: 'ok' }],
+    },
+    session,
+  );
   // The step's calls come first, then their outputs, the notice in its place.
-  assert.deepEqual(later.body.input.slice(1).map(item => `${item.type}:${item.call_id}`), [
-    ...Array.from({ length: 9 }, (_, index) => `function_call:call_${index}`), 'function_call:call_exec',
-    ...Array.from({ length: 9 }, (_, index) => `function_call_output:call_${index}`), 'function_call_output:call_exec']);
-  assert.match(later.body.input.find(item => item.type === 'function_call_output' && item.call_id === 'call_8').output, /^No search ran: /);
+  assert.deepEqual(
+    later.body.input.slice(1).map(item => `${item.type}:${item.call_id}`),
+    [
+      ...Array.from({ length: 9 }, (_, index) => `function_call:call_${index}`),
+      'function_call:call_exec',
+      ...Array.from({ length: 9 }, (_, index) => `function_call_output:call_${index}`),
+      'function_call_output:call_exec',
+    ],
+  );
+  assert.match(
+    later.body.input.find(item => item.type === 'function_call_output' && item.call_id === 'call_8').output,
+    /^No search ran: /,
+  );
 });
 
 test('stored search results expire while the router runs', async t => {
@@ -2369,25 +3136,42 @@ test('stored search results expire while the router runs', async t => {
     { status: 200, contentType: 'text/event-stream', body: continuationResponse },
   ]);
   await exchangeRaw(searchRequest(), { 'session-id': 'expiring-session' });
-  const searched = { type: 'web_search_call', id: 'call_search', status: 'completed', action: { type: 'search', query: 'openai codex contributors' } };
+  const searched = {
+    type: 'web_search_call',
+    id: 'call_search',
+    status: 'completed',
+    action: { type: 'search', query: 'openai codex contributors' },
+  };
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 31 * 24 * 60 * 60 * 1000 });
   await exchangeRaw(searchRequest([searched, answer]), { 'session-id': 'expiring-session' });
   t.mock.timers.reset();
   assert.match(forwarded.at(-1).body.input[1].output, /^The results of this search are not available any more\./);
   const stored = JSON.parse(readFileSync(join(routerHome, 'web-search-results.json'), 'utf8'));
-  assert.equal(stored[JSON.stringify(['expiring-session', 'call_search'])], undefined, 'expired results leave the file too');
+  assert.equal(
+    stored[JSON.stringify(['expiring-session', 'call_search'])],
+    undefined,
+    'expired results leave the file too',
+  );
 });
 
-test('a refused continuation ends the response as the first request would: retried, compacted, or with the provider\'s diagnostic', async t => {
+test("a refused continuation ends the response as the first request would: retried, compacted, or with the provider's diagnostic", async t => {
   const error = message => JSON.stringify({ error: { message } });
   mockUpstreamSequence(t, [
-    { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() }, webSearchResult(200),
+    { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() },
+    webSearchResult(200),
     { status: 429, body: error('Rate limit exceeded') },
-    { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() }, webSearchResult(200),
+    { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() },
+    webSearchResult(200),
     { status: 413, body: error('Payload too large') },
     { status: 200, body: JSON.stringify({ id: 'resp_claude', output: [] }) },
-    { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() }, webSearchResult(200),
-    { status: 404, body: error('0 endpoints out of 39 requested are available matching your guardrail restrictions and data policy.') },
+    { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() },
+    webSearchResult(200),
+    {
+      status: 404,
+      body: error(
+        '0 endpoints out of 39 requested are available matching your guardrail restrictions and data policy.',
+      ),
+    },
   ]);
   const final = async headers => parseSse((await exchangeRaw(searchRequest(), headers)).rawBody).at(-1);
   const limited = await final();
@@ -2395,7 +3179,10 @@ test('a refused continuation ends the response as the first request would: retri
   assert.equal(limited.response.error.code, 'rate_limit_exceeded');
   const oversized = await final();
   assert.equal(oversized.response.error.code, 'context_length_exceeded');
-  await send({ model: 'openrouter/anthropic/claude-sonnet-5.5', input: 'Hello' }, inClaudeSession('continuation-policy'));
+  await send(
+    { model: 'openrouter/anthropic/claude-sonnet-5.5', input: 'Hello' },
+    inClaudeSession('continuation-policy'),
+  );
   const policy = await final(inClaudeSession('continuation-policy'));
   assert.equal(policy.type, 'response.completed');
   assert.match(policy.response.output.at(-1).content[0].text, /go only to endpoints that do not collect data/);
@@ -2412,36 +3199,91 @@ test('a continuation the upstream fails with an oversized server error ends the 
   const final = parseSse(result.rawBody).at(-1);
   assert.equal(final.type, 'response.failed');
   assert.equal(final.response.error.code, 'server_error');
-  assert.deepEqual(final.response.output.map(item => item.type), ['web_search_call']);
+  assert.deepEqual(
+    final.response.output.map(item => item.type),
+    ['web_search_call'],
+  );
 });
 
-test('restored searches keep a step\'s calls together, ahead of their outputs', async () => {
+test("restored searches keep a step's calls together, ahead of their outputs", async () => {
   const exec = { type: 'function_call', call_id: 'call_exec', name: 'exec_command', arguments: '{}' };
-  const reasoning = { type: 'reasoning', id: 'rs_step', summary: [], content: [{ type: 'reasoning_text', text: 'Check both.' }] };
+  const reasoning = {
+    type: 'reasoning',
+    id: 'rs_step',
+    summary: [],
+    content: [{ type: 'reasoning_text', text: 'Check both.' }],
+  };
   const search = id => ({ type: 'web_search_call', id, status: 'completed', action: { type: 'search', query: id } });
-  const upstream = await send({ model: 'deepseek/deepseek-v4.1-flash-1017', tools: [{ type: 'web_search' }], input: [
-    { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Check.' }] }, reasoning, exec, search('ws_one'), search('ws_two'),
-    { type: 'function_call_output', call_id: 'call_exec', output: 'ok' },
-    { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'And?' }] }] });
-  assert.deepEqual(upstream.body.input.map(item => item.call_id ? `${item.type}:${item.call_id}` : item.type), [
-    'message', 'reasoning', 'function_call:call_exec', 'function_call:ws_one', 'function_call:ws_two',
-    'function_call_output:call_exec', 'function_call_output:ws_one', 'function_call_output:ws_two', 'message']);
+  const upstream = await send({
+    model: 'deepseek/deepseek-v4.1-flash-1017',
+    tools: [{ type: 'web_search' }],
+    input: [
+      { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Check.' }] },
+      reasoning,
+      exec,
+      search('ws_one'),
+      search('ws_two'),
+      { type: 'function_call_output', call_id: 'call_exec', output: 'ok' },
+      { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'And?' }] },
+    ],
+  });
+  assert.deepEqual(
+    upstream.body.input.map(item => (item.call_id ? `${item.type}:${item.call_id}` : item.type)),
+    [
+      'message',
+      'reasoning',
+      'function_call:call_exec',
+      'function_call:ws_one',
+      'function_call:ws_two',
+      'function_call_output:call_exec',
+      'function_call_output:ws_one',
+      'function_call_output:ws_two',
+      'message',
+    ],
+  );
 });
 
-test('a step\'s calls reach OpenRouter as one turn across the reasoning between them, ahead of their outputs', async () => {
+test("a step's calls reach OpenRouter as one turn across the reasoning between them, ahead of their outputs", async () => {
   const reasoning = id => ({ type: 'reasoning', id, summary: [], content: [{ type: 'reasoning_text', text: id }] });
   const call = id => ({ type: 'function_call', call_id: id, name: 'exec_command', arguments: '{}' });
   const output = id => ({ type: 'function_call_output', call_id: id, output: id });
-  const upstream = await send({ model: 'openrouter/anthropic/claude-sonnet-5.5', input: [
-    { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Check.' }] },
-    reasoning('rs_one'), call('one'), reasoning('rs_two'), call('two'), output('two'), output('one'),
-    // A later step starts after the outputs and stays separate.
-    reasoning('rs_three'), call('three'), output('three'), reasoning('rs_four'), call('four'), output('four')] });
-  assert.deepEqual(upstream.body.input.map(item => `${item.type}:${item.call_id ?? item.id ?? item.role}`), [
-    'message:user', 'reasoning:rs_one', 'function_call:one', 'reasoning:rs_two', 'function_call:two',
-    'function_call_output:one', 'function_call_output:two',
-    'reasoning:rs_three', 'function_call:three', 'function_call_output:three',
-    'reasoning:rs_four', 'function_call:four', 'function_call_output:four']);
+  const upstream = await send({
+    model: 'openrouter/anthropic/claude-sonnet-5.5',
+    input: [
+      { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Check.' }] },
+      reasoning('rs_one'),
+      call('one'),
+      reasoning('rs_two'),
+      call('two'),
+      output('two'),
+      output('one'),
+      // A later step starts after the outputs and stays separate.
+      reasoning('rs_three'),
+      call('three'),
+      output('three'),
+      reasoning('rs_four'),
+      call('four'),
+      output('four'),
+    ],
+  });
+  assert.deepEqual(
+    upstream.body.input.map(item => `${item.type}:${item.call_id ?? item.id ?? item.role}`),
+    [
+      'message:user',
+      'reasoning:rs_one',
+      'function_call:one',
+      'reasoning:rs_two',
+      'function_call:two',
+      'function_call_output:one',
+      'function_call_output:two',
+      'reasoning:rs_three',
+      'function_call:three',
+      'function_call_output:three',
+      'reasoning:rs_four',
+      'function_call:four',
+      'function_call_output:four',
+    ],
+  );
 });
 
 test('native OpenAI requests keep the hosted web_search tool', async () => {
@@ -2450,25 +3292,51 @@ test('native OpenAI requests keep the hosted web_search tool', async () => {
 });
 
 test('whole-number floats in OpenRouter tool arguments reach Codex as integers, and nothing else changes', async t => {
-  const sent = '{"cmd":"sleep 1","timeout_ms":60000.0,"offset":-3.0,"label":"v1.0 \\"60.0\\"","ratio":0.5,"scale":1.50,"big":2.0e3}';
-  const expected = '{"cmd":"sleep 1","timeout_ms":60000,"offset":-3,"label":"v1.0 \\"60.0\\"","ratio":0.5,"scale":1.50,"big":2.0e3}';
-  const call = { type: 'function_call', id: 'fc_wait', call_id: 'call_wait', name: 'exec_command', arguments: sent, status: 'completed' };
-  mockUpstreamSequence(t, [{ status: 200, contentType: 'text/event-stream', body: sse([
-    { type: 'response.created', response: { id: 'resp_float', status: 'in_progress', output: [] } },
-    { type: 'response.output_item.added', output_index: 0, item: { ...call, arguments: '', status: 'in_progress' } },
-    { type: 'response.function_call_arguments.delta', item_id: 'fc_wait', output_index: 0, delta: sent },
-    { type: 'response.function_call_arguments.done', item_id: 'fc_wait', output_index: 0, arguments: sent },
-    { type: 'response.output_item.done', output_index: 0, item: call },
-    { type: 'response.completed', response: { id: 'resp_float', status: 'completed', output: [call] } }]) }]);
+  const sent =
+    '{"cmd":"sleep 1","timeout_ms":60000.0,"offset":-3.0,"label":"v1.0 \\"60.0\\"","ratio":0.5,"scale":1.50,"big":2.0e3}';
+  const expected =
+    '{"cmd":"sleep 1","timeout_ms":60000,"offset":-3,"label":"v1.0 \\"60.0\\"","ratio":0.5,"scale":1.50,"big":2.0e3}';
+  const call = {
+    type: 'function_call',
+    id: 'fc_wait',
+    call_id: 'call_wait',
+    name: 'exec_command',
+    arguments: sent,
+    status: 'completed',
+  };
+  mockUpstreamSequence(t, [
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: sse([
+        { type: 'response.created', response: { id: 'resp_float', status: 'in_progress', output: [] } },
+        {
+          type: 'response.output_item.added',
+          output_index: 0,
+          item: { ...call, arguments: '', status: 'in_progress' },
+        },
+        { type: 'response.function_call_arguments.delta', item_id: 'fc_wait', output_index: 0, delta: sent },
+        { type: 'response.function_call_arguments.done', item_id: 'fc_wait', output_index: 0, arguments: sent },
+        { type: 'response.output_item.done', output_index: 0, item: call },
+        { type: 'response.completed', response: { id: 'resp_float', status: 'completed', output: [call] } },
+      ]),
+    },
+  ]);
   const before = logEntries.length;
-  const result = await exchangeRaw(JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Wait.', stream: true }));
+  const result = await exchangeRaw(
+    JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Wait.', stream: true }),
+  );
   const events = parseSse(result.rawBody);
   // Codex parses the finished copy; the streamed delta stays as sent.
   assert.equal(events.find(event => event.type === 'response.function_call_arguments.delta').delta, sent);
   assert.equal(events.find(event => event.type === 'response.function_call_arguments.done').arguments, expected);
   assert.equal(events.find(event => event.type === 'response.output_item.done').item.arguments, expected);
   assert.equal(events.at(-1).response.output[0].arguments, expected);
-  assert.ok(parsedLogEntries().slice(before).some(entry => entry.event === 'tool_arguments.normalized' && entry.name === 'exec_command'));
+  assert.ok(
+    parsedLogEntries()
+      .slice(before)
+      .some(entry => entry.event === 'tool_arguments.normalized' && entry.name === 'exec_command'),
+  );
 });
 
 // Claude on Anthropic's API: the router translates Codex's Responses requests
@@ -2476,48 +3344,119 @@ test('whole-number floats in OpenRouter tool arguments reach Codex as integers, 
 // switch a request to OpenRouter come last, because a refusal holds new
 // sessions on OpenRouter for an hour.
 const anthropicSse = events => events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join('');
-const claudeThinking = (thinking, signature) => ({ type: 'reasoning', id: `rs_${signature}`, summary: [{ type: 'summary_text', text: thinking }],
-  encrypted_content: `codex-router-anthropic-thinking:v1:${Buffer.from(JSON.stringify({ type: 'thinking', thinking, signature })).toString('base64url')}` });
-const claudeStream = (blocks, { stopReason = 'end_turn', stopDetails, usage = {}, finalUsage = {} } = {}) => anthropicSse([
-  { type: 'message_start', message: { id: 'msg_claude', model: 'claude-sonnet-5-5', usage: { input_tokens: 10, cache_read_input_tokens: 100,
-    cache_creation_input_tokens: 20, output_tokens: 1, ...usage } } },
-  ...blocks.flatMap((block, index) => [
-    { type: 'content_block_start', index, content_block: block.start },
-    ...(block.deltas ?? []).map(delta => ({ type: 'content_block_delta', index, delta })),
-    { type: 'content_block_stop', index }]),
-  { type: 'message_delta', delta: { stop_reason: stopReason, ...(stopDetails ? { stop_details: stopDetails } : {}) }, usage: { output_tokens: 30, ...finalUsage } },
-  { type: 'message_stop' },
-]);
-const claudeRequest = (input, extra = {}) => JSON.stringify({ model: 'anthropic/claude-sonnet-5-5', stream: true, input,
-  tools: [{ type: 'function', name: 'exec_command', parameters: { type: 'object', properties: { cmd: { type: 'string' } } } }], ...extra });
+const claudeThinking = (thinking, signature) => ({
+  type: 'reasoning',
+  id: `rs_${signature}`,
+  summary: [{ type: 'summary_text', text: thinking }],
+  encrypted_content: `codex-router-anthropic-thinking:v1:${Buffer.from(JSON.stringify({ type: 'thinking', thinking, signature })).toString('base64url')}`,
+});
+const claudeStream = (blocks, { stopReason = 'end_turn', stopDetails, usage = {}, finalUsage = {} } = {}) =>
+  anthropicSse([
+    {
+      type: 'message_start',
+      message: {
+        id: 'msg_claude',
+        model: 'claude-sonnet-5-5',
+        usage: {
+          input_tokens: 10,
+          cache_read_input_tokens: 100,
+          cache_creation_input_tokens: 20,
+          output_tokens: 1,
+          ...usage,
+        },
+      },
+    },
+    ...blocks.flatMap((block, index) => [
+      { type: 'content_block_start', index, content_block: block.start },
+      ...(block.deltas ?? []).map(delta => ({ type: 'content_block_delta', index, delta })),
+      { type: 'content_block_stop', index },
+    ]),
+    {
+      type: 'message_delta',
+      delta: { stop_reason: stopReason, ...(stopDetails ? { stop_details: stopDetails } : {}) },
+      usage: { output_tokens: 30, ...finalUsage },
+    },
+    { type: 'message_stop' },
+  ]);
+const claudeRequest = (input, extra = {}) =>
+  JSON.stringify({
+    model: 'anthropic/claude-sonnet-5-5',
+    stream: true,
+    input,
+    tools: [
+      {
+        type: 'function',
+        name: 'exec_command',
+        parameters: { type: 'object', properties: { cmd: { type: 'string' } } },
+      },
+    ],
+    ...extra,
+  });
 const inClaudeSession = id => ({ 'session-id': id, 'thread-id': id });
 
-test('Claude slugs run on Anthropic\'s API as Messages requests with the history in Claude\'s turns', async () => {
+test("Claude slugs run on Anthropic's API as Messages requests with the history in Claude's turns", async () => {
   const developer = text => ({ type: 'message', role: 'developer', content: [{ type: 'input_text', text }] });
   const user = text => ({ type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
-  const call = (callId, name, args, namespace) => ({ type: 'function_call', call_id: callId, name, arguments: args, ...(namespace ? { namespace } : {}) });
+  const call = (callId, name, args, namespace) => ({
+    type: 'function_call',
+    call_id: callId,
+    name,
+    arguments: args,
+    ...(namespace ? { namespace } : {}),
+  });
   const output = (callId, value) => ({ type: 'function_call_output', call_id: callId, output: value });
-  const upstream = await send({
-    model: 'anthropic/claude-sonnet-5-5',
-    reasoning: { effort: 'minimal', summary: 'auto' },
-    parallel_tool_calls: true,
-    tools: [
-      { type: 'function', name: 'exec_command', description: 'Run a command.', strict: false, parameters: { type: 'object', properties: { cmd: { type: 'string' } } } },
-      { type: 'namespace', name: 'multi_agent_v1', description: 'Agents.', tools: [
-        { type: 'function', name: 'spawn_agent', description: 'Spawn.', parameters: { type: 'object', properties: { message: { type: 'string' } } } }] },
-      { type: 'web_search', external_web_access: false },
-    ],
-    input: [
-      developer('Base instructions.'), developer('Permissions.'), user('Context.'), user('Spawn a helper and list files.'),
-      claudeThinking('Plan both.', 'sig-a'), call('toolu_spawn', 'spawn_agent', '{"message":"help"}', 'multi_agent_v1'),
-      claudeThinking('Now list.', 'sig-b'), call('toolu_ls', 'exec_command', '{"cmd":"ls"}'), call('call:lost', 'exec_command', '{}'),
-      output('toolu_spawn', 'spawned'), output('toolu_ls', [{ type: 'input_text', text: 'a.txt' },
-        { type: 'input_image', image_url: 'data:image/png;base64,iVBORw0K' }]), output('call_ghost', 'orphan'),
-      deepseekReasoning,
-      { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Done: a.txt.' }] },
-      developer('Mode changed.'), user('Thanks.'),
-    ],
-  }, inClaudeSession('claude-translate'));
+  const upstream = await send(
+    {
+      model: 'anthropic/claude-sonnet-5-5',
+      reasoning: { effort: 'minimal', summary: 'auto' },
+      parallel_tool_calls: true,
+      tools: [
+        {
+          type: 'function',
+          name: 'exec_command',
+          description: 'Run a command.',
+          strict: false,
+          parameters: { type: 'object', properties: { cmd: { type: 'string' } } },
+        },
+        {
+          type: 'namespace',
+          name: 'multi_agent_v1',
+          description: 'Agents.',
+          tools: [
+            {
+              type: 'function',
+              name: 'spawn_agent',
+              description: 'Spawn.',
+              parameters: { type: 'object', properties: { message: { type: 'string' } } },
+            },
+          ],
+        },
+        { type: 'web_search', external_web_access: false },
+      ],
+      input: [
+        developer('Base instructions.'),
+        developer('Permissions.'),
+        user('Context.'),
+        user('Spawn a helper and list files.'),
+        claudeThinking('Plan both.', 'sig-a'),
+        call('toolu_spawn', 'spawn_agent', '{"message":"help"}', 'multi_agent_v1'),
+        claudeThinking('Now list.', 'sig-b'),
+        call('toolu_ls', 'exec_command', '{"cmd":"ls"}'),
+        call('call:lost', 'exec_command', '{}'),
+        output('toolu_spawn', 'spawned'),
+        output('toolu_ls', [
+          { type: 'input_text', text: 'a.txt' },
+          { type: 'input_image', image_url: 'data:image/png;base64,iVBORw0K' },
+        ]),
+        output('call_ghost', 'orphan'),
+        deepseekReasoning,
+        { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Done: a.txt.' }] },
+        developer('Mode changed.'),
+        user('Thanks.'),
+      ],
+    },
+    inClaudeSession('claude-translate'),
+  );
   assert.equal(upstream.hostname, 'api.anthropic.com');
   assert.equal(upstream.path, '/v1/messages');
   assert.equal(upstream.headers['x-api-key'], 'test-anthropic-key');
@@ -2531,25 +3470,59 @@ test('Claude slugs run on Anthropic\'s API as Messages requests with the history
   assert.equal(body.stream, true);
   assert.equal(body.max_tokens, 64000);
   assert.deepEqual(body.cache_control, { type: 'ephemeral' });
-  assert.deepEqual(body.thinking, { type: 'adaptive', display: 'summarized', block_binding: { prefix_mismatch_behavior: 'drop_block' } });
+  assert.deepEqual(body.thinking, {
+    type: 'adaptive',
+    display: 'summarized',
+    block_binding: { prefix_mismatch_behavior: 'drop_block' },
+  });
   // `minimal` keeps Claude's thinking on, at its lowest effort, low.
   assert.deepEqual(body.output_config, { effort: 'low' });
   assert.deepEqual(body.tool_choice, { type: 'auto' });
-  assert.deepEqual(body.tools.map(tool => tool.name), ['exec_command', 'multi_agent_v1__spawn_agent', 'web_search']);
-  assert.deepEqual(body.tools[0], { name: 'exec_command', description: 'Run a command.', input_schema: { type: 'object', properties: { cmd: { type: 'string' } } } });
+  assert.deepEqual(
+    body.tools.map(tool => tool.name),
+    ['exec_command', 'multi_agent_v1__spawn_agent', 'web_search'],
+  );
+  assert.deepEqual(body.tools[0], {
+    name: 'exec_command',
+    description: 'Run a command.',
+    input_schema: { type: 'object', properties: { cmd: { type: 'string' } } },
+  });
   // Codex's opening developer messages join the system prompt; a later one sits just before Claude's turn.
-  assert.deepEqual(body.system, [{ type: 'text', text: 'Base instructions.' }, { type: 'text', text: 'Permissions.' }]);
+  assert.deepEqual(body.system, [
+    { type: 'text', text: 'Base instructions.' },
+    { type: 'text', text: 'Permissions.' },
+  ]);
   assert.deepEqual(body.messages, [
-    { role: 'user', content: [{ type: 'text', text: 'Context.' }, { type: 'text', text: 'Spawn a helper and list files.' }] },
-    { role: 'assistant', content: [
-      { type: 'thinking', thinking: 'Plan both.', signature: 'sig-a' },
-      { type: 'tool_use', id: 'toolu_spawn', name: 'multi_agent_v1__spawn_agent', input: { message: 'help' } },
-      { type: 'thinking', thinking: 'Now list.', signature: 'sig-b' },
-      { type: 'tool_use', id: 'toolu_ls', name: 'exec_command', input: { cmd: 'ls' } }] },
-    { role: 'user', content: [
-      { type: 'tool_result', tool_use_id: 'toolu_spawn', content: 'spawned' },
-      { type: 'tool_result', tool_use_id: 'toolu_ls', content: [{ type: 'text', text: 'a.txt' },
-        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0K' } }] }] },
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Context.' },
+        { type: 'text', text: 'Spawn a helper and list files.' },
+      ],
+    },
+    {
+      role: 'assistant',
+      content: [
+        { type: 'thinking', thinking: 'Plan both.', signature: 'sig-a' },
+        { type: 'tool_use', id: 'toolu_spawn', name: 'multi_agent_v1__spawn_agent', input: { message: 'help' } },
+        { type: 'thinking', thinking: 'Now list.', signature: 'sig-b' },
+        { type: 'tool_use', id: 'toolu_ls', name: 'exec_command', input: { cmd: 'ls' } },
+      ],
+    },
+    {
+      role: 'user',
+      content: [
+        { type: 'tool_result', tool_use_id: 'toolu_spawn', content: 'spawned' },
+        {
+          type: 'tool_result',
+          tool_use_id: 'toolu_ls',
+          content: [
+            { type: 'text', text: 'a.txt' },
+            { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0K' } },
+          ],
+        },
+      ],
+    },
     { role: 'assistant', content: [{ type: 'text', text: 'Done: a.txt.' }] },
     { role: 'user', content: [{ type: 'text', text: 'Thanks.' }] },
     { role: 'system', content: [{ type: 'text', text: 'Mode changed.' }] },
@@ -2558,14 +3531,17 @@ test('Claude slugs run on Anthropic\'s API as Messages requests with the history
   assert.equal(routes['claude-translate'].route, 'anthropic');
 });
 
-test('Codex\'s offer of compressed responses stays with the router, which asks every upstream for plain bodies', async () => {
+test("Codex's offer of compressed responses stays with the router, which asks every upstream for plain bodies", async () => {
   // Codex 0.177 sends this; the router reads and rewrites upstream streams.
   const offer = { 'accept-encoding': 'zstd,gzip' };
   for (const [body, headers, hostname] of [
     [{ model: 'gpt-6-astra', input: mixedHistory }, offer, 'chatgpt.com'],
     [{ model: 'deepseek/deepseek-v4.1-flash-1017', input: mixedHistory }, offer, 'openrouter.ai'],
-    [{ model: 'anthropic/claude-sonnet-5-5', input: [{ role: 'user', content: 'howdy' }] },
-      { ...offer, ...inClaudeSession('claude-accept-encoding') }, 'api.anthropic.com'],
+    [
+      { model: 'anthropic/claude-sonnet-5-5', input: [{ role: 'user', content: 'howdy' }] },
+      { ...offer, ...inClaudeSession('claude-accept-encoding') },
+      'api.anthropic.com',
+    ],
   ]) {
     const result = await exchangeRaw(JSON.stringify(body), headers);
     assert.equal(result.status, 200, result.rawBody);
@@ -2576,7 +3552,7 @@ test('Codex\'s offer of compressed responses stays with the router, which asks e
   }
 });
 
-test('Codex\'s stream exclusions reach OpenAI as sent, and no other upstream', async () => {
+test("Codex's stream exclusions reach OpenAI as sent, and no other upstream", async () => {
   // Codex 0.174 asks OpenAI to leave fields out of its streams; the router reads none of them.
   const exclusions = {
     'x-codex-exclude': 'tools,usage.attribution',
@@ -2585,8 +3561,11 @@ test('Codex\'s stream exclusions reach OpenAI as sent, and no other upstream', a
   for (const [body, headers, hostname] of [
     [{ model: 'gpt-6-astra', input: mixedHistory }, exclusions, 'chatgpt.com'],
     [{ model: 'deepseek/deepseek-v4.1-flash-1017', input: mixedHistory }, exclusions, 'openrouter.ai'],
-    [{ model: 'anthropic/claude-sonnet-5-5', input: [{ role: 'user', content: 'howdy' }] },
-      { ...exclusions, ...inClaudeSession('claude-exclusions') }, 'api.anthropic.com'],
+    [
+      { model: 'anthropic/claude-sonnet-5-5', input: [{ role: 'user', content: 'howdy' }] },
+      { ...exclusions, ...inClaudeSession('claude-exclusions') },
+      'api.anthropic.com',
+    ],
   ]) {
     const result = await exchangeRaw(JSON.stringify(body), headers);
     assert.equal(result.status, 200, result.rawBody);
@@ -2598,7 +3577,7 @@ test('Codex\'s stream exclusions reach OpenAI as sent, and no other upstream', a
   }
 });
 
-test('a caller can put Claude\'s cache breakpoint at the end of its instructions, or set none; Codex\'s stays as it was', async () => {
+test("a caller can put Claude's cache breakpoint at the end of its instructions, or set none; Codex's stays as it was", async () => {
   const request = JSON.parse(claudeRequest('Classify this line.', { instructions: 'Shared rubric.' }));
   const marked = value => JSON.stringify(value).includes('cache_control');
   const codex = await send(request);
@@ -2608,27 +3587,50 @@ test('a caller can put Claude\'s cache breakpoint at the end of its instructions
   const shared = await send(request, { 'x-codex-router-prompt-cache': 'instructions' });
   assert.equal(shared.hostname, 'api.anthropic.com');
   assert.equal(shared.body.cache_control, undefined);
-  assert.deepEqual(shared.body.system, [{ type: 'text', text: 'Shared rubric.', cache_control: { type: 'ephemeral' } }]);
+  assert.deepEqual(shared.body.system, [
+    { type: 'text', text: 'Shared rubric.', cache_control: { type: 'ephemeral' } },
+  ]);
   assert.ok(!marked(shared.body.messages));
   assert.equal(shared.headers['x-codex-router-prompt-cache'], undefined);
-  assert.equal(parsedLogEntries().slice(before).find(entry => entry.event === 'request.forwarded').promptCache, 'instructions');
+  assert.equal(
+    parsedLogEntries()
+      .slice(before)
+      .find(entry => entry.event === 'request.forwarded').promptCache,
+    'instructions',
+  );
   // Without instructions there is nothing to mark, and the log says so; "none" marks nothing.
   const bareLogs = parsedLogEntries().length;
-  const bare = await send(JSON.parse(claudeRequest('Classify this line.')), { 'x-codex-router-prompt-cache': 'instructions' });
+  const bare = await send(JSON.parse(claudeRequest('Classify this line.')), {
+    'x-codex-router-prompt-cache': 'instructions',
+  });
   assert.ok(!marked(bare.body));
-  assert.equal(parsedLogEntries().slice(bareLogs).find(entry => entry.event === 'request.forwarded').promptCachingAdded, false);
+  assert.equal(
+    parsedLogEntries()
+      .slice(bareLogs)
+      .find(entry => entry.event === 'request.forwarded').promptCachingAdded,
+    false,
+  );
   // Opening developer messages form the system prompt, so its end gets the breakpoint.
-  const opening = await send(JSON.parse(claudeRequest([
-    { type: 'message', role: 'developer', content: [{ type: 'input_text', text: 'Shared rubric.' }] },
-    { role: 'user', content: 'Classify this line.' },
-  ])), { 'x-codex-router-prompt-cache': 'instructions' });
-  assert.deepEqual(opening.body.system, [{ type: 'text', text: 'Shared rubric.', cache_control: { type: 'ephemeral' } }]);
+  const opening = await send(
+    JSON.parse(
+      claudeRequest([
+        { type: 'message', role: 'developer', content: [{ type: 'input_text', text: 'Shared rubric.' }] },
+        { role: 'user', content: 'Classify this line.' },
+      ]),
+    ),
+    { 'x-codex-router-prompt-cache': 'instructions' },
+  );
+  assert.deepEqual(opening.body.system, [
+    { type: 'text', text: 'Shared rubric.', cache_control: { type: 'ephemeral' } },
+  ]);
   assert.ok(!marked((await send(request, { 'x-codex-router-prompt-cache': 'none' })).body));
   // OpenRouter takes only a breakpoint over the whole prompt, so either mode leaves it off
   // there, a breakpoint in the caller's own body included.
   for (const mode of ['instructions', 'none']) {
-    const openrouter = await send({ ...request, model: 'openrouter/anthropic/claude-sonnet-5.5',
-      cache_control: { type: 'ephemeral', ttl: '1h' } }, { 'x-codex-router-prompt-cache': mode });
+    const openrouter = await send(
+      { ...request, model: 'openrouter/anthropic/claude-sonnet-5.5', cache_control: { type: 'ephemeral', ttl: '1h' } },
+      { 'x-codex-router-prompt-cache': mode },
+    );
     assert.equal(openrouter.hostname, 'openrouter.ai');
     assert.equal(openrouter.body.cache_control, undefined);
     assert.equal(openrouter.headers['x-codex-router-prompt-cache'], undefined);
@@ -2641,14 +3643,26 @@ test('a caller can put Claude\'s cache breakpoint at the end of its instructions
   assert.equal(forwarded.length, count);
 });
 
-test('X-Codex-Router-Thinking-Budget turns on Claude\'s thinking within a budget on Anthropic\'s API, in place of adaptive thinking and effort', async t => {
+test("X-Codex-Router-Thinking-Budget turns on Claude's thinking within a budget on Anthropic's API, in place of adaptive thinking and effort", async t => {
   mockUpstreamSequence(t, [
-    { status: 200, contentType: 'text/event-stream', body: claudeStream([{ start: { type: 'text', text: '' },
-      deltas: [{ type: 'text_delta', text: 'OK' }] }]) },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: claudeStream([{ start: { type: 'text', text: '' }, deltas: [{ type: 'text_delta', text: 'OK' }] }]),
+    },
   ]);
-  const format = { type: 'json_schema', name: 'verdict', schema: { type: 'object', properties: { ok: { type: 'boolean' } } } };
-  const budgeted = JSON.stringify({ model: 'anthropic/claude-sonnet-4-6', stream: true, input: 'Judge.', reasoning: { effort: 'medium' },
-    text: { format } });
+  const format = {
+    type: 'json_schema',
+    name: 'verdict',
+    schema: { type: 'object', properties: { ok: { type: 'boolean' } } },
+  };
+  const budgeted = JSON.stringify({
+    model: 'anthropic/claude-sonnet-4-6',
+    stream: true,
+    input: 'Judge.',
+    reasoning: { effort: 'medium' },
+    text: { format },
+  });
   const result = await exchangeRaw(budgeted, { 'x-codex-router-thinking-budget': '2048' });
   assert.equal(result.status, 200);
   const sent = forwarded.at(-1);
@@ -2665,12 +3679,20 @@ test('X-Codex-Router-Thinking-Budget turns on Claude\'s thinking within a budget
   const capped = JSON.stringify({ ...JSON.parse(budgeted), max_output_tokens: 2048 });
   assert.equal(await refused({ 'x-codex-router-thinking-budget': '2048' }, capped), 400);
   // max_tokens stops at 128,000 whatever the caller asks, and the refusal names the bound it applied.
-  const beyond = await exchange(JSON.stringify({ ...JSON.parse(budgeted), max_output_tokens: 200000 }),
-    { 'x-codex-router-thinking-budget': '128000' });
+  const beyond = await exchange(JSON.stringify({ ...JSON.parse(budgeted), max_output_tokens: 200000 }), {
+    'x-codex-router-thinking-budget': '128000',
+  });
   assert.equal(beyond.status, 400);
   assert.match(beyond.body.error.message, /below this request's max_tokens, 128000/);
   for (const model of ['openrouter/anthropic/claude-sonnet-5.5', 'deepseek/deepseek-v4.1-flash-1017', 'gpt-6-astra']) {
-    assert.equal(await refused({ 'x-codex-router-thinking-budget': '2048' }, JSON.stringify({ model, input: 'Judge.', stream: true })), 400, model);
+    assert.equal(
+      await refused(
+        { 'x-codex-router-thinking-budget': '2048' },
+        JSON.stringify({ model, input: 'Judge.', stream: true }),
+      ),
+      400,
+      model,
+    );
   }
   assert.equal(await refused({ 'x-codex-router-fallback': 'openrouter' }), 400);
   assert.equal(forwarded.length, count);
@@ -2679,32 +3701,70 @@ test('X-Codex-Router-Thinking-Budget turns on Claude\'s thinking within a budget
   assert.equal(health.body.capabilities.thinkingBudgets, true);
 });
 
-test('a step\'s tool output ends Claude\'s turn, so the next request extends the same prefix', async () => {
-  const first = [{ role: 'user', content: 'List files.' }, claudeThinking('List.', 'sig-c'),
+test("a step's tool output ends Claude's turn, so the next request extends the same prefix", async () => {
+  const first = [
+    { role: 'user', content: 'List files.' },
+    claudeThinking('List.', 'sig-c'),
     { type: 'function_call', call_id: 'toolu_one', name: 'exec_command', arguments: '{"cmd":"ls"}' },
-    { type: 'function_call_output', call_id: 'toolu_one', output: 'a.txt' }];
+    { type: 'function_call_output', call_id: 'toolu_one', output: 'a.txt' },
+  ];
   const before = (await send(JSON.parse(claudeRequest(first)))).body.messages;
-  const after = (await send(JSON.parse(claudeRequest([...first,
-    { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'One file.' }] },
-    { role: 'user', content: 'Thanks.' }])))).body.messages;
+  const after = (
+    await send(
+      JSON.parse(
+        claudeRequest([
+          ...first,
+          { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'One file.' }] },
+          { role: 'user', content: 'Thanks.' },
+        ]),
+      ),
+    )
+  ).body.messages;
   assert.deepEqual(after.slice(0, before.length), before);
-  assert.deepEqual(after.slice(before.length).map(message => message.role), ['assistant', 'user']);
+  assert.deepEqual(
+    after.slice(before.length).map(message => message.role),
+    ['assistant', 'user'],
+  );
 });
 
-test('Claude\'s stream reaches Codex as Responses events, and its signed thinking comes back unchanged', async t => {
+test("Claude's stream reaches Codex as Responses events, and its signed thinking comes back unchanged", async t => {
   mockUpstreamSequence(t, [
-    { status: 200, contentType: 'text/event-stream', body: claudeStream([
-      { start: { type: 'thinking', thinking: '', signature: '' }, deltas: [{ type: 'thinking_delta', thinking: 'Plan ' },
-        { type: 'thinking_delta', thinking: 'it.' }, { type: 'signature_delta', signature: 'sig-live' }] },
-      { start: { type: 'text', text: '' }, deltas: [{ type: 'text_delta', text: 'On it.' }] },
-      { start: { type: 'tool_use', id: 'toolu_live', name: 'multi_agent_v1__spawn_agent', input: {} },
-        deltas: [{ type: 'input_json_delta', partial_json: '{"message":' }, { type: 'input_json_delta', partial_json: '"go"}' }] },
-    ], { stopReason: 'tool_use' }) },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: claudeStream(
+        [
+          {
+            start: { type: 'thinking', thinking: '', signature: '' },
+            deltas: [
+              { type: 'thinking_delta', thinking: 'Plan ' },
+              { type: 'thinking_delta', thinking: 'it.' },
+              { type: 'signature_delta', signature: 'sig-live' },
+            ],
+          },
+          { start: { type: 'text', text: '' }, deltas: [{ type: 'text_delta', text: 'On it.' }] },
+          {
+            start: { type: 'tool_use', id: 'toolu_live', name: 'multi_agent_v1__spawn_agent', input: {} },
+            deltas: [
+              { type: 'input_json_delta', partial_json: '{"message":' },
+              { type: 'input_json_delta', partial_json: '"go"}' },
+            ],
+          },
+        ],
+        { stopReason: 'tool_use' },
+      ),
+    },
     { status: 200, contentType: 'application/json', body: '{}' },
     { status: 200, contentType: 'application/json', body: '{}' },
     { status: 200, contentType: 'application/json', body: '{}' },
   ]);
-  const tools = [{ type: 'namespace', name: 'multi_agent_v1', tools: [{ type: 'function', name: 'spawn_agent', parameters: { type: 'object' } }] }];
+  const tools = [
+    {
+      type: 'namespace',
+      name: 'multi_agent_v1',
+      tools: [{ type: 'function', name: 'spawn_agent', parameters: { type: 'object' } }],
+    },
+  ];
   const result = await exchangeRaw(claudeRequest('Spawn.', { tools }));
   assert.equal(result.status, 200);
   const events = parseSse(result.rawBody);
@@ -2712,7 +3772,10 @@ test('Claude\'s stream reaches Codex as Responses events, and its signed thinkin
   // Every item is announced before its deltas, which Codex requires.
   const added = events.filter(event => event.type === 'response.output_item.added').map(event => event.item.type);
   assert.deepEqual(added, ['reasoning', 'message', 'function_call']);
-  assert.deepEqual(events.filter(event => event.type === 'response.reasoning_summary_text.delta').map(event => event.delta), ['Plan ', 'it.']);
+  assert.deepEqual(
+    events.filter(event => event.type === 'response.reasoning_summary_text.delta').map(event => event.delta),
+    ['Plan ', 'it.'],
+  );
   const done = events.filter(event => event.type === 'response.output_item.done').map(event => event.item);
   assert.deepEqual(done[0].summary, [{ type: 'summary_text', text: 'Plan it.' }]);
   assert.match(done[0].encrypted_content, /^codex-router-anthropic-thinking:v1:/);
@@ -2724,11 +3787,19 @@ test('Claude\'s stream reaches Codex as Responses events, and its signed thinkin
   assert.equal(done[2].arguments, '{"message":"go"}');
   const completed = events.at(-1);
   assert.equal(completed.type, 'response.completed');
-  assert.deepEqual(completed.response.usage, { input_tokens: 130, input_tokens_details: { cached_tokens: 100, cache_write_tokens: 20 },
-    output_tokens: 30, total_tokens: 160 });
+  assert.deepEqual(completed.response.usage, {
+    input_tokens: 130,
+    input_tokens_details: { cached_tokens: 100, cache_write_tokens: 20 },
+    output_tokens: 30,
+    total_tokens: 160,
+  });
 
   // Codex sends the items back; Claude gets its turn back unchanged, and no other upstream sees the thinking.
-  const history = [{ role: 'user', content: 'Spawn.' }, ...done, { type: 'function_call_output', call_id: 'toolu_live', output: 'ok' }];
+  const history = [
+    { role: 'user', content: 'Spawn.' },
+    ...done,
+    { type: 'function_call_output', call_id: 'toolu_live', output: 'ok' },
+  ];
   await exchange(claudeRequest(history, { tools }));
   assert.deepEqual(forwarded.at(-1).body.messages[1].content, [
     { type: 'thinking', thinking: 'Plan it.', signature: 'sig-live' },
@@ -2743,29 +3814,49 @@ test('Claude\'s stream reaches Codex as Responses events, and its signed thinkin
 
 test('a grouped custom tool call keeps its namespace from Claude to Codex and back', async t => {
   mockUpstreamSequence(t, [
-    { status: 200, contentType: 'text/event-stream', body: claudeStream([
-      { start: { type: 'tool_use', id: 'toolu_note', name: 'notes__journal', input: {} },
-        deltas: [{ type: 'input_json_delta', partial_json: '{"input":"first entry"}' }] },
-    ], { stopReason: 'tool_use' }) },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: claudeStream(
+        [
+          {
+            start: { type: 'tool_use', id: 'toolu_note', name: 'notes__journal', input: {} },
+            deltas: [{ type: 'input_json_delta', partial_json: '{"input":"first entry"}' }],
+          },
+        ],
+        { stopReason: 'tool_use' },
+      ),
+    },
     { status: 200, contentType: 'application/json', body: '{}' },
   ]);
-  const tools = [{ type: 'namespace', name: 'notes', tools: [{ type: 'custom', name: 'journal', format: { type: 'text' } }] }];
+  const tools = [
+    { type: 'namespace', name: 'notes', tools: [{ type: 'custom', name: 'journal', format: { type: 'text' } }] },
+  ];
   const result = await exchangeRaw(claudeRequest('Note it.', { tools }));
   const call = parseSse(result.rawBody).find(event => event.type === 'response.output_item.done').item;
   assert.equal(call.type, 'custom_tool_call');
   assert.equal(call.name, 'journal');
   assert.equal(call.namespace, 'notes');
   assert.equal(call.input, 'first entry');
-  const history = [{ role: 'user', content: 'Note it.' }, call, { type: 'custom_tool_call_output', call_id: 'toolu_note', output: 'ok' }];
+  const history = [
+    { role: 'user', content: 'Note it.' },
+    call,
+    { type: 'custom_tool_call_output', call_id: 'toolu_note', output: 'ok' },
+  ];
   await exchange(claudeRequest(history, { tools }));
-  assert.deepEqual(forwarded.at(-1).body.messages[1].content,
-    [{ type: 'tool_use', id: 'toolu_note', name: 'notes__journal', input: { input: 'first entry' } }]);
+  assert.deepEqual(forwarded.at(-1).body.messages[1].content, [
+    { type: 'tool_use', id: 'toolu_note', name: 'notes__journal', input: { input: 'first entry' } },
+  ]);
 });
 
 test('a grouped tool whose joined Claude name matches a top-level tool still gets its own name', async t => {
   const tools = [
     { type: 'function', name: 'goals__get_goal', parameters: { type: 'object' } },
-    { type: 'namespace', name: 'goals', tools: [{ type: 'function', name: 'get_goal', parameters: { type: 'object' } }] },
+    {
+      type: 'namespace',
+      name: 'goals',
+      tools: [{ type: 'function', name: 'get_goal', parameters: { type: 'object' } }],
+    },
   ];
   const first = (await send(JSON.parse(claudeRequest('Check the goal.', { tools })))).body;
   const names = first.tools.map(tool => tool.name);
@@ -2773,26 +3864,47 @@ test('a grouped tool whose joined Claude name matches a top-level tool still get
   assert.equal(names[0], 'goals__get_goal');
   assert.match(names[1], /^goals__get_goal_[0-9a-f]{8}$/);
   mockUpstreamSequence(t, [
-    { status: 200, contentType: 'text/event-stream', body: claudeStream([
-      { start: { type: 'tool_use', id: 'toolu_goal', name: names[1], input: {} }, deltas: [{ type: 'input_json_delta', partial_json: '{}' }] },
-    ], { stopReason: 'tool_use' }) },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: claudeStream(
+        [
+          {
+            start: { type: 'tool_use', id: 'toolu_goal', name: names[1], input: {} },
+            deltas: [{ type: 'input_json_delta', partial_json: '{}' }],
+          },
+        ],
+        { stopReason: 'tool_use' },
+      ),
+    },
     { status: 200, contentType: 'application/json', body: '{}' },
   ]);
   const result = await exchangeRaw(claudeRequest('Check the goal.', { tools }));
   const call = parseSse(result.rawBody).find(event => event.type === 'response.output_item.done').item;
   assert.equal(call.name, 'get_goal');
   assert.equal(call.namespace, 'goals');
-  const history = [{ role: 'user', content: 'Check the goal.' }, call, { type: 'function_call_output', call_id: 'toolu_goal', output: '{}' }];
+  const history = [
+    { role: 'user', content: 'Check the goal.' },
+    call,
+    { type: 'function_call_output', call_id: 'toolu_goal', output: '{}' },
+  ];
   await exchange(claudeRequest(history, { tools }));
   assert.equal(forwarded.at(-1).body.messages[1].content[0].name, names[1]);
 });
 
-const userText = text =>({ type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
+const userText = text => ({ type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
 const assistantText = text => ({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] });
-const effortRequest = (model, effort, input) => ({ model, stream: true, reasoning: { effort, summary: 'auto' }, input,
-  tools: [{ type: 'function', name: 'exec_command', parameters: { type: 'object', properties: { cmd: { type: 'string' } } } }] });
+const effortRequest = (model, effort, input) => ({
+  model,
+  stream: true,
+  reasoning: { effort, summary: 'auto' },
+  input,
+  tools: [
+    { type: 'function', name: 'exec_command', parameters: { type: 'object', properties: { cmd: { type: 'string' } } } },
+  ],
+});
 
-test('Codex changes Claude\'s effort mid-thread on Anthropic\'s API without changing the earlier messages', async () => {
+test("Codex changes Claude's effort mid-thread on Anthropic's API without changing the earlier messages", async () => {
   const model = 'anthropic/claude-fable-5-2';
   const thread = inClaudeSession('effort-anthropic');
   const plan = [userText('Context.'), userText('Plan the migration.')];
@@ -2806,23 +3918,43 @@ test('Codex changes Claude\'s effort mid-thread on Anthropic\'s API without chan
   const renamed = [...planned, userText('Rename the config file.')];
   const second = await send(effortRequest(model, 'low', renamed), thread);
   assert.deepEqual(second.body.output_config, { effort: 'high' });
-  assert.equal(second.headers['anthropic-beta'], 'thinking-binding-controls-2026-08-01,mid-conversation-output-config-2026-07-01');
+  assert.equal(
+    second.headers['anthropic-beta'],
+    'thinking-binding-controls-2026-08-01,mid-conversation-output-config-2026-07-01',
+  );
   assert.deepEqual(second.body.messages, [
-    { role: 'user', content: [{ type: 'text', text: 'Context.' }, { type: 'text', text: 'Plan the migration.' }] },
-    { role: 'assistant', content: [{ type: 'thinking', thinking: 'Plan it.', signature: 'sig-plan' },
-      { type: 'text', text: 'Here is the plan.' }] },
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Context.' },
+        { type: 'text', text: 'Plan the migration.' },
+      ],
+    },
+    {
+      role: 'assistant',
+      content: [
+        { type: 'thinking', thinking: 'Plan it.', signature: 'sig-plan' },
+        { type: 'text', text: 'Here is the plan.' },
+      ],
+    },
     { role: 'system', content: [], output_config: { effort: 'low' } },
     { role: 'user', content: [{ type: 'text', text: 'Rename the config file.' }] },
   ]);
   assert.equal(parsedLogEntries().findLast(entry => entry.event === 'request.forwarded').effortUpdates, 1);
 
   // A tool step and a later change keep every earlier message as it was sent, so the cache holds.
-  const stepped = [...renamed, claudeThinking('Rename it.', 'sig-mv'),
+  const stepped = [
+    ...renamed,
+    claudeThinking('Rename it.', 'sig-mv'),
     { type: 'function_call', call_id: 'toolu_mv', name: 'exec_command', arguments: '{"cmd":"mv a b"}' },
-    { type: 'function_call_output', call_id: 'toolu_mv', output: 'ok' }];
+    { type: 'function_call_output', call_id: 'toolu_mv', output: 'ok' },
+  ];
   const third = await send(effortRequest(model, 'low', stepped), thread);
   assert.deepEqual(third.body.messages.slice(0, second.body.messages.length), second.body.messages);
-  const fourth = await send(effortRequest(model, 'xhigh', [...stepped, assistantText('Renamed.'), userText('Thanks.')]), thread);
+  const fourth = await send(
+    effortRequest(model, 'xhigh', [...stepped, assistantText('Renamed.'), userText('Thanks.')]),
+    thread,
+  );
   assert.deepEqual(fourth.body.output_config, { effort: 'high' });
   assert.deepEqual(fourth.body.messages.slice(0, third.body.messages.length), third.body.messages);
   assert.deepEqual(fourth.body.messages.slice(-2), [
@@ -2833,15 +3965,33 @@ test('Codex changes Claude\'s effort mid-thread on Anthropic\'s API without chan
 
   // After compaction the history no longer holds the messages the changes were made at, though it has
   // as many user messages, so the thread starts again at the current effort, at the top level.
-  const compacted = await send(effortRequest(model, 'max', [userText('Summary.'), userText('Continue.'), userText('More.')]), thread);
+  const compacted = await send(
+    effortRequest(model, 'max', [userText('Summary.'), userText('Continue.'), userText('More.')]),
+    thread,
+  );
   assert.deepEqual(compacted.body.output_config, { effort: 'max' });
   assert.deepEqual(compacted.body.messages, [
-    { role: 'user', content: [{ type: 'text', text: 'Summary.' }, { type: 'text', text: 'Continue.' }, { type: 'text', text: 'More.' }] },
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Summary.' },
+        { type: 'text', text: 'Continue.' },
+        { type: 'text', text: 'More.' },
+      ],
+    },
   ]);
   assert.equal(compacted.headers['anthropic-beta'], 'thinking-binding-controls-2026-08-01');
   // The compacted thread's next change goes in as before.
-  const resumed = await send(effortRequest(model, 'low', [userText('Summary.'), userText('Continue.'), userText('More.'),
-    assistantText('Done.'), userText('Next.')]), thread);
+  const resumed = await send(
+    effortRequest(model, 'low', [
+      userText('Summary.'),
+      userText('Continue.'),
+      userText('More.'),
+      assistantText('Done.'),
+      userText('Next.'),
+    ]),
+    thread,
+  );
   assert.deepEqual(resumed.body.output_config, { effort: 'max' });
   assert.deepEqual(resumed.body.messages.slice(-2), [
     { role: 'system', content: [], output_config: { effort: 'low' } },
@@ -2865,7 +4015,10 @@ test('a Claude request without an effort change goes out as before the effort up
   assert.deepEqual(same.body, (await send(effortRequest(model, 'none', turns))).body);
   assert.equal(same.headers['anthropic-beta'], 'thinking-binding-controls-2026-08-01');
   // A model without per-message effort, and a declared thinking budget, keep the top-level effort.
-  for (const [slug, headers] of [['anthropic/claude-opus-4-8', {}], [model, { 'x-codex-router-thinking-budget': '2048' }]]) {
+  for (const [slug, headers] of [
+    ['anthropic/claude-opus-4-8', {}],
+    [model, { 'x-codex-router-thinking-budget': '2048' }],
+  ]) {
     const thread = { ...inClaudeSession(`effort-top-level-${slug}-${Object.keys(headers).length}`), ...headers };
     await send(effortRequest(slug, 'high', turns.slice(0, 1)), thread);
     const changed = await send(effortRequest(slug, 'low', turns), thread);
@@ -2874,39 +4027,68 @@ test('a Claude request without an effort change goes out as before the effort up
     if (!headers['x-codex-router-thinking-budget']) assert.deepEqual(changed.body.output_config, { effort: 'low' });
   }
   // Spawned agents share their parent's session ID; each thread keeps its own effort.
-  await send(effortRequest(model, 'high', turns.slice(0, 1)), { 'session-id': 'effort-tree', 'thread-id': 'effort-tree' });
-  const worker = await send(effortRequest(model, 'low', turns), { 'session-id': 'effort-tree', 'thread-id': 'effort-worker' });
+  await send(effortRequest(model, 'high', turns.slice(0, 1)), {
+    'session-id': 'effort-tree',
+    'thread-id': 'effort-tree',
+  });
+  const worker = await send(effortRequest(model, 'low', turns), {
+    'session-id': 'effort-tree',
+    'thread-id': 'effort-worker',
+  });
   assert.deepEqual(worker.body.output_config, { effort: 'low' });
   assert.ok(!worker.body.messages.some(message => message.role === 'system'));
 });
 
-test('effort none turns Claude Sonnet 5.5\'s thinking off on Anthropic\'s API, and leaves other models and efforts thinking', async () => {
+test("effort none turns Claude Sonnet 5.5's thinking off on Anthropic's API, and leaves other models and efforts thinking", async () => {
   const sonnet = 'anthropic/claude-sonnet-5-5';
   const off = await send(effortRequest(sonnet, 'none', [userText('Label it.')]));
   assert.equal(off.hostname, 'api.anthropic.com');
   // The setting takes no other thinking field, and an effort of high or below.
   assert.deepEqual(off.body.thinking, { type: 'between_tools' });
   assert.deepEqual(off.body.output_config, { effort: 'low' });
-  const adaptive = { type: 'adaptive', display: 'summarized', block_binding: { prefix_mismatch_behavior: 'drop_block' } };
+  const adaptive = {
+    type: 'adaptive',
+    display: 'summarized',
+    block_binding: { prefix_mismatch_behavior: 'drop_block' },
+  };
   // `minimal` stays Claude's low with thinking on, and so does `none` on every other Claude model.
-  for (const [slug, effort] of [[sonnet, 'minimal'], [sonnet, 'low'], ['anthropic/claude-opus-5-5', 'none'],
-    ['anthropic/claude-sonnet-5-6', 'none'], ['anthropic/claude-opus-5-6', 'none'],
-    ['anthropic/claude-fable-5-2', 'none'], ['anthropic/claude-haiku-5-5', 'none']]) {
+  for (const [slug, effort] of [
+    [sonnet, 'minimal'],
+    [sonnet, 'low'],
+    ['anthropic/claude-opus-5-5', 'none'],
+    ['anthropic/claude-sonnet-5-6', 'none'],
+    ['anthropic/claude-opus-5-6', 'none'],
+    ['anthropic/claude-fable-5-2', 'none'],
+    ['anthropic/claude-haiku-5-5', 'none'],
+  ]) {
     const sent = await send(effortRequest(slug, effort, [userText('Label it.')]));
     assert.deepEqual(sent.body.thinking, adaptive, `${slug} ${effort}`);
     assert.deepEqual(sent.body.output_config, { effort: 'low' }, `${slug} ${effort}`);
   }
   // A caller's thinking budget wins over `none`.
-  const budgeted = await send(effortRequest(sonnet, 'none', [userText('Label it.')]), { 'x-codex-router-thinking-budget': '2048' });
+  const budgeted = await send(effortRequest(sonnet, 'none', [userText('Label it.')]), {
+    'x-codex-router-thinking-budget': '2048',
+  });
   assert.deepEqual(budgeted.body.thinking, { type: 'enabled', budget_tokens: 2048 });
   assert.equal(Object.hasOwn(budgeted.body, 'output_config'), false);
   // OpenRouter answers `none` with a 400 on the Claude models that always think there, so they get
   // `low`; the others, and every other effort, go out as sent.
-  for (const [model, effort, expected] of [['sonnet-5.5', 'none', 'low'], ['sonnet-5.6', 'none', 'low'], ['opus-5.5', 'none', 'low'],
+  for (const [model, effort, expected] of [
+    ['sonnet-5.5', 'none', 'low'],
+    ['sonnet-5.6', 'none', 'low'],
+    ['opus-5.5', 'none', 'low'],
     ['opus-5.6', 'none', 'low'],
-    ['fable-5', 'none', 'low'], ['mythos-5.2', 'none', 'low'], ['sonnet-5.5', 'minimal', 'minimal'], ['sonnet-5.5', 'high', 'high'],
-    ['sonnet-5', 'none', 'none'], ['opus-5', 'none', 'none'], ['haiku-5.5', 'none', 'none']]) {
-    const openrouter = await send(effortRequest(`openrouter/anthropic/claude-${model}`, effort, [userText('Label it.')]));
+    ['fable-5', 'none', 'low'],
+    ['mythos-5.2', 'none', 'low'],
+    ['sonnet-5.5', 'minimal', 'minimal'],
+    ['sonnet-5.5', 'high', 'high'],
+    ['sonnet-5', 'none', 'none'],
+    ['opus-5', 'none', 'none'],
+    ['haiku-5.5', 'none', 'none'],
+  ]) {
+    const openrouter = await send(
+      effortRequest(`openrouter/anthropic/claude-${model}`, effort, [userText('Label it.')]),
+    );
     assert.equal(openrouter.hostname, 'openrouter.ai');
     assert.deepEqual(openrouter.body.reasoning, { effort: expected, summary: 'auto' }, `${model} ${effort}`);
   }
@@ -2916,7 +4098,13 @@ test('effort none turns Claude Sonnet 5.5\'s thinking off on Anthropic\'s API, a
 
 test('a Sonnet 5.5 thread that moves to or from thinking off sets each effort at the top level', async () => {
   const model = 'anthropic/claude-sonnet-5-5';
-  const turns = [userText('Plan.'), assistantText('Planned.'), userText('Go on.'), assistantText('Gone on.'), userText('Finish.')];
+  const turns = [
+    userText('Plan.'),
+    assistantText('Planned.'),
+    userText('Go on.'),
+    assistantText('Gone on.'),
+    userText('Finish.'),
+  ];
   const systemMessages = sent => sent.body.messages.filter(message => message.role === 'system').length;
   const thread = inClaudeSession('thinking-off-mid-thread');
   await send(effortRequest(model, 'medium', turns.slice(0, 1)), thread);
@@ -2947,7 +4135,7 @@ test('a Sonnet 5.5 thread that moves to or from thinking off sets each effort at
   assert.equal(systemMessages(raised), 0);
 });
 
-test('Claude Opus 5.6 and Sonnet 5.6 take an effort change inside the conversation on Anthropic\'s API, not on OpenRouter', async () => {
+test("Claude Opus 5.6 and Sonnet 5.6 take an effort change inside the conversation on Anthropic's API, not on OpenRouter", async () => {
   const turns = [userText('Plan.'), assistantText('Planned.'), userText('Go on.')];
   for (const name of ['opus', 'sonnet']) {
     const thread = inClaudeSession(`effort-5-6-${name}`);
@@ -2956,8 +4144,10 @@ test('Claude Opus 5.6 and Sonnet 5.6 take an effort change inside the conversati
     assert.equal(direct.body.model, `claude-${name}-5-6`);
     assert.equal(direct.body.thinking.type, 'adaptive');
     assert.deepEqual(direct.body.output_config, { effort: 'high' });
-    assert.deepEqual(direct.body.messages.filter(message => message.role === 'system'),
-      [{ role: 'system', content: [], output_config: { effort: 'low' } }]);
+    assert.deepEqual(
+      direct.body.messages.filter(message => message.role === 'system'),
+      [{ role: 'system', content: [], output_config: { effort: 'low' } }],
+    );
     assert.match(direct.headers['anthropic-beta'], /mid-conversation-output-config-2026-07-01/);
     // OpenRouter answers a configuration_update with a 400 on models it does not list for it, and it lists neither.
     const copy = inClaudeSession(`effort-5-6-${name}-openrouter`);
@@ -2968,7 +4158,7 @@ test('Claude Opus 5.6 and Sonnet 5.6 take an effort change inside the conversati
   }
 });
 
-test('Codex changes Claude\'s effort mid-thread on OpenRouter with a configuration_update item', async () => {
+test("Codex changes Claude's effort mid-thread on OpenRouter with a configuration_update item", async () => {
   const turns = [userText('Plan.'), assistantText('Planned.'), userText('Go on.')];
   const thread = inClaudeSession('effort-openrouter');
   const first = await send(effortRequest('openrouter/anthropic/claude-fable-5.2', 'high', turns.slice(0, 1)), thread);
@@ -2977,7 +4167,12 @@ test('Codex changes Claude\'s effort mid-thread on OpenRouter with a configurati
   const second = await send(effortRequest('openrouter/anthropic/claude-fable-5.2', 'low', turns), thread);
   assert.equal(second.body.model, 'anthropic/claude-fable-5.2');
   assert.deepEqual(second.body.reasoning, { effort: 'high', summary: 'auto' });
-  assert.deepEqual(second.body.input, [turns[0], turns[1], { type: 'configuration_update', reasoning: { effort: 'low' } }, turns[2]]);
+  assert.deepEqual(second.body.input, [
+    turns[0],
+    turns[1],
+    { type: 'configuration_update', reasoning: { effort: 'low' } },
+    turns[2],
+  ]);
   // OpenRouter lists no configuration_update for Claude Opus 5.5, so its change stays at the top level.
   const opus = inClaudeSession('effort-openrouter-opus');
   await send(effortRequest('openrouter/anthropic/claude-opus-5.5', 'high', turns.slice(0, 1)), opus);
@@ -2992,11 +4187,17 @@ test('a rejected Claude step with effort updates is retried with the current eff
   await send(effortRequest('openrouter/anthropic/claude-fable-5.2', 'high', turns.slice(0, 1)), thread);
   mockUpstreamSequence(t, [
     { status: 400, body: JSON.stringify({ error: { message: 'invalid request', code: 400 } }) },
-    { status: 200, contentType: 'text/event-stream',
-      body: 'data: {"type":"response.completed","response":{"id":"resp_effort","end_turn":true}}\n\n' },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: 'data: {"type":"response.completed","response":{"id":"resp_effort","end_turn":true}}\n\n',
+    },
   ]);
   const before = forwarded.length;
-  const result = await exchangeRaw(JSON.stringify(effortRequest('openrouter/anthropic/claude-fable-5.2', 'low', turns)), thread);
+  const result = await exchangeRaw(
+    JSON.stringify(effortRequest('openrouter/anthropic/claude-fable-5.2', 'low', turns)),
+    thread,
+  );
   assert.equal(result.status, 200);
   assert.equal(forwarded.length, before + 2);
   assert.ok(forwarded.at(-2).body.input.some(item => item.type === 'configuration_update'));
@@ -3004,7 +4205,7 @@ test('a rejected Claude step with effort updates is retried with the current eff
   assert.deepEqual(forwarded.at(-1).body.input, turns);
 });
 
-test('Claude\'s effort records hold through a late request, a rewind, and long threads, and keep what no Codex request sends', async t => {
+test("Claude's effort records hold through a late request, a rewind, and long threads, and keep what no Codex request sends", async t => {
   const model = 'openrouter/anthropic/claude-fable-5.2';
   const updates = body => body.input.filter(item => item.type === 'configuration_update');
   // A late request with an older part of the thread leaves the newer change in place.
@@ -3015,12 +4216,20 @@ test('Claude\'s effort records hold through a late request, a rewind, and long t
   const older = await send(effortRequest(model, 'high', history.slice(0, 1)), late);
   assert.deepEqual(older.body.reasoning, { effort: 'high', summary: 'auto' });
   const next = await send(effortRequest(model, 'low', history), late);
-  assert.deepEqual(next.body.input.slice(0, 4), [...history.slice(0, 2), { type: 'configuration_update', reasoning: { effort: 'low' } }, history[2]]);
+  assert.deepEqual(next.body.input.slice(0, 4), [
+    ...history.slice(0, 2),
+    { type: 'configuration_update', reasoning: { effort: 'low' } },
+    history[2],
+  ]);
   assert.equal(updates(next.body).length, 1);
 
   // A rewind replaces a message, so its change goes before the new one.
   const rewound = await send(effortRequest(model, 'low', [...history.slice(0, 2), userText('Two, again.')]), late);
-  assert.deepEqual(rewound.body.input, [...history.slice(0, 2), { type: 'configuration_update', reasoning: { effort: 'low' } }, userText('Two, again.')]);
+  assert.deepEqual(rewound.body.input, [
+    ...history.slice(0, 2),
+    { type: 'configuration_update', reasoning: { effort: 'low' } },
+    userText('Two, again.'),
+  ]);
 
   // Past 64 records a thread starts again at the current effort rather than lose one from the middle.
   const long = inClaudeSession('effort-long');
@@ -3031,8 +4240,9 @@ test('Claude\'s effort records hold through a late request, a rewind, and long t
     input = [...input, assistantText(`Reply ${turn}.`), userText(`Turn ${turn}.`)];
     const effort = turn % 2 ? 'low' : 'high';
     const { body } = await send(effortRequest(model, effort, input), long);
-    const extends_ = body.reasoning.effort === previous.reasoning.effort
-      && JSON.stringify(body.input.slice(0, previous.input.length)) === JSON.stringify(previous.input);
+    const extends_ =
+      body.reasoning.effort === previous.reasoning.effort &&
+      JSON.stringify(body.input.slice(0, previous.input.length)) === JSON.stringify(previous.input);
     if (!extends_) {
       assert.equal(restarted, false, `turn ${turn}: a second restart`);
       assert.deepEqual(body.reasoning, { effort, summary: 'auto' }, `turn ${turn}`);
@@ -3060,64 +4270,139 @@ test('Claude\'s effort records hold through a late request, a rewind, and long t
   assert.deepEqual(changed.body.input, history.slice(0, 3));
 });
 
-test('a retry after a rejected Claude step drops a caller\'s malformed effort items and logs no updates', async t => {
+test("a retry after a rejected Claude step drops a caller's malformed effort items and logs no updates", async t => {
   const model = 'openrouter/anthropic/claude-fable-5.2';
   const turns = [userText('Plan.'), assistantText('Planned.'), userText('Go on.')];
   const thread = inClaudeSession('effort-retry-log');
   await send(effortRequest(model, 'high', turns.slice(0, 1)), thread);
   const rejected = { status: 400, body: JSON.stringify({ error: { message: 'invalid request', code: 400 } }) };
-  const completed = { status: 200, contentType: 'text/event-stream',
-    body: 'data: {"type":"response.completed","response":{"id":"resp_retry","end_turn":true}}\n\n' };
+  const completed = {
+    status: 200,
+    contentType: 'text/event-stream',
+    body: 'data: {"type":"response.completed","response":{"id":"resp_retry","end_turn":true}}\n\n',
+  };
   mockUpstreamSequence(t, Array.from({ length: 4 }, () => [rejected, completed]).flat());
-  for (const malformed of [{ type: 'configuration_update' }, { type: 'configuration_update', reasoning: null },
-    { type: 'configuration_update', reasoning: {} }]) {
-    const result = await exchangeRaw(JSON.stringify(effortRequest(model, 'medium', [turns[0], malformed, ...turns.slice(1)])));
+  for (const malformed of [
+    { type: 'configuration_update' },
+    { type: 'configuration_update', reasoning: null },
+    { type: 'configuration_update', reasoning: {} },
+  ]) {
+    const result = await exchangeRaw(
+      JSON.stringify(effortRequest(model, 'medium', [turns[0], malformed, ...turns.slice(1)])),
+    );
     assert.equal(result.status, 200, JSON.stringify(malformed));
     assert.deepEqual(forwarded.at(-1).body.reasoning, { effort: 'medium', summary: 'auto' });
     assert.deepEqual(forwarded.at(-1).body.input, turns);
   }
   await exchangeRaw(JSON.stringify(effortRequest(model, 'low', turns)), thread);
-  const attempts = parsedLogEntries().filter(entry => entry.event === 'request.forwarded' && entry.sessionId === 'effort-retry-log').slice(-2);
-  assert.deepEqual(attempts.map(entry => [entry.attempt, entry.effortUpdates]), [[1, 1], [2, 0]]);
+  const attempts = parsedLogEntries()
+    .filter(entry => entry.event === 'request.forwarded' && entry.sessionId === 'effort-retry-log')
+    .slice(-2);
+  assert.deepEqual(
+    attempts.map(entry => [entry.attempt, entry.effortUpdates]),
+    [
+      [1, 1],
+      [2, 0],
+    ],
+  );
 });
 
-test('Claude\'s progress notes between tool calls reach Codex as reasoning summaries on both routes', async t => {
-  const note = (text, signature) => ({ start: { type: 'thinking', thinking: '', signature: '' },
-    deltas: [{ type: 'thinking_delta', thinking: text }, { type: 'signature_delta', signature }] });
-  const call = id => ({ start: { type: 'tool_use', id, name: 'exec_command', input: {} },
-    deltas: [{ type: 'input_json_delta', partial_json: '{"cmd":"ls"}' }] });
+test("Claude's progress notes between tool calls reach Codex as reasoning summaries on both routes", async t => {
+  const note = (text, signature) => ({
+    start: { type: 'thinking', thinking: '', signature: '' },
+    deltas: [
+      { type: 'thinking_delta', thinking: text },
+      { type: 'signature_delta', signature },
+    ],
+  });
+  const call = id => ({
+    start: { type: 'tool_use', id, name: 'exec_command', input: {} },
+    deltas: [{ type: 'input_json_delta', partial_json: '{"cmd":"ls"}' }],
+  });
   const openrouterEvents = [
     { type: 'response.output_item.added', output_index: 0, item: { type: 'reasoning', id: 'rs_note', summary: [] } },
-    { type: 'response.reasoning_summary_text.delta', item_id: 'rs_note', output_index: 0, summary_index: 0, delta: 'Listing the tree next.' },
+    {
+      type: 'response.reasoning_summary_text.delta',
+      item_id: 'rs_note',
+      output_index: 0,
+      summary_index: 0,
+      delta: 'Listing the tree next.',
+    },
     { type: 'response.completed', response: { id: 'resp_note', status: 'completed', output: [] } },
   ];
   mockUpstreamSequence(t, [
-    { status: 200, contentType: 'text/event-stream', body: claudeStream([note('Checking the files first.', 'sig-n1'), call('toolu_n1'),
-      note('Now the tests.', 'sig-n2'), call('toolu_n2')], { stopReason: 'tool_use' }) },
-    { status: 200, contentType: 'text/event-stream', body: openrouterEvents.map(event => `data: ${JSON.stringify(event)}\n\n`).join('') },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: claudeStream(
+        [
+          note('Checking the files first.', 'sig-n1'),
+          call('toolu_n1'),
+          note('Now the tests.', 'sig-n2'),
+          call('toolu_n2'),
+        ],
+        { stopReason: 'tool_use' },
+      ),
+    },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: openrouterEvents.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''),
+    },
   ]);
-  const anthropic = parseSse((await exchangeRaw(claudeRequest('Look around.', { reasoning: { effort: 'high', summary: 'auto' } }))).rawBody);
+  const anthropic = parseSse(
+    (await exchangeRaw(claudeRequest('Look around.', { reasoning: { effort: 'high', summary: 'auto' } }))).rawBody,
+  );
   assert.deepEqual(forwarded.at(-1).body.thinking.display, 'summarized');
-  assert.deepEqual(anthropic.filter(event => event.type === 'response.output_item.done').map(event => event.item.type),
-    ['reasoning', 'function_call', 'reasoning', 'function_call']);
-  assert.deepEqual(anthropic.filter(event => event.type === 'response.reasoning_summary_text.delta').map(event => event.delta),
-    ['Checking the files first.', 'Now the tests.']);
-  const openrouter = parseSse((await exchangeRaw(JSON.stringify(effortRequest('openrouter/anthropic/claude-fable-5.2', 'high', 'Look around.')))).rawBody);
+  assert.deepEqual(
+    anthropic.filter(event => event.type === 'response.output_item.done').map(event => event.item.type),
+    ['reasoning', 'function_call', 'reasoning', 'function_call'],
+  );
+  assert.deepEqual(
+    anthropic.filter(event => event.type === 'response.reasoning_summary_text.delta').map(event => event.delta),
+    ['Checking the files first.', 'Now the tests.'],
+  );
+  const openrouter = parseSse(
+    (await exchangeRaw(JSON.stringify(effortRequest('openrouter/anthropic/claude-fable-5.2', 'high', 'Look around.'))))
+      .rawBody,
+  );
   assert.deepEqual(forwarded.at(-1).body.reasoning, { effort: 'high', summary: 'auto' });
-  assert.equal(openrouter.find(event => event.type === 'response.reasoning_summary_text.delta').delta, 'Listing the tree next.');
+  assert.equal(
+    openrouter.find(event => event.type === 'response.reasoning_summary_text.delta').delta,
+    'Listing the tree next.',
+  );
 });
 
-test('Claude\'s stop reasons and stream errors end the response the way Codex expects', async t => {
+test("Claude's stop reasons and stream errors end the response the way Codex expects", async t => {
   const text = { start: { type: 'text', text: '' }, deltas: [{ type: 'text_delta', text: 'Partial' }] };
   mockUpstreamSequence(t, [
     { status: 200, contentType: 'text/event-stream', body: claudeStream([text], { stopReason: 'max_tokens' }) },
-    { status: 200, contentType: 'text/event-stream', body: claudeStream([], { stopReason: 'refusal', stopDetails: { type: 'refusal', category: 'cyber' } }) },
-    { status: 200, contentType: 'text/event-stream', body: claudeStream([text], { stopReason: 'model_context_window_exceeded' }) },
-    { status: 200, contentType: 'text/event-stream', body: anthropicSse([
-      { type: 'message_start', message: { id: 'msg_err', usage: { input_tokens: 5 } } },
-      { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }]) },
-    { status: 200, contentType: 'text/event-stream', body: claudeStream([
-      { start: { type: 'text', text: '' }, deltas: [{ type: 'text_delta', text: '{"verdict":' }] }], { stopReason: 'schema_enforcement_failed' }) },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: claudeStream([], { stopReason: 'refusal', stopDetails: { type: 'refusal', category: 'cyber' } }),
+    },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: claudeStream([text], { stopReason: 'model_context_window_exceeded' }),
+    },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: anthropicSse([
+        { type: 'message_start', message: { id: 'msg_err', usage: { input_tokens: 5 } } },
+        { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } },
+      ]),
+    },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: claudeStream(
+        [{ start: { type: 'text', text: '' }, deltas: [{ type: 'text_delta', text: '{"verdict":' }] }],
+        { stopReason: 'schema_enforcement_failed' },
+      ),
+    },
   ]);
   const final = async () => parseSse((await exchangeRaw(claudeRequest('Go.'))).rawBody).at(-1);
   const incomplete = await final();
@@ -3141,22 +4426,32 @@ test('Claude\'s stop reasons and stream errors end the response the way Codex ex
   assert.equal(unmatched.response.usage.output_tokens, 30);
 });
 
-test('Claude\'s rejections: an overflow compacts, another 400 retries once without thinking, and rate limits pass through', async t => {
+test("Claude's rejections: an overflow compacts, another 400 retries once without thinking, and rate limits pass through", async t => {
   const error = (type, message, extra = {}) => JSON.stringify({ type: 'error', error: { type, message, ...extra } });
   mockUpstreamSequence(t, [
     { status: 400, body: error('invalid_request_error', 'prompt is too long: 1000001 tokens > 1000000 maximum') },
-    { status: 400, body: error('invalid_request_error', 'messages.1.content.0: Invalid `signature` in `thinking` block') },
+    {
+      status: 400,
+      body: error('invalid_request_error', 'messages.1.content.0: Invalid `signature` in `thinking` block'),
+    },
     { status: 400, body: error('invalid_request_error', 'still invalid') },
     { status: 429, body: error('rate_limit_error', 'Slow down'), headers: { 'retry-after': '7' } },
   ]);
-  const history = [{ role: 'user', content: 'Go.' }, claudeThinking('Think.', 'sig-bad'),
-    { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Went.' }] }, { role: 'user', content: 'Again.' }];
+  const history = [
+    { role: 'user', content: 'Go.' },
+    claudeThinking('Think.', 'sig-bad'),
+    { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Went.' }] },
+    { role: 'user', content: 'Again.' },
+  ];
   const overflow = parseSse((await exchangeRaw(claudeRequest(history))).rawBody).at(-1);
   assert.equal(overflow.response.error.code, 'context_length_exceeded');
   const result = await exchangeRaw(claudeRequest(history));
   assert.equal(result.status, 200);
   assert.equal(result.headers['x-codex-router-diagnostic'], 'anthropic-request-rejected');
-  assert.match(parseSse(result.rawBody).find(event => event.type === 'response.output_item.done').item.content[0].text, /Anthropic rejected this step/);
+  assert.match(
+    parseSse(result.rawBody).find(event => event.type === 'response.output_item.done').item.content[0].text,
+    /Anthropic rejected this step/,
+  );
   // The retry left out the signed thinking.
   assert.ok(forwarded.at(-2).body.messages[1].content.some(block => block.type === 'thinking'));
   assert.ok(!forwarded.at(-1).body.messages[1].content.some(block => block.type === 'thinking'));
@@ -3167,26 +4462,50 @@ test('Claude\'s rejections: an overflow compacts, another 400 retries once witho
 
 test('a session keeps its Claude route, and Claude stays apart from the training tier', async () => {
   await send({ model: 'openrouter/anthropic/claude-sonnet-5.5', input: 'Hello' }, inClaudeSession('claude-sticky'));
-  const continued = await send({ model: 'anthropic/claude-sonnet-5-5', input: 'Hello' }, inClaudeSession('claude-sticky'));
+  const continued = await send(
+    { model: 'anthropic/claude-sonnet-5-5', input: 'Hello' },
+    inClaudeSession('claude-sticky'),
+  );
   assert.equal(continued.hostname, 'openrouter.ai');
   assert.equal(continued.body.model, 'anthropic/claude-sonnet-5.5');
   assert.deepEqual(continued.body.cache_control, { type: 'ephemeral' });
   await send({ model: 'anthropic/claude-opus-5-5', input: 'Hello' }, inClaudeSession('claude-isolated'));
-  const refusal = await exchange(JSON.stringify({ model: 'openrouter/vendor/trains', input: 'Hello' }),
-    inClaudeSession('claude-isolated'));
+  const refusal = await exchange(
+    JSON.stringify({ model: 'openrouter/vendor/trains', input: 'Hello' }),
+    inClaudeSession('claude-isolated'),
+  );
   assert.equal(refusal.status, 409);
   assert.match(refusal.body.error.message, /already used a Claude model/);
 });
 
-test('web search on Claude\'s direct route runs through OpenRouter and continues on Anthropic\'s API', async t => {
+test("web search on Claude's direct route runs through OpenRouter and continues on Anthropic's API", async t => {
   mockUpstreamSequence(t, [
-    { status: 200, contentType: 'text/event-stream', body: claudeStream([{ start: { type: 'tool_use', id: 'toolu_search', name: 'web_search', input: {} },
-      deltas: [{ type: 'input_json_delta', partial_json: '{"query":"openai codex contributors"}' }] }], { stopReason: 'tool_use' }) },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: claudeStream(
+        [
+          {
+            start: { type: 'tool_use', id: 'toolu_search', name: 'web_search', input: {} },
+            deltas: [{ type: 'input_json_delta', partial_json: '{"query":"openai codex contributors"}' }],
+          },
+        ],
+        { stopReason: 'tool_use' },
+      ),
+    },
     webSearchResult(200),
-    { status: 200, contentType: 'text/event-stream', body: claudeStream([{ start: { type: 'text', text: '' },
-      deltas: [{ type: 'text_delta', text: 'GitHub lists 688 contributors.' }] }]) },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: claudeStream([
+        { start: { type: 'text', text: '' }, deltas: [{ type: 'text_delta', text: 'GitHub lists 688 contributors.' }] },
+      ]),
+    },
   ]);
-  const result = await exchangeRaw(claudeRequest('How many contributors?', { tools: [{ type: 'web_search' }] }), inClaudeSession('claude-search'));
+  const result = await exchangeRaw(
+    claudeRequest('How many contributors?', { tools: [{ type: 'web_search' }] }),
+    inClaudeSession('claude-search'),
+  );
   const events = parseSse(result.rawBody);
   assert.ok(events.some(event => event.type === 'response.output_item.done' && event.item.type === 'web_search_call'));
   assert.equal(events.at(-1).type, 'response.completed');
@@ -3195,53 +4514,105 @@ test('web search on Claude\'s direct route runs through OpenRouter and continues
   assert.equal(search.hostname, 'openrouter.ai');
   assert.equal(search.body.model, 'anthropic/claude-sonnet-5.5');
   assert.equal(continuation.hostname, 'api.anthropic.com');
-  assert.deepEqual(continuation.body.messages.slice(1).map(message => message.content.map(block => block.type)), [['tool_use'], ['tool_result']]);
+  assert.deepEqual(
+    continuation.body.messages.slice(1).map(message => message.content.map(block => block.type)),
+    [['tool_use'], ['tool_result']],
+  );
   assert.match(continuation.body.messages[2].content[0].content, /688 contributors/);
 });
 
 test('a string input stays the question on the step after a search, on both routes', async t => {
   mockUpstreamSequence(t, [
-    { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() }, webSearchResult(200),
-    { status: 200, contentType: 'text/event-stream', body: continuationResponse },
-    { status: 200, contentType: 'text/event-stream', body: claudeStream([{ start: { type: 'tool_use', id: 'toolu_search', name: 'web_search', input: {} },
-      deltas: [{ type: 'input_json_delta', partial_json: '{"query":"openai codex contributors"}' }] }], { stopReason: 'tool_use' }) },
+    { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() },
     webSearchResult(200),
-    { status: 200, contentType: 'text/event-stream', body: claudeStream([{ start: { type: 'text', text: '' },
-      deltas: [{ type: 'text_delta', text: 'GitHub lists 688 contributors.' }] }]) },
+    { status: 200, contentType: 'text/event-stream', body: continuationResponse },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: claudeStream(
+        [
+          {
+            start: { type: 'tool_use', id: 'toolu_search', name: 'web_search', input: {} },
+            deltas: [{ type: 'input_json_delta', partial_json: '{"query":"openai codex contributors"}' }],
+          },
+        ],
+        { stopReason: 'tool_use' },
+      ),
+    },
+    webSearchResult(200),
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: claudeStream([
+        { start: { type: 'text', text: '' }, deltas: [{ type: 'text_delta', text: 'GitHub lists 688 contributors.' }] },
+      ]),
+    },
   ]);
   const before = forwarded.length;
   await exchangeRaw(searchRequest('How many contributors does openai/codex have?'));
   const [, , openrouterNext] = forwarded.slice(before);
-  assert.deepEqual(openrouterNext.body.input[0], { role: 'user', content: 'How many contributors does openai/codex have?' });
-  await exchangeRaw(claudeRequest('How many contributors?', { tools: [{ type: 'web_search' }] }), inClaudeSession('claude-string-input'));
+  assert.deepEqual(openrouterNext.body.input[0], {
+    role: 'user',
+    content: 'How many contributors does openai/codex have?',
+  });
+  await exchangeRaw(
+    claudeRequest('How many contributors?', { tools: [{ type: 'web_search' }] }),
+    inClaudeSession('claude-string-input'),
+  );
   const [claudeFirst, , claudeNext] = forwarded.slice(-3);
   // The step after the search extends the first step's messages, the question included.
   assert.deepEqual(claudeNext.body.messages[0], claudeFirst.body.messages[0]);
   assert.deepEqual(claudeNext.body.messages[0].content, [{ type: 'text', text: 'How many contributors?' }]);
 });
 
-test('on Claude\'s direct route, a call past the search limit gets the notice, and the next turn extends the step unchanged', async t => {
-  const searchBlocks = Array.from({ length: 9 }, (_, index) => ({ start: { type: 'tool_use', id: `toolu_s${index}`, name: 'web_search', input: {} },
-    deltas: [{ type: 'input_json_delta', partial_json: JSON.stringify({ query: `q${index}` }) }] }));
-  const textAnswer = text => ({ status: 200, contentType: 'text/event-stream', body: claudeStream([{ start: { type: 'text', text: '' },
-    deltas: [{ type: 'text_delta', text }] }]) });
-  mockUpstreamSequence(t, [{ status: 200, contentType: 'text/event-stream', body: claudeStream(searchBlocks, { stopReason: 'tool_use' }) },
-    ...Array.from({ length: 8 }, () => webSearchResult(200)), textAnswer('From eight searches: 688.'), textAnswer('You are welcome.')]);
+test("on Claude's direct route, a call past the search limit gets the notice, and the next turn extends the step unchanged", async t => {
+  const searchBlocks = Array.from({ length: 9 }, (_, index) => ({
+    start: { type: 'tool_use', id: `toolu_s${index}`, name: 'web_search', input: {} },
+    deltas: [{ type: 'input_json_delta', partial_json: JSON.stringify({ query: `q${index}` }) }],
+  }));
+  const textAnswer = text => ({
+    status: 200,
+    contentType: 'text/event-stream',
+    body: claudeStream([{ start: { type: 'text', text: '' }, deltas: [{ type: 'text_delta', text }] }]),
+  });
+  mockUpstreamSequence(t, [
+    { status: 200, contentType: 'text/event-stream', body: claudeStream(searchBlocks, { stopReason: 'tool_use' }) },
+    ...Array.from({ length: 8 }, () => webSearchResult(200)),
+    textAnswer('From eight searches: 688.'),
+    textAnswer('You are welcome.'),
+  ]);
   const session = inClaudeSession('claude-search-limit');
   const question = { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'How many contributors?' }] };
   const before = forwarded.length;
-  const final = parseSse((await exchangeRaw(claudeRequest([question], { tools: [{ type: 'web_search' }] }), session)).rawBody).at(-1);
+  const final = parseSse(
+    (await exchangeRaw(claudeRequest([question], { tools: [{ type: 'web_search' }] }), session)).rawBody,
+  ).at(-1);
   const sent = forwarded.slice(before);
   assert.equal(sent.length, 10, 'the first step, eight searches and one continuation');
   const continuation = sent[9];
   assert.equal(continuation.hostname, 'api.anthropic.com');
   const results = continuation.body.messages[2].content;
   assert.equal(results.length, 9);
-  assert.match(results.find(block => block.tool_use_id === 'toolu_s8').content, /^No search ran: this step has used the router's 8 web searches/);
-  assert.deepEqual(final.response.output.map(item => item.type), [...Array(9).fill('web_search_call'), 'message']);
+  assert.match(
+    results.find(block => block.tool_use_id === 'toolu_s8').content,
+    /^No search ran: this step has used the router's 8 web searches/,
+  );
+  assert.deepEqual(
+    final.response.output.map(item => item.type),
+    [...Array(9).fill('web_search_call'), 'message'],
+  );
   // The next turn carries the step back as Claude saw it, so its messages extend the continuation's.
-  await exchangeRaw(claudeRequest([question, ...final.response.output,
-    { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Thanks.' }] }], { tools: [{ type: 'web_search' }] }), session);
+  await exchangeRaw(
+    claudeRequest(
+      [
+        question,
+        ...final.response.output,
+        { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Thanks.' }] },
+      ],
+      { tools: [{ type: 'web_search' }] },
+    ),
+    session,
+  );
   const next = forwarded.at(-1);
   assert.equal(next.hostname, 'api.anthropic.com');
   assert.deepEqual(next.body.messages.slice(0, 3), continuation.body.messages.slice(0, 3));
@@ -3249,14 +4620,32 @@ test('on Claude\'s direct route, a call past the search limit gets the notice, a
 
 test('thinking off holds across a router search: both Anthropic steps turn it off, and the report says so', async t => {
   mockUpstreamSequence(t, [
-    { status: 200, contentType: 'text/event-stream', body: claudeStream([{ start: { type: 'tool_use', id: 'toolu_quiet', name: 'web_search', input: {} },
-      deltas: [{ type: 'input_json_delta', partial_json: '{"query":"openai codex contributors"}' }] }], { stopReason: 'tool_use' }) },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: claudeStream(
+        [
+          {
+            start: { type: 'tool_use', id: 'toolu_quiet', name: 'web_search', input: {} },
+            deltas: [{ type: 'input_json_delta', partial_json: '{"query":"openai codex contributors"}' }],
+          },
+        ],
+        { stopReason: 'tool_use' },
+      ),
+    },
     webSearchResult(200),
-    { status: 200, contentType: 'text/event-stream', body: claudeStream([{ start: { type: 'text', text: '' },
-      deltas: [{ type: 'text_delta', text: 'GitHub lists 688 contributors.' }] }]) },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: claudeStream([
+        { start: { type: 'text', text: '' }, deltas: [{ type: 'text_delta', text: 'GitHub lists 688 contributors.' }] },
+      ]),
+    },
   ]);
-  const result = await exchangeRaw(claudeRequest('How many contributors?', { tools: [{ type: 'web_search' }], reasoning: { effort: 'none' } }),
-    { ...inClaudeSession('quiet-search'), 'x-codex-router-report': 'provider' });
+  const result = await exchangeRaw(
+    claudeRequest('How many contributors?', { tools: [{ type: 'web_search' }], reasoning: { effort: 'none' } }),
+    { ...inClaudeSession('quiet-search'), 'x-codex-router-report': 'provider' },
+  );
   const final = parseSse(result.rawBody).at(-1);
   assert.equal(final.type, 'response.completed');
   assert.equal(final.response.route, 'anthropic');
@@ -3272,21 +4661,30 @@ test('thinking off holds across a router search: both Anthropic steps turn it of
 });
 
 // OpenRouter ends its streams with `[DONE]` after the final event.
-const finalEventFor = id => `data: {"type":"response.output_text.delta","delta":"OK"}\n\n`
-  + `data: {"type":"response.completed","response":{"id":"${id}","status":"completed"}}\n\ndata: [DONE]\n\n`;
-const sseEventsOf = rawBody => rawBody.split(/\r?\n/).filter(line => line.startsWith('data: ') && line !== 'data: [DONE]')
-  .map(line => JSON.parse(line.slice('data: '.length)));
+const finalEventFor = id =>
+  `data: {"type":"response.output_text.delta","delta":"OK"}\n\n` +
+  `data: {"type":"response.completed","response":{"id":"${id}","status":"completed"}}\n\ndata: [DONE]\n\n`;
+const sseEventsOf = rawBody =>
+  rawBody
+    .split(/\r?\n/)
+    .filter(line => line.startsWith('data: ') && line !== 'data: [DONE]')
+    .map(line => JSON.parse(line.slice('data: '.length)));
 
 test('X-Codex-Router-Report: provider marks the final event at once, and the lookup answers later', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   mockUpstreamSequence(t, [
     { status: 200, contentType: 'text/event-stream', body: finalEventFor('gen-1793-served') },
     { status: 429, body: JSON.stringify({ error: { message: 'Rate limited' } }) },
-    { status: 200, body: JSON.stringify({ data: { provider_name: 'Fireworks', model: 'deepseek/deepseek-v4.1-flash-20261017' } }) },
+    {
+      status: 200,
+      body: JSON.stringify({ data: { provider_name: 'Fireworks', model: 'deepseek/deepseek-v4.1-flash-20261017' } }),
+    },
   ]);
   const count = forwarded.length;
-  const result = await exchangeRaw(JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello', stream: true }),
-    { 'x-codex-router-report': 'provider', 'x-codex-router-endpoints': 'fireworks' });
+  const result = await exchangeRaw(
+    JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello', stream: true }),
+    { 'x-codex-router-report': 'provider', 'x-codex-router-endpoints': 'fireworks' },
+  );
   const events = sseEventsOf(result.rawBody);
   assert.equal(events[0].delta, 'OK');
   // OpenRouter names no provider, so the stream says so without waiting; one pinned endpoint is the one that served.
@@ -3298,8 +4696,14 @@ test('X-Codex-Router-Report: provider marks the final event at once, and the loo
   // share one lookup, and a rate limit leaves the generation pending.
   const lookup = url => exchange('', {}, { method: 'GET', url });
   const pending = { id: 'gen-1793-served', status: 'pending', provider: 'unknown' };
-  const polls = await Promise.all([lookup('/v1/generations/gen-1793-served'), lookup('/v1/generations/gen-1793-served')]);
-  assert.deepEqual(polls.map(poll => poll.body), [pending, pending]);
+  const polls = await Promise.all([
+    lookup('/v1/generations/gen-1793-served'),
+    lookup('/v1/generations/gen-1793-served'),
+  ]);
+  assert.deepEqual(
+    polls.map(poll => poll.body),
+    [pending, pending],
+  );
   assert.equal(forwarded.length, count + 2);
   const request = forwarded.at(-1);
   assert.equal(request.method, 'GET');
@@ -3309,8 +4713,11 @@ test('X-Codex-Router-Report: provider marks the final event at once, and the loo
   assert.deepEqual((await lookup('/v1/generations/gen-1793-served')).body, pending);
   assert.equal(forwarded.length, count + 2);
   t.mock.timers.tick(6000);
-  assert.deepEqual((await lookup('/v1/generations/gen-1793-served')).body,
-    { id: 'gen-1793-served', status: 'resolved', provider: 'Fireworks' });
+  assert.deepEqual((await lookup('/v1/generations/gen-1793-served')).body, {
+    id: 'gen-1793-served',
+    status: 'resolved',
+    provider: 'Fireworks',
+  });
   // A resolved answer is kept, so it costs no further lookup.
   const lookups = forwarded.length;
   t.mock.timers.tick(6000);
@@ -3318,7 +4725,11 @@ test('X-Codex-Router-Report: provider marks the final event at once, and the loo
   assert.equal(forwarded.length, lookups);
   assert.equal((await lookup('/v1/generations/gen-1793-never')).status, 404);
   assert.equal((await lookup('/v1/generations/%ZZ')).status, 400);
-  assert.equal((await exchange('', { 'x-codex-router-token': 'wrong' }, { method: 'GET', url: '/v1/generations/gen-1793-served' })).status, 401);
+  assert.equal(
+    (await exchange('', { 'x-codex-router-token': 'wrong' }, { method: 'GET', url: '/v1/generations/gen-1793-served' }))
+      .status,
+    401,
+  );
   const health = await exchange('', {}, { method: 'GET', url: '/health' });
   assert.deepEqual(health.body.capabilities.reports, ['provider']);
   assert.equal(health.body.capabilities.generationLookup, true);
@@ -3327,17 +4738,30 @@ test('X-Codex-Router-Report: provider marks the final event at once, and the loo
 test('the served-by report is absent unless asked for, and names Anthropic on its own route at once', async t => {
   mockUpstreamSequence(t, [
     { status: 200, contentType: 'text/event-stream', body: finalEventFor('gen-1793-plain') },
-    { status: 200, contentType: 'text/event-stream', body: finalEventFor('gen-1793-two-pins')
-      .replace('data: {"type":"response.completed"', 'id: 7\nevent: response.completed\ndata: {"type":"response.completed"') },
-    { status: 200, contentType: 'text/event-stream', body: claudeStream([{ start: { type: 'text', text: '' },
-      deltas: [{ type: 'text_delta', text: 'OK' }] }]) },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: finalEventFor('gen-1793-two-pins').replace(
+        'data: {"type":"response.completed"',
+        'id: 7\nevent: response.completed\ndata: {"type":"response.completed"',
+      ),
+    },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: claudeStream([{ start: { type: 'text', text: '' }, deltas: [{ type: 'text_delta', text: 'OK' }] }]),
+    },
   ]);
   const deepseek = JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello', stream: true });
   const plain = sseEventsOf((await exchangeRaw(deepseek)).rawBody);
   assert.equal(Object.hasOwn(plain.at(-1).response, 'provider'), false);
   // With two pinned endpoints either may have served, so no endpoint is named.
-  const twoPinsRaw = (await exchangeRaw(deepseek, { 'x-codex-router-report': 'provider',
-    'x-codex-router-endpoints': 'deepinfra/fp8,fireworks' })).rawBody;
+  const twoPinsRaw = (
+    await exchangeRaw(deepseek, {
+      'x-codex-router-report': 'provider',
+      'x-codex-router-endpoints': 'deepinfra/fp8,fireworks',
+    })
+  ).rawBody;
   // The final event keeps its other lines; only its data changes.
   assert.match(twoPinsRaw, /\nid: 7\nevent: response\.completed\ndata: \{[^\n]*"provider":"unknown"/);
   const twoPins = sseEventsOf(twoPinsRaw);
@@ -3350,53 +4774,104 @@ test('the served-by report is absent unless asked for, and names Anthropic on it
   assert.equal((await exchange(deepseek, { 'x-codex-router-report': 'everything' })).status, 400);
 });
 
-test('Claude\'s thinking tokens reach the caller as reasoning_tokens, and the report names the route that served', async t => {
+test("Claude's thinking tokens reach the caller as reasoning_tokens, and the report names the route that served", async t => {
   mockUpstreamSequence(t, [
-    { status: 200, contentType: 'text/event-stream', body: claudeStream([{ start: { type: 'text', text: '' },
-      deltas: [{ type: 'text_delta', text: 'OK' }] }], { finalUsage: { output_tokens_details: { thinking_tokens: 12 } } }) },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: claudeStream([{ start: { type: 'text', text: '' }, deltas: [{ type: 'text_delta', text: 'OK' }] }], {
+        finalUsage: { output_tokens_details: { thinking_tokens: 12 } },
+      }),
+    },
     { status: 200, contentType: 'text/event-stream', body: finalEventFor('gen-1793-route') },
     { status: 200, contentType: 'text/event-stream', body: finalEventFor('resp_native_route') },
   ]);
-  const claude = parseSse((await exchangeRaw(claudeRequest('Hello'), { 'x-codex-router-report': 'provider' })).rawBody).at(-1);
-  assert.deepEqual(claude.response.usage, { input_tokens: 130, input_tokens_details: { cached_tokens: 100, cache_write_tokens: 20 },
-    output_tokens: 30, output_tokens_details: { reasoning_tokens: 12 }, total_tokens: 160 });
+  const claude = parseSse(
+    (await exchangeRaw(claudeRequest('Hello'), { 'x-codex-router-report': 'provider' })).rawBody,
+  ).at(-1);
+  assert.deepEqual(claude.response.usage, {
+    input_tokens: 130,
+    input_tokens_details: { cached_tokens: 100, cache_write_tokens: 20 },
+    output_tokens: 30,
+    output_tokens_details: { reasoning_tokens: 12 },
+    total_tokens: 160,
+  });
   assert.equal(claude.response.provider, 'Anthropic');
   assert.equal(claude.response.route, 'anthropic');
-  const deepseek = sseEventsOf((await exchangeRaw(JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello', stream: true }),
-    { 'x-codex-router-report': 'provider' })).rawBody).at(-1);
+  const deepseek = sseEventsOf(
+    (
+      await exchangeRaw(JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello', stream: true }), {
+        'x-codex-router-report': 'provider',
+      })
+    ).rawBody,
+  ).at(-1);
   assert.equal(deepseek.response.provider, 'unknown');
   assert.equal(deepseek.response.route, 'openrouter');
-  const native = sseEventsOf((await exchangeRaw(JSON.stringify({ model: 'gpt-6-astra', input: 'Hello', stream: true }),
-    { 'x-codex-router-report': 'provider' })).rawBody).at(-1);
+  const native = sseEventsOf(
+    (
+      await exchangeRaw(JSON.stringify({ model: 'gpt-6-astra', input: 'Hello', stream: true }), {
+        'x-codex-router-report': 'provider',
+      })
+    ).rawBody,
+  ).at(-1);
   assert.equal(native.response.provider, 'OpenAI');
   assert.equal(native.response.route, 'openai');
 });
 
-test('the served-by report says how Claude was asked to think on Anthropic\'s API', async t => {
-  const answer = () => ({ status: 200, contentType: 'text/event-stream', body: claudeStream([{ start: { type: 'text', text: '' },
-    deltas: [{ type: 'text_delta', text: 'OK' }] }]) });
-  mockUpstreamSequence(t, [answer(), answer(), answer(),
-    { status: 200, contentType: 'text/event-stream', body: finalEventFor('gen-1793-thinking') }]);
-  const reported = async (slug, effort, headers = {}) => sseEventsOf((await exchangeRaw(JSON.stringify(effortRequest(slug, effort,
-    [userText('Label it.')])), { 'x-codex-router-report': 'provider', ...headers })).rawBody).at(-1).response;
+test("the served-by report says how Claude was asked to think on Anthropic's API", async t => {
+  const answer = () => ({
+    status: 200,
+    contentType: 'text/event-stream',
+    body: claudeStream([{ start: { type: 'text', text: '' }, deltas: [{ type: 'text_delta', text: 'OK' }] }]),
+  });
+  mockUpstreamSequence(t, [
+    answer(),
+    answer(),
+    answer(),
+    { status: 200, contentType: 'text/event-stream', body: finalEventFor('gen-1793-thinking') },
+  ]);
+  const reported = async (slug, effort, headers = {}) =>
+    sseEventsOf(
+      (
+        await exchangeRaw(JSON.stringify(effortRequest(slug, effort, [userText('Label it.')])), {
+          'x-codex-router-report': 'provider',
+          ...headers,
+        })
+      ).rawBody,
+    ).at(-1).response;
   const off = await reported('anthropic/claude-sonnet-5-5', 'none');
   assert.equal(off.route, 'anthropic');
   assert.equal(off.thinking, 'off');
   assert.equal((await reported('anthropic/claude-sonnet-5-5', 'minimal')).thinking, 'adaptive');
-  assert.equal((await reported('anthropic/claude-sonnet-4-6', 'none', { 'x-codex-router-thinking-budget': '2048' })).thinking, 'budget');
+  assert.equal(
+    (await reported('anthropic/claude-sonnet-4-6', 'none', { 'x-codex-router-thinking-budget': '2048' })).thinking,
+    'budget',
+  );
   // OpenRouter decides how its copy thinks, so the report says nothing about it.
   const openrouter = await reported('openrouter/anthropic/claude-sonnet-5.5', 'none');
   assert.equal(openrouter.route, 'openrouter');
   assert.equal(Object.hasOwn(openrouter, 'thinking'), false);
 });
 
-test('a reported search follows the answer\'s generation, pins its search, and names no endpoint on a router answer', async t => {
+test("a reported search follows the answer's generation, pins its search, and names no endpoint on a router answer", async t => {
   mockUpstreamSequence(t, [
-    { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse().replaceAll('resp_first', 'gen-first') },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: webSearchFirstResponse().replaceAll('resp_first', 'gen-first'),
+    },
     webSearchResult(200),
-    { status: 200, contentType: 'text/event-stream', body: continuationResponse.replaceAll('resp_second', 'gen-second') },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: continuationResponse.replaceAll('resp_second', 'gen-second'),
+    },
     { status: 200, body: JSON.stringify({ data: { provider_name: 'Fireworks' } }) },
-    { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse().replaceAll('resp_first', 'gen-third') },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: webSearchFirstResponse().replaceAll('resp_first', 'gen-third'),
+    },
     webSearchResult(200),
     { status: 403, body: JSON.stringify({ error: { message: 'Forbidden' } }) },
   ]);
@@ -3419,16 +4894,34 @@ test('a reported search follows the answer\'s generation, pins its search, and n
   assert.equal((await exchange('', {}, { method: 'GET', url: '/v1/generations/gen-third' })).status, 404);
 });
 
-test('a caller\'s cache breakpoint holds on the step after the router\'s search', async t => {
+test("a caller's cache breakpoint holds on the step after the router's search", async t => {
   mockUpstreamSequence(t, [
-    { status: 200, contentType: 'text/event-stream', body: claudeStream([{ start: { type: 'tool_use', id: 'toolu_search', name: 'web_search', input: {} },
-      deltas: [{ type: 'input_json_delta', partial_json: '{"query":"openai codex contributors"}' }] }], { stopReason: 'tool_use' }) },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: claudeStream(
+        [
+          {
+            start: { type: 'tool_use', id: 'toolu_search', name: 'web_search', input: {} },
+            deltas: [{ type: 'input_json_delta', partial_json: '{"query":"openai codex contributors"}' }],
+          },
+        ],
+        { stopReason: 'tool_use' },
+      ),
+    },
     webSearchResult(200),
-    { status: 200, contentType: 'text/event-stream', body: claudeStream([{ start: { type: 'text', text: '' },
-      deltas: [{ type: 'text_delta', text: 'GitHub lists 688 contributors.' }] }]) },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: claudeStream([
+        { start: { type: 'text', text: '' }, deltas: [{ type: 'text_delta', text: 'GitHub lists 688 contributors.' }] },
+      ]),
+    },
   ]);
-  const result = await exchangeRaw(claudeRequest('How many contributors?', { instructions: 'Shared rubric.', tools: [{ type: 'web_search' }] }),
-    { 'x-codex-router-prompt-cache': 'instructions' });
+  const result = await exchangeRaw(
+    claudeRequest('How many contributors?', { instructions: 'Shared rubric.', tools: [{ type: 'web_search' }] }),
+    { 'x-codex-router-prompt-cache': 'instructions' },
+  );
   assert.equal(parseSse(result.rawBody).at(-1).type, 'response.completed');
   const [first, , continuation] = forwarded.slice(-3);
   for (const step of [first, continuation]) {
@@ -3440,7 +4933,13 @@ test('a caller\'s cache breakpoint holds on the step after the router\'s search'
 
 test('Claude history survives shapes other models leave: the functions namespace, odd call IDs, other image types, and a closing reply', async () => {
   const history = [
-    { role: 'user', content: [{ type: 'input_text', text: 'Look.' }, { type: 'input_image', image_url: 'data:image/tiff;base64,SUkqAA' }] },
+    {
+      role: 'user',
+      content: [
+        { type: 'input_text', text: 'Look.' },
+        { type: 'input_image', image_url: 'data:image/tiff;base64,SUkqAA' },
+      ],
+    },
     // A native model records top-level calls under the `functions` namespace, which Codex treats as none.
     { type: 'function_call', call_id: 'a:b', name: 'exec_command', namespace: 'functions', arguments: '{"cmd":"ls"}' },
     { type: 'function_call', call_id: 'a/b', name: 'exec_command', arguments: '{"cmd":"pwd"}' },
@@ -3449,23 +4948,43 @@ test('Claude history survives shapes other models leave: the functions namespace
     { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Both ran.' }] },
   ];
   const { body } = await send(JSON.parse(claudeRequest(history)));
-  assert.deepEqual(body.messages[0].content[1], { type: 'text', text: '[image omitted: Claude does not read image/tiff]' });
+  assert.deepEqual(body.messages[0].content[1], {
+    type: 'text',
+    text: '[image omitted: Claude does not read image/tiff]',
+  });
   const calls = body.messages[1].content;
-  assert.deepEqual(calls.map(block => block.name), ['exec_command', 'exec_command']);
+  assert.deepEqual(
+    calls.map(block => block.name),
+    ['exec_command', 'exec_command'],
+  );
   // Each ID Claude cannot take becomes its own valid ID, and its result follows it.
   const ids = calls.map(block => block.id);
   assert.notEqual(ids[0], ids[1]);
   for (const id of ids) assert.match(id, /^[a-zA-Z0-9_-]+$/);
-  assert.deepEqual(body.messages[2].content.map(block => block.tool_use_id), ids);
+  assert.deepEqual(
+    body.messages[2].content.map(block => block.tool_use_id),
+    ids,
+  );
   // The same history maps IDs the same way, so the prefix holds.
-  assert.deepEqual((await send(JSON.parse(claudeRequest(history)))).body.messages[1].content.map(block => block.id), ids);
+  assert.deepEqual(
+    (await send(JSON.parse(claudeRequest(history)))).body.messages[1].content.map(block => block.id),
+    ids,
+  );
   // These models reject a request that ends with Claude's own turn.
   assert.deepEqual(body.messages.at(-1), { role: 'user', content: [{ type: 'text', text: '(Continue.)' }] });
 });
 
 test('a Claude tool call whose input arrives in its start event keeps that input', async t => {
-  mockUpstreamSequence(t, [{ status: 200, contentType: 'text/event-stream', body: claudeStream([
-    { start: { type: 'tool_use', id: 'toolu_start', name: 'exec_command', input: { cmd: 'ls' } } }], { stopReason: 'tool_use' }) }]);
+  mockUpstreamSequence(t, [
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: claudeStream(
+        [{ start: { type: 'tool_use', id: 'toolu_start', name: 'exec_command', input: { cmd: 'ls' } } }],
+        { stopReason: 'tool_use' },
+      ),
+    },
+  ]);
   const events = parseSse((await exchangeRaw(claudeRequest('List.'))).rawBody);
   const call = events.find(event => event.type === 'response.output_item.done').item;
   assert.equal(call.arguments, '{"cmd":"ls"}');
@@ -3478,13 +4997,28 @@ test('requests too large to send compact the thread, and OpenRouter refusals end
   assert.equal(oversized.headers['x-codex-router-diagnostic'], 'router-request-too-large');
   assert.equal(parseSse(oversized.rawBody).at(-1).response.error.code, 'context_length_exceeded');
   mockUpstreamSequence(t, [
-    { status: 413, body: JSON.stringify({ type: 'error', error: { type: 'request_too_large', message: 'Request exceeds the maximum allowed number of bytes.' } }) },
-    { status: 400, body: JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'prompt is too long: 1000001 tokens > 1000000 maximum' } }) },
+    {
+      status: 413,
+      body: JSON.stringify({
+        type: 'error',
+        error: { type: 'request_too_large', message: 'Request exceeds the maximum allowed number of bytes.' },
+      }),
+    },
+    {
+      status: 400,
+      body: JSON.stringify({
+        type: 'error',
+        error: { type: 'invalid_request_error', message: 'prompt is too long: 1000001 tokens > 1000000 maximum' },
+      }),
+    },
     { status: 413, body: JSON.stringify({ error: { message: 'Payload too large' } }) },
     { status: 401, body: JSON.stringify({ error: { code: 401, message: 'User not found.' } }) },
   ]);
-  for (const [body, diagnostic] of [[claudeRequest('Go.'), 'anthropic-context-overflow'], [claudeRequest('Go.'), 'anthropic-context-overflow'],
-    [JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Go.' }), 'openrouter-context-overflow']]) {
+  for (const [body, diagnostic] of [
+    [claudeRequest('Go.'), 'anthropic-context-overflow'],
+    [claudeRequest('Go.'), 'anthropic-context-overflow'],
+    [JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Go.' }), 'openrouter-context-overflow'],
+  ]) {
     const result = await exchangeRaw(body);
     assert.equal(result.status, 200);
     assert.equal(result.headers['x-codex-router-diagnostic'], diagnostic);
@@ -3495,8 +5029,10 @@ test('requests too large to send compact the thread, and OpenRouter refusals end
   const refused = await exchangeRaw(JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Go.' }));
   assert.equal(refused.status, 200);
   assert.equal(refused.headers['x-codex-router-diagnostic'], 'openrouter-request-refused');
-  assert.match(parseSse(refused.rawBody).find(event => event.type === 'response.output_item.done').item.content[0].text,
-    /OpenRouter refused this request \(HTTP 401\)/);
+  assert.match(
+    parseSse(refused.rawBody).find(event => event.type === 'response.output_item.done').item.content[0].text,
+    /OpenRouter refused this request \(HTTP 401\)/,
+  );
 });
 
 test('a search a thread keeps replaying keeps its results past 30 days', async t => {
@@ -3504,7 +5040,8 @@ test('a search a thread keeps replaying keeps its results past 30 days', async t
     { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() },
     webSearchResult(200),
     { status: 200, contentType: 'text/event-stream', body: continuationResponse },
-    { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() }, webSearchResult(200),
+    { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() },
+    webSearchResult(200),
     { status: 200, contentType: 'text/event-stream', body: continuationResponse },
     { status: 200, body: JSON.stringify({ id: 'resp_replay', output: [] }) },
     { status: 200, body: JSON.stringify({ id: 'resp_replay', output: [] }) },
@@ -3512,10 +5049,23 @@ test('a search a thread keeps replaying keeps its results past 30 days', async t
   const session = inClaudeSession('search-replayed');
   await exchangeRaw(searchRequest(), session);
   const replay = async () => {
-    await exchange(JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: [
-      { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'How many?' }] },
-      { type: 'web_search_call', id: 'call_search', status: 'completed', action: { type: 'search', query: 'openai codex contributors' } },
-      answer, { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Thanks.' }] }] }), session);
+    await exchange(
+      JSON.stringify({
+        model: 'deepseek/deepseek-v4.1-flash-1017',
+        input: [
+          { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'How many?' }] },
+          {
+            type: 'web_search_call',
+            id: 'call_search',
+            status: 'completed',
+            action: { type: 'search', query: 'openai codex contributors' },
+          },
+          answer,
+          { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Thanks.' }] },
+        ],
+      }),
+      session,
+    );
     return forwarded.at(-1).body.input.find(item => item.type === 'function_call_output').output;
   };
   // Each replay restarts the result's 30 days, so a thread active for two months still sees what it found.
@@ -3524,8 +5074,9 @@ test('a search a thread keeps replaying keeps its results past 30 days', async t
   await exchangeRaw(searchRequest(), inClaudeSession('search-fresh'));
   assert.match(await replay(), /688 contributors/);
   // The renewal is saved at once, so a restart keeps it.
-  const saved = Object.entries(JSON.parse(readFileSync(join(routerHome, 'web-search-results.json'), 'utf8')))
-    .find(([key]) => key.includes('search-replayed'))[1];
+  const saved = Object.entries(JSON.parse(readFileSync(join(routerHome, 'web-search-results.json'), 'utf8'))).find(
+    ([key]) => key.includes('search-replayed'),
+  )[1];
   assert.equal(saved.at, Date.now());
   t.mock.timers.setTime(Date.now() + 29 * dayMs);
   assert.match(await replay(), /688 contributors/);
@@ -3549,7 +5100,16 @@ test('after a native OpenAI or Claude model, OpenRouter requests go only to endp
 
   // When every endpoint the account allows collects data, Codex gets a diagnostic, not a retried 404.
   mockUpstreamSequence(t, [
-    { status: 404, body: JSON.stringify({ error: { code: 404, message: '0 endpoints out of 39 requested are available matching your guardrail restrictions and data policy.' } }) },
+    {
+      status: 404,
+      body: JSON.stringify({
+        error: {
+          code: 404,
+          message:
+            '0 endpoints out of 39 requested are available matching your guardrail restrictions and data policy.',
+        },
+      }),
+    },
     { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() },
     webSearchResult(200),
     { status: 200, contentType: 'text/event-stream', body: continuationResponse },
@@ -3557,196 +5117,462 @@ test('after a native OpenAI or Claude model, OpenRouter requests go only to endp
   const refused = await exchangeRaw(JSON.stringify(deepseek), inClaudeSession('policy-claude'));
   assert.equal(refused.status, 200);
   assert.equal(refused.headers['x-codex-router-diagnostic'], 'openrouter-data-policy');
-  assert.match(parseSse(refused.rawBody).find(event => event.type === 'response.output_item.done').item.content[0].text,
-    /go only to endpoints that do not collect data/);
+  assert.match(
+    parseSse(refused.rawBody).find(event => event.type === 'response.output_item.done').item.content[0].text,
+    /go only to endpoints that do not collect data/,
+  );
   // The router's own search, which carries a query from the session, follows the same policy.
   await exchangeRaw(searchRequest(), inClaudeSession('policy-claude'));
-  const search = forwarded.find(request => Array.isArray(request.body?.plugins) && request.body.input?.[0]?.content?.[0]?.text?.startsWith('Search the web')
-    && forwarded.indexOf(request) >= forwarded.length - 3);
+  const search = forwarded.find(
+    request =>
+      Array.isArray(request.body?.plugins) &&
+      request.body.input?.[0]?.content?.[0]?.text?.startsWith('Search the web') &&
+      forwarded.indexOf(request) >= forwarded.length - 3,
+  );
   assert.deepEqual(search.body.provider, { data_collection: 'deny' });
 });
 
 test('a model the OpenRouter guardrails block is reported as blocked, not as a data policy a new thread would lift', async t => {
-  const refusal = (reasons, endpoints) => ({ status: 404, body: JSON.stringify({ error: { code: 404,
-    message: '0 endpoints out of 5 requested are available matching your guardrail restrictions and data policy.',
-    metadata: { input_endpoint_count: endpoints, ineligibility_reasons: reasons } } }) });
+  const refusal = (reasons, endpoints) => ({
+    status: 404,
+    body: JSON.stringify({
+      error: {
+        code: 404,
+        message: '0 endpoints out of 5 requested are available matching your guardrail restrictions and data policy.',
+        metadata: { input_endpoint_count: endpoints, ineligibility_reasons: reasons },
+      },
+    }),
+  });
   const model = { reason: 'model-ignored-by-guardrail', endpoint_count: 5 };
   const provider = { reason: 'provider-not-allowed-by-guardrail', endpoint_count: 5 };
   const deny = { 'x-codex-router-data-policy': 'deny' };
   const cases = [
-    [[provider, model], deny, 'openrouter-request-refused', /guardrails block this model/, { dataPolicy: false, modelBlocked: true }],
-    [[model], {}, 'openrouter-request-refused', /guardrails block this model/, { dataPolicy: false, modelBlocked: true }],
+    [
+      [provider, model],
+      deny,
+      'openrouter-request-refused',
+      /guardrails block this model/,
+      { dataPolicy: false, modelBlocked: true },
+    ],
+    [
+      [model],
+      {},
+      'openrouter-request-refused',
+      /guardrails block this model/,
+      { dataPolicy: false, modelBlocked: true },
+    ],
     // The deny can be what left out the endpoints these guardrails allow, so a new thread can still help.
     [[provider], deny, 'openrouter-data-policy', /do not collect data/, { dataPolicy: true, modelBlocked: false }],
-    [[{ ...model, endpoint_count: 4 }], deny, 'openrouter-data-policy', /do not collect data/, { dataPolicy: true, modelBlocked: false }],
+    [
+      [{ ...model, endpoint_count: 4 }],
+      deny,
+      'openrouter-data-policy',
+      /do not collect data/,
+      { dataPolicy: true, modelBlocked: false },
+    ],
     // Without both counts, nothing says that the guardrail covers every endpoint.
-    [[{ reason: model.reason }], deny, 'openrouter-data-policy', /do not collect data/, { dataPolicy: true, modelBlocked: false }, undefined],
+    [
+      [{ reason: model.reason }],
+      deny,
+      'openrouter-data-policy',
+      /do not collect data/,
+      { dataPolicy: true, modelBlocked: false },
+      undefined,
+    ],
   ];
-  mockUpstreamSequence(t, cases.map(([reasons, , , , , endpoints = reasons.at(-1).endpoint_count && 5]) => refusal(reasons, endpoints)));
+  mockUpstreamSequence(
+    t,
+    cases.map(([reasons, , , , , endpoints = reasons.at(-1).endpoint_count && 5]) => refusal(reasons, endpoints)),
+  );
   for (const [, headers, name, text, logged] of cases) {
-    const refused = await exchangeRaw(JSON.stringify({ model: 'openrouter/vendor/model', stream: true, input: 'Hello' }), headers);
+    const refused = await exchangeRaw(
+      JSON.stringify({ model: 'openrouter/vendor/model', stream: true, input: 'Hello' }),
+      headers,
+    );
     assert.equal(refused.status, 200);
     assert.equal(refused.headers['x-codex-router-diagnostic'], name);
-    assert.match(parseSse(refused.rawBody).find(event => event.type === 'response.output_item.done').item.content[0].text, text);
+    assert.match(
+      parseSse(refused.rawBody).find(event => event.type === 'response.output_item.done').item.content[0].text,
+      text,
+    );
     const { dataPolicy, modelBlocked } = parsedLogEntries().findLast(entry => entry.event === 'openrouter.refused');
     assert.deepEqual({ dataPolicy, modelBlocked }, logged);
   }
 });
 
-test('a protected session\'s data policy holds against a caller\'s own provider settings', async () => {
+test("a protected session's data policy holds against a caller's own provider settings", async () => {
   await send({ model: 'openrouter/anthropic/claude-sonnet-5.5', input: 'Hello' }, inClaudeSession('policy-caller'));
-  const overridden = await send({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello',
-    provider: { order: ['deepseek'], data_collection: 'allow' } }, inClaudeSession('policy-caller'));
+  const overridden = await send(
+    {
+      model: 'deepseek/deepseek-v4.1-flash-1017',
+      input: 'Hello',
+      provider: { order: ['deepseek'], data_collection: 'allow' },
+    },
+    inClaudeSession('policy-caller'),
+  );
   assert.deepEqual(overridden.body.provider, { order: ['deepseek'], data_collection: 'deny' });
   // A stricter policy from the caller is kept in any session.
-  const strict = await send({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello',
-    provider: { data_collection: 'deny' } }, inClaudeSession('policy-caller-open'));
+  const strict = await send(
+    { model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello', provider: { data_collection: 'deny' } },
+    inClaudeSession('policy-caller-open'),
+  );
   assert.deepEqual(strict.body.provider, { data_collection: 'deny' });
 });
 
-test('the router\'s search request follows the model\'s configured endpoint order', async t => {
+test("the router's search request follows the model's configured endpoint order", async t => {
   mockUpstreamSequence(t, [
     { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() },
     webSearchResult(200),
     { status: 200, contentType: 'text/event-stream', body: continuationResponse },
   ]);
-  await exchangeRaw(JSON.stringify({ model: 'openrouter/vendor/pinned', input: 'Find it.', stream: true, tools: [{ type: 'web_search' }] }));
+  await exchangeRaw(
+    JSON.stringify({
+      model: 'openrouter/vendor/pinned',
+      input: 'Find it.',
+      stream: true,
+      tools: [{ type: 'web_search' }],
+    }),
+  );
   const search = forwarded.at(-2);
   assert.ok(Array.isArray(search.body.plugins));
   assert.deepEqual(search.body.provider, { order: ['google-vertex/us', 'google-ai-studio'] });
 });
 
-test('a restored search keeps its step as the model saw it: continued alone, or beside the step\'s other calls', async t => {
-  const exec = { type: 'function_call', id: 'fc_exec', call_id: 'call_exec', name: 'exec_command', arguments: '{}', status: 'completed' };
+test("a restored search keeps its step as the model saw it: continued alone, or beside the step's other calls", async t => {
+  const exec = {
+    type: 'function_call',
+    id: 'fc_exec',
+    call_id: 'call_exec',
+    name: 'exec_command',
+    arguments: '{}',
+    status: 'completed',
+  };
   mockUpstreamSequence(t, [
     // A step with a search and another call: Codex runs the call, nothing continues.
-    { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse(exec) }, webSearchResult(200),
+    { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse(exec) },
+    webSearchResult(200),
     { status: 200, body: JSON.stringify({ id: 'resp_next', output: [] }) },
     // A step of searches alone continues with their results.
-    { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() }, webSearchResult(200),
+    { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() },
+    webSearchResult(200),
     { status: 200, contentType: 'text/event-stream', body: continuationResponse },
     { status: 200, body: JSON.stringify({ id: 'resp_next', output: [] }) },
   ]);
   const reasoning = id => ({ type: 'reasoning', id, summary: [], content: [{ type: 'reasoning_text', text: id }] });
-  const search = { type: 'web_search_call', id: 'call_search', status: 'completed', action: { type: 'search', query: 'q' } };
-  const later = (session, items) => send({ model: 'deepseek/deepseek-v4.1-flash-1017', tools: [{ type: 'web_search' }],
-    input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Check.' }] }, ...items] }, session);
+  const search = {
+    type: 'web_search_call',
+    id: 'call_search',
+    status: 'completed',
+    action: { type: 'search', query: 'q' },
+  };
+  const later = (session, items) =>
+    send(
+      {
+        model: 'deepseek/deepseek-v4.1-flash-1017',
+        tools: [{ type: 'web_search' }],
+        input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Check.' }] }, ...items],
+      },
+      session,
+    );
   const order = upstream => upstream.body.input.slice(1).map(item => `${item.type}:${item.call_id ?? item.id}`);
 
   const mixed = inClaudeSession('restore-mixed');
   await exchangeRaw(searchRequest(), mixed);
-  assert.deepEqual(order(await later(mixed, [reasoning('rs_one'), search, reasoning('rs_two'), exec,
-    { type: 'function_call_output', call_id: 'call_exec', output: 'ok' }])), [
-    'reasoning:rs_one', 'function_call:call_search', 'reasoning:rs_two', 'function_call:call_exec',
-    'function_call_output:call_search', 'function_call_output:call_exec']);
+  assert.deepEqual(
+    order(
+      await later(mixed, [
+        reasoning('rs_one'),
+        search,
+        reasoning('rs_two'),
+        exec,
+        { type: 'function_call_output', call_id: 'call_exec', output: 'ok' },
+      ]),
+    ),
+    [
+      'reasoning:rs_one',
+      'function_call:call_search',
+      'reasoning:rs_two',
+      'function_call:call_exec',
+      'function_call_output:call_search',
+      'function_call_output:call_exec',
+    ],
+  );
 
   const alone = inClaudeSession('restore-alone');
   await exchangeRaw(searchRequest(), alone);
-  assert.deepEqual(order(await later(alone, [search, reasoning('rs_next'), exec,
-    { type: 'function_call_output', call_id: 'call_exec', output: 'ok' }])), [
-    'function_call:call_search', 'function_call_output:call_search', 'reasoning:rs_next', 'function_call:call_exec',
-    'function_call_output:call_exec']);
+  assert.deepEqual(
+    order(
+      await later(alone, [
+        search,
+        reasoning('rs_next'),
+        exec,
+        { type: 'function_call_output', call_id: 'call_exec', output: 'ok' },
+      ]),
+    ),
+    [
+      'function_call:call_search',
+      'function_call_output:call_search',
+      'reasoning:rs_next',
+      'function_call:call_exec',
+      'function_call_output:call_exec',
+    ],
+  );
 });
 
-test('a restored search step keeps its rounds: one after another, text between a round\'s calls, and a later call Codex ran', async t => {
-  const call = (id, query) => ({ type: 'function_call', id: `fc_${id}`, call_id: id, name: 'web_search', arguments: JSON.stringify({ query }), status: 'completed' });
-  const text = (id, words) => ({ type: 'message', id, role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: words, annotations: [] }] });
-  const exec = { type: 'function_call', id: 'fc_exec_later', call_id: 'call_exec_later', name: 'exec_command', arguments: '{}', status: 'completed' };
+test("a restored search step keeps its rounds: one after another, text between a round's calls, and a later call Codex ran", async t => {
+  const call = (id, query) => ({
+    type: 'function_call',
+    id: `fc_${id}`,
+    call_id: id,
+    name: 'web_search',
+    arguments: JSON.stringify({ query }),
+    status: 'completed',
+  });
+  const text = (id, words) => ({
+    type: 'message',
+    id,
+    role: 'assistant',
+    status: 'completed',
+    content: [{ type: 'output_text', text: words, annotations: [] }],
+  });
+  const exec = {
+    type: 'function_call',
+    id: 'fc_exec_later',
+    call_id: 'call_exec_later',
+    name: 'exec_command',
+    arguments: '{}',
+    status: 'completed',
+  };
   const next = { status: 200, body: JSON.stringify({ id: 'resp_next', output: [] }) };
   mockUpstreamSequence(t, [
     // Two rounds of one search each, then the answer.
-    searchCallsResponse('resp_round_one', [call('call_r1', 'one')]), webSearchResult(200),
-    searchCallsResponse('resp_round_two', [call('call_r2', 'two')]), webSearchResult(200),
-    { status: 200, contentType: 'text/event-stream', body: continuationResponse }, next,
+    searchCallsResponse('resp_round_one', [call('call_r1', 'one')]),
+    webSearchResult(200),
+    searchCallsResponse('resp_round_two', [call('call_r2', 'two')]),
+    webSearchResult(200),
+    { status: 200, contentType: 'text/event-stream', body: continuationResponse },
+    next,
     // One round with text between its calls.
-    searchCallsResponse('resp_between', [text('msg_first', 'First.'), call('call_i0', 'a'), text('msg_then', 'Then.'), call('call_i1', 'b')]),
-    webSearchResult(200), webSearchResult(200), { status: 200, contentType: 'text/event-stream', body: continuationResponse }, next,
+    searchCallsResponse('resp_between', [
+      text('msg_first', 'First.'),
+      call('call_i0', 'a'),
+      text('msg_then', 'Then.'),
+      call('call_i1', 'b'),
+    ]),
+    webSearchResult(200),
+    webSearchResult(200),
+    { status: 200, contentType: 'text/event-stream', body: continuationResponse },
+    next,
     // A round of searches, then a round with a call Codex runs.
-    searchCallsResponse('resp_search_then_call', [call('call_c1', 'c')]), webSearchResult(200), searchCallsResponse('resp_exec', [exec]), next,
+    searchCallsResponse('resp_search_then_call', [call('call_c1', 'c')]),
+    webSearchResult(200),
+    searchCallsResponse('resp_exec', [exec]),
+    next,
   ]);
   const user = words => ({ type: 'message', role: 'user', content: [{ type: 'input_text', text: words }] });
-  const order = upstream => upstream.body.input.slice(1).map(item => `${item.type}:${item.call_id ?? item.id ?? item.role}`);
+  const order = upstream =>
+    upstream.body.input.slice(1).map(item => `${item.type}:${item.call_id ?? item.id ?? item.role}`);
   const replay = async (session, after = []) => {
     const headers = { 'session-id': session };
     const final = parseSse((await exchangeRaw(searchRequest([user('Check.')]), headers)).rawBody).at(-1);
-    return order(await send({ model: 'deepseek/deepseek-v4.1-flash-1017', tools: [{ type: 'web_search' }],
-      input: [user('Check.'), ...final.response.output, ...after] }, headers));
+    return order(
+      await send(
+        {
+          model: 'deepseek/deepseek-v4.1-flash-1017',
+          tools: [{ type: 'web_search' }],
+          input: [user('Check.'), ...final.response.output, ...after],
+        },
+        headers,
+      ),
+    );
   };
-  assert.deepEqual(await replay('rounds-in-order', [user('More?')]), ['function_call:call_r1', 'function_call_output:call_r1',
-    'function_call:call_r2', 'function_call_output:call_r2', 'message:msg_answer', 'message:user']);
-  assert.deepEqual(await replay('text-between-calls', [user('More?')]), ['message:msg_first', 'function_call:call_i0', 'message:msg_then',
-    'function_call:call_i1', 'function_call_output:call_i0', 'function_call_output:call_i1', 'message:msg_answer', 'message:user']);
-  assert.deepEqual(await replay('search-then-call', [{ type: 'function_call_output', call_id: 'call_exec_later', output: 'ok' }]), [
-    'function_call:call_c1', 'function_call_output:call_c1', 'function_call:call_exec_later', 'function_call_output:call_exec_later']);
+  assert.deepEqual(await replay('rounds-in-order', [user('More?')]), [
+    'function_call:call_r1',
+    'function_call_output:call_r1',
+    'function_call:call_r2',
+    'function_call_output:call_r2',
+    'message:msg_answer',
+    'message:user',
+  ]);
+  assert.deepEqual(await replay('text-between-calls', [user('More?')]), [
+    'message:msg_first',
+    'function_call:call_i0',
+    'message:msg_then',
+    'function_call:call_i1',
+    'function_call_output:call_i0',
+    'function_call_output:call_i1',
+    'message:msg_answer',
+    'message:user',
+  ]);
+  assert.deepEqual(
+    await replay('search-then-call', [{ type: 'function_call_output', call_id: 'call_exec_later', output: 'ok' }]),
+    [
+      'function_call:call_c1',
+      'function_call_output:call_c1',
+      'function_call:call_exec_later',
+      'function_call_output:call_exec_later',
+    ],
+  );
 });
 
-test('on Claude\'s direct route, a restored search step extends the messages of its last round: rounds in order, thinking between calls', async t => {
-  const tool = (id, query) => ({ start: { type: 'tool_use', id, name: 'web_search', input: {} },
-    deltas: [{ type: 'input_json_delta', partial_json: JSON.stringify({ query }) }] });
-  const thinking = { start: { type: 'thinking', thinking: '' },
-    deltas: [{ type: 'thinking_delta', thinking: 'One more source.' }, { type: 'signature_delta', signature: 'sig-between' }] };
-  const stream = (blocks, stopReason) => ({ status: 200, contentType: 'text/event-stream', body: claudeStream(blocks, stopReason ? { stopReason } : {}) });
+test("on Claude's direct route, a restored search step extends the messages of its last round: rounds in order, thinking between calls", async t => {
+  const tool = (id, query) => ({
+    start: { type: 'tool_use', id, name: 'web_search', input: {} },
+    deltas: [{ type: 'input_json_delta', partial_json: JSON.stringify({ query }) }],
+  });
+  const thinking = {
+    start: { type: 'thinking', thinking: '' },
+    deltas: [
+      { type: 'thinking_delta', thinking: 'One more source.' },
+      { type: 'signature_delta', signature: 'sig-between' },
+    ],
+  };
+  const stream = (blocks, stopReason) => ({
+    status: 200,
+    contentType: 'text/event-stream',
+    body: claudeStream(blocks, stopReason ? { stopReason } : {}),
+  });
   const says = words => stream([{ start: { type: 'text', text: '' }, deltas: [{ type: 'text_delta', text: words }] }]);
   mockUpstreamSequence(t, [
-    stream([tool('toolu_r1', 'one')], 'tool_use'), webSearchResult(200), stream([tool('toolu_r2', 'two')], 'tool_use'), webSearchResult(200),
-    says('From both.'), says('Welcome.'),
-    stream([tool('toolu_i0', 'a'), thinking, tool('toolu_i1', 'b')], 'tool_use'), webSearchResult(200), webSearchResult(200),
-    says('From both.'), says('Welcome.'),
+    stream([tool('toolu_r1', 'one')], 'tool_use'),
+    webSearchResult(200),
+    stream([tool('toolu_r2', 'two')], 'tool_use'),
+    webSearchResult(200),
+    says('From both.'),
+    says('Welcome.'),
+    stream([tool('toolu_i0', 'a'), thinking, tool('toolu_i1', 'b')], 'tool_use'),
+    webSearchResult(200),
+    webSearchResult(200),
+    says('From both.'),
+    says('Welcome.'),
   ]);
   const question = { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Question.' }] };
   const thanks = { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Thanks.' }] };
   for (const session of ['claude-rounds-in-order', 'claude-thinking-between']) {
     const headers = inClaudeSession(session);
-    const final = parseSse((await exchangeRaw(claudeRequest([question], { tools: [{ type: 'web_search' }] }), headers)).rawBody).at(-1);
+    const final = parseSse(
+      (await exchangeRaw(claudeRequest([question], { tools: [{ type: 'web_search' }] }), headers)).rawBody,
+    ).at(-1);
     const lastRound = forwarded.at(-1).body.messages;
-    await exchangeRaw(claudeRequest([question, ...final.response.output, thanks], { tools: [{ type: 'web_search' }] }), headers);
+    await exchangeRaw(
+      claudeRequest([question, ...final.response.output, thanks], { tools: [{ type: 'web_search' }] }),
+      headers,
+    );
     assert.deepEqual(forwarded.at(-1).body.messages.slice(0, lastRound.length), lastRound, session);
   }
 });
 
-test('the router\'s search never takes over a caller\'s own tool named web_search', async t => {
+test("the router's search never takes over a caller's own tool named web_search", async t => {
   // A caller that declares its own top-level web_search keeps it, declared once.
   const own = { type: 'function', name: 'web_search', description: 'Search the docs.', parameters: { type: 'object' } };
-  const upstream = await send({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Find it.', tools: [own, { type: 'web_search' }] });
-  assert.deepEqual(upstream.body.tools.filter(tool => tool.name === 'web_search'), [own]);
+  const upstream = await send({
+    model: 'deepseek/deepseek-v4.1-flash-1017',
+    input: 'Find it.',
+    tools: [own, { type: 'web_search' }],
+  });
+  assert.deepEqual(
+    upstream.body.tools.filter(tool => tool.name === 'web_search'),
+    [own],
+  );
   // A grouped tool named web_search reaches Codex as the caller's call, not as the router's search.
-  const grouped = { type: 'function_call', id: 'fc_docs', call_id: 'call_docs', name: 'web_search', namespace: 'docs', arguments: '{"query":"x"}', status: 'completed' };
-  mockUpstreamSequence(t, [{ status: 200, contentType: 'text/event-stream', body: sse([
-    { type: 'response.created', response: { id: 'resp_docs', status: 'in_progress', output: [] } },
-    { type: 'response.output_item.added', output_index: 0, item: { ...grouped, arguments: '' } },
-    { type: 'response.output_item.done', output_index: 0, item: grouped },
-    { type: 'response.completed', response: { id: 'resp_docs', status: 'completed', output: [grouped] } }]) }]);
+  const grouped = {
+    type: 'function_call',
+    id: 'fc_docs',
+    call_id: 'call_docs',
+    name: 'web_search',
+    namespace: 'docs',
+    arguments: '{"query":"x"}',
+    status: 'completed',
+  };
+  mockUpstreamSequence(t, [
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: sse([
+        { type: 'response.created', response: { id: 'resp_docs', status: 'in_progress', output: [] } },
+        { type: 'response.output_item.added', output_index: 0, item: { ...grouped, arguments: '' } },
+        { type: 'response.output_item.done', output_index: 0, item: grouped },
+        { type: 'response.completed', response: { id: 'resp_docs', status: 'completed', output: [grouped] } },
+      ]),
+    },
+  ]);
   const before = forwarded.length;
   const events = parseSse((await exchangeRaw(searchRequest())).rawBody);
   assert.equal(forwarded.length, before + 1);
-  assert.deepEqual(events.filter(event => event.type === 'response.output_item.done').map(event => `${event.item.type}:${event.item.namespace}`),
-    ['function_call:docs']);
+  assert.deepEqual(
+    events
+      .filter(event => event.type === 'response.output_item.done')
+      .map(event => `${event.item.type}:${event.item.namespace}`),
+    ['function_call:docs'],
+  );
 });
 
-test('a caller\'s web_search in the functions group keeps the name, as a top-level one does', async t => {
+test("a caller's web_search in the functions group keeps the name, as a top-level one does", async t => {
   // Codex treats the `functions` namespace as none.
-  const own = { type: 'namespace', name: 'functions', tools: [{ type: 'function', name: 'web_search', parameters: { type: 'object' } }] };
-  const call = { type: 'function_call', id: 'fc_own', call_id: 'call_own', name: 'web_search', namespace: 'functions', arguments: '{"query":"x"}', status: 'completed' };
-  mockUpstreamSequence(t, [{ status: 200, contentType: 'text/event-stream', body: sse([
-    { type: 'response.created', response: { id: 'resp_own', status: 'in_progress', output: [] } },
-    { type: 'response.output_item.added', output_index: 0, item: { ...call, arguments: '' } },
-    { type: 'response.output_item.done', output_index: 0, item: call },
-    { type: 'response.completed', response: { id: 'resp_own', status: 'completed', output: [call] } }]) }]);
+  const own = {
+    type: 'namespace',
+    name: 'functions',
+    tools: [{ type: 'function', name: 'web_search', parameters: { type: 'object' } }],
+  };
+  const call = {
+    type: 'function_call',
+    id: 'fc_own',
+    call_id: 'call_own',
+    name: 'web_search',
+    namespace: 'functions',
+    arguments: '{"query":"x"}',
+    status: 'completed',
+  };
+  mockUpstreamSequence(t, [
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: sse([
+        { type: 'response.created', response: { id: 'resp_own', status: 'in_progress', output: [] } },
+        { type: 'response.output_item.added', output_index: 0, item: { ...call, arguments: '' } },
+        { type: 'response.output_item.done', output_index: 0, item: call },
+        { type: 'response.completed', response: { id: 'resp_own', status: 'completed', output: [call] } },
+      ]),
+    },
+  ]);
   const before = forwarded.length;
-  const result = await exchangeRaw(JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Find it.', stream: true,
-    tools: [own, { type: 'web_search' }] }));
+  const result = await exchangeRaw(
+    JSON.stringify({
+      model: 'deepseek/deepseek-v4.1-flash-1017',
+      input: 'Find it.',
+      stream: true,
+      tools: [own, { type: 'web_search' }],
+    }),
+  );
   assert.equal(forwarded.length, before + 1);
   assert.deepEqual(forwarded.at(-1).body.tools, [own]);
-  assert.deepEqual(parseSse(result.rawBody).filter(event => event.type === 'response.output_item.done').map(event => event.item), [call]);
+  assert.deepEqual(
+    parseSse(result.rawBody)
+      .filter(event => event.type === 'response.output_item.done')
+      .map(event => event.item),
+    [call],
+  );
 });
 
-test('Claude\'s Messages translation of a parallel tool round grows linearly with its calls', async () => {
+test("Claude's Messages translation of a parallel tool round grows linearly with its calls", async () => {
   const { messagesRequest } = await import('../router/anthropic.mjs');
-  const round = count => ({ model: 'claude-sonnet-5-5', input: [
-    { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Run the checks.' }] },
-    ...Array.from({ length: count }, (_, index) => ({ type: 'function_call', call_id: `call_${index}`, name: 'lookup', arguments: '{}' })),
-    ...Array.from({ length: count }, (_, index) => ({ type: 'function_call_output', call_id: `call_${index}`, output: `result ${index}` })),
-  ] });
+  const round = count => ({
+    model: 'claude-sonnet-5-5',
+    input: [
+      { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Run the checks.' }] },
+      ...Array.from({ length: count }, (_, index) => ({
+        type: 'function_call',
+        call_id: `call_${index}`,
+        name: 'lookup',
+        arguments: '{}',
+      })),
+      ...Array.from({ length: count }, (_, index) => ({
+        type: 'function_call_output',
+        call_id: `call_${index}`,
+        output: `result ${index}`,
+      })),
+    ],
+  });
   // Count the elements array scans inspect while translating.
   const scans = count => {
     const originals = { includes: Array.prototype.includes, indexOf: Array.prototype.indexOf };
@@ -3775,11 +5601,19 @@ test('Claude keeps tool names apart and an earlier tool result as it first saw i
   const names = body.tools.map(entry => entry.name);
   assert.equal(new Set(names).size, 2);
   assert.ok(names.includes('a_b'));
-  const step = [{ role: 'user', content: 'Go.' }, { type: 'function_call', call_id: 'toolu_dup', name: 'exec_command', arguments: '{}' },
-    { type: 'function_call_output', call_id: 'toolu_dup', output: 'first result' }];
+  const step = [
+    { role: 'user', content: 'Go.' },
+    { type: 'function_call', call_id: 'toolu_dup', name: 'exec_command', arguments: '{}' },
+    { type: 'function_call_output', call_id: 'toolu_dup', output: 'first result' },
+  ];
   const before = (await send(JSON.parse(claudeRequest(step)))).body.messages;
-  const after = (await send(JSON.parse(claudeRequest([...step,
-    { type: 'function_call_output', call_id: 'toolu_dup', output: 'replacement result' }])))).body.messages;
+  const after = (
+    await send(
+      JSON.parse(
+        claudeRequest([...step, { type: 'function_call_output', call_id: 'toolu_dup', output: 'replacement result' }]),
+      ),
+    )
+  ).body.messages;
   assert.deepEqual(after.slice(0, before.length), before);
 });
 
@@ -3790,11 +5624,23 @@ async function scannedWhile(run) {
   const test = RegExp.prototype.test;
   const indexOf = String.prototype.indexOf;
   const slice = String.prototype.slice;
-  String.prototype.split = function counted(...args) { scanned += this.length; return split.apply(this, args); };
-  RegExp.prototype.test = function counted(text) { scanned += String(text).length; return test.call(this, text); };
-  String.prototype.indexOf = function counted(...args) { scanned += this.length; return indexOf.apply(this, args); };
+  String.prototype.split = function counted(...args) {
+    scanned += this.length;
+    return split.apply(this, args);
+  };
+  RegExp.prototype.test = function counted(text) {
+    scanned += String(text).length;
+    return test.call(this, text);
+  };
+  String.prototype.indexOf = function counted(...args) {
+    scanned += this.length;
+    return indexOf.apply(this, args);
+  };
   // A slice of a string built up chunk by chunk first copies the whole of it.
-  String.prototype.slice = function counted(...args) { scanned += this.length; return slice.apply(this, args); };
+  String.prototype.slice = function counted(...args) {
+    scanned += this.length;
+    return slice.apply(this, args);
+  };
   try {
     await run();
   } finally {
@@ -3807,29 +5653,57 @@ async function scannedWhile(run) {
 }
 
 test('a large streamed event that arrives in many chunks is scanned once, on either stream', async t => {
-  const chunked = (text, size = 1024) => Array.from({ length: Math.ceil(text.length / size) }, (_, index) => text.slice(index * size, (index + 1) * size));
-  const openrouterEvent = bytes => sse([{ type: 'response.output_text.delta', item_id: 'msg_big', output_index: 0, delta: 'x'.repeat(bytes) }]);
-  const claudeEvent = bytes => anthropicSse([{ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'x'.repeat(bytes) } }]);
+  const chunked = (text, size = 1024) =>
+    Array.from({ length: Math.ceil(text.length / size) }, (_, index) => text.slice(index * size, (index + 1) * size));
+  const openrouterEvent = bytes =>
+    sse([{ type: 'response.output_text.delta', item_id: 'msg_big', output_index: 0, delta: 'x'.repeat(bytes) }]);
+  const claudeEvent = bytes =>
+    anthropicSse([{ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'x'.repeat(bytes) } }]);
   const measure = async (bytes, claude) => {
-    mockUpstreamSequence(t, [{ status: 200, contentType: 'text/event-stream', chunks: chunked(claude ? claudeEvent(bytes) : openrouterEvent(bytes)) }]);
-    return scannedWhile(() => exchangeRaw(claude ? claudeRequest('Go.') : JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Go.' })));
+    mockUpstreamSequence(t, [
+      {
+        status: 200,
+        contentType: 'text/event-stream',
+        chunks: chunked(claude ? claudeEvent(bytes) : openrouterEvent(bytes)),
+      },
+    ]);
+    return scannedWhile(() =>
+      exchangeRaw(
+        claude ? claudeRequest('Go.') : JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Go.' }),
+      ),
+    );
   };
   for (const claude of [false, true]) {
     const small = await measure(128 * 1024, claude);
     const large = await measure(256 * 1024, claude);
-    assert.ok(large < small * 3, `${claude ? 'Claude' : 'OpenRouter'}: doubling the event took ${small} to ${large} scanned characters`);
+    assert.ok(
+      large < small * 3,
+      `${claude ? 'Claude' : 'OpenRouter'}: doubling the event took ${small} to ${large} scanned characters`,
+    );
   }
 });
 
 test('a refusal no retry can fix moves the request and its session to OpenRouter, and new sessions follow for an hour', async t => {
   mockUpstreamSequence(t, [
-    { status: 400, body: JSON.stringify({ type: 'error', error: { type: 'invalid_request_error',
-      message: 'Your credit balance is too low to access the Anthropic API.' } }) },
+    {
+      status: 400,
+      body: JSON.stringify({
+        type: 'error',
+        error: {
+          type: 'invalid_request_error',
+          message: 'Your credit balance is too low to access the Anthropic API.',
+        },
+      }),
+    },
     { status: 200, body: JSON.stringify({ id: 'resp_fallback', output: [] }) },
     { status: 200, body: JSON.stringify({ id: 'resp_next', output: [] }) },
   ]);
-  const history = [{ role: 'user', content: 'Go.' }, claudeThinking('Think.', 'sig-x'),
-    { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Went.' }] }, { role: 'user', content: 'Again.' }];
+  const history = [
+    { role: 'user', content: 'Go.' },
+    claudeThinking('Think.', 'sig-x'),
+    { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Went.' }] },
+    { role: 'user', content: 'Again.' },
+  ];
   const before = parsedLogEntries().length;
   const result = await exchange(claudeRequest(history), inClaudeSession('claude-fallback'));
   assert.equal(result.status, 200);
@@ -3840,7 +5714,9 @@ test('a refusal no retry can fix moves the request and its session to OpenRouter
   assert.equal(fallback.headers.authorization, 'Bearer test-openrouter-key');
   assert.deepEqual(fallback.body.cache_control, { type: 'ephemeral' });
   assert.ok(!fallback.body.input.some(item => item.type === 'reasoning'));
-  const log = parsedLogEntries().slice(before).find(entry => entry.event === 'anthropic.refused');
+  const log = parsedLogEntries()
+    .slice(before)
+    .find(entry => entry.event === 'anthropic.refused');
   assert.equal(log.reason, 'billing');
   assert.equal(log.fallback, true);
   const routes = JSON.parse(readFileSync(join(routerHome, 'claude-routes.json'), 'utf8'));
@@ -3854,36 +5730,68 @@ test('an Anthropic refusal on the step after a search moves the thread to OpenRo
   // The test before this one held new sessions on OpenRouter for an hour.
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 2 * 60 * 60 * 1000 });
   mockUpstreamSequence(t, [
-    { status: 200, contentType: 'text/event-stream', body: claudeStream([{ start: { type: 'tool_use', id: 'toolu_find', name: 'web_search', input: {} },
-      deltas: [{ type: 'input_json_delta', partial_json: '{"query":"openai codex contributors"}' }] }], { stopReason: 'tool_use' }) },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: claudeStream(
+        [
+          {
+            start: { type: 'tool_use', id: 'toolu_find', name: 'web_search', input: {} },
+            deltas: [{ type: 'input_json_delta', partial_json: '{"query":"openai codex contributors"}' }],
+          },
+        ],
+        { stopReason: 'tool_use' },
+      ),
+    },
     webSearchResult(200),
-    { status: 401, body: JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }) },
+    {
+      status: 401,
+      body: JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }),
+    },
     { status: 200, body: JSON.stringify({ id: 'resp_retry', output: [] }) },
   ]);
   const before = parsedLogEntries().length;
-  const result = await exchangeRaw(claudeRequest('How many contributors?', { tools: [{ type: 'web_search' }] }), inClaudeSession('continuation-refused'));
+  const result = await exchangeRaw(
+    claudeRequest('How many contributors?', { tools: [{ type: 'web_search' }] }),
+    inClaudeSession('continuation-refused'),
+  );
   const final = parseSse(result.rawBody).at(-1);
   assert.equal(final.type, 'response.failed');
   assert.equal(final.response.error.code, 'server_error');
   assert.match(final.response.error.message, /continues on OpenRouter/);
-  const log = parsedLogEntries().slice(before).find(entry => entry.event === 'anthropic.refused');
+  const log = parsedLogEntries()
+    .slice(before)
+    .find(entry => entry.event === 'anthropic.refused');
   assert.equal(log.continuation, true);
-  assert.equal(JSON.parse(readFileSync(join(routerHome, 'claude-routes.json'), 'utf8'))['continuation-refused'].route, 'openrouter');
+  assert.equal(
+    JSON.parse(readFileSync(join(routerHome, 'claude-routes.json'), 'utf8'))['continuation-refused'].route,
+    'openrouter',
+  );
   // Codex's retry of the step goes to OpenRouter.
   await exchange(claudeRequest('How many contributors?'), inClaudeSession('continuation-refused'));
   assert.equal(forwarded.at(-1).hostname, 'openrouter.ai');
 });
 
-test('a caller\'s cache breakpoint choice holds when a refusal moves the request to OpenRouter', async t => {
+test("a caller's cache breakpoint choice holds when a refusal moves the request to OpenRouter", async t => {
   // The tests before this one held new sessions on OpenRouter for an hour.
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 4 * 60 * 60 * 1000 });
   mockUpstreamSequence(t, [
-    { status: 400, body: JSON.stringify({ type: 'error', error: { type: 'invalid_request_error',
-      message: 'Your credit balance is too low to access the Anthropic API.' } }) },
+    {
+      status: 400,
+      body: JSON.stringify({
+        type: 'error',
+        error: {
+          type: 'invalid_request_error',
+          message: 'Your credit balance is too low to access the Anthropic API.',
+        },
+      }),
+    },
     { status: 200, body: JSON.stringify({ id: 'resp_fallback', output: [] }) },
   ]);
-  const result = await exchange(claudeRequest('Go.', { instructions: 'Shared rubric.' }),
-    { ...inClaudeSession('cache-mode-fallback'), 'x-codex-router-prompt-cache': 'instructions' });
+  const result = await exchange(claudeRequest('Go.', { instructions: 'Shared rubric.' }), {
+    ...inClaudeSession('cache-mode-fallback'),
+    'x-codex-router-prompt-cache': 'instructions',
+  });
   assert.equal(result.status, 200);
   const [refused, fallback] = forwarded.slice(-2);
   assert.equal(refused.hostname, 'api.anthropic.com');
@@ -3892,13 +5800,21 @@ test('a caller\'s cache breakpoint choice holds when a refusal moves the request
   assert.equal(fallback.body.cache_control, undefined);
 });
 
-test('X-Codex-Router-Fallback: none keeps a Claude request on Anthropic\'s API: a refusal ends it, and the hour\'s hold does not move it', async t => {
+test("X-Codex-Router-Fallback: none keeps a Claude request on Anthropic's API: a refusal ends it, and the hour's hold does not move it", async t => {
   // The tests before this one held new sessions on OpenRouter for an hour.
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 6 * 60 * 60 * 1000 });
-  const credits = { status: 400, body: JSON.stringify({ type: 'error', error: { type: 'invalid_request_error',
-    message: 'Your credit balance is too low to access the Anthropic API.' } }) };
-  const answered = () => ({ status: 200, contentType: 'text/event-stream', body: claudeStream([{ start: { type: 'text', text: '' },
-    deltas: [{ type: 'text_delta', text: 'OK' }] }]) });
+  const credits = {
+    status: 400,
+    body: JSON.stringify({
+      type: 'error',
+      error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' },
+    }),
+  };
+  const answered = () => ({
+    status: 200,
+    contentType: 'text/event-stream',
+    body: claudeStream([{ start: { type: 'text', text: '' }, deltas: [{ type: 'text_delta', text: 'OK' }] }]),
+  });
   mockUpstreamSequence(t, [
     credits,
     answered(),
@@ -3914,8 +5830,16 @@ test('X-Codex-Router-Fallback: none keeps a Claude request on Anthropic\'s API: 
   assert.equal(refused.body.error.reason, 'billing');
   assert.equal(forwarded.length, count + 1);
   assert.equal(forwarded.at(-1).hostname, 'api.anthropic.com');
-  assert.equal(parsedLogEntries().slice(before).find(entry => entry.event === 'anthropic.refused').fallback, false);
-  assert.equal(JSON.parse(readFileSync(join(routerHome, 'claude-routes.json'), 'utf8'))['pinned-refused'].route, 'anthropic');
+  assert.equal(
+    parsedLogEntries()
+      .slice(before)
+      .find(entry => entry.event === 'anthropic.refused').fallback,
+    false,
+  );
+  assert.equal(
+    JSON.parse(readFileSync(join(routerHome, 'claude-routes.json'), 'utf8'))['pinned-refused'].route,
+    'anthropic',
+  );
   // The refusal holds new sessions on OpenRouter for an hour, but not a request that asks to stay.
   const stayed = await exchangeRaw(claudeRequest('Judge.'), { ...pinned, 'x-codex-router-report': 'provider' });
   assert.equal(forwarded.at(-1).hostname, 'api.anthropic.com');
@@ -3930,23 +5854,42 @@ test('X-Codex-Router-Fallback: none keeps a Claude request on Anthropic\'s API: 
   assert.equal(conflict.body.error.code, 'route');
   assert.equal(forwarded.length, moved);
   // A thinking budget, which OpenRouter cannot express, never falls back either.
-  const budgeted = await exchange(JSON.stringify({ model: 'anthropic/claude-sonnet-4-6', stream: true, input: 'Judge.' }),
-    { 'x-codex-router-thinking-budget': '2048' });
+  const budgeted = await exchange(
+    JSON.stringify({ model: 'anthropic/claude-sonnet-4-6', stream: true, input: 'Judge.' }),
+    { 'x-codex-router-thinking-budget': '2048' },
+  );
   assert.equal(budgeted.status, 502);
   assert.equal(budgeted.body.error.code, 'anthropic_refused');
   assert.equal(forwarded.length, moved + 1);
 });
 
-test('with X-Codex-Router-Fallback: none, a refusal on the step after a search fails the response and leaves the thread on Anthropic\'s API', async t => {
+test("with X-Codex-Router-Fallback: none, a refusal on the step after a search fails the response and leaves the thread on Anthropic's API", async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 8 * 60 * 60 * 1000 });
   mockUpstreamSequence(t, [
-    { status: 200, contentType: 'text/event-stream', body: claudeStream([{ start: { type: 'tool_use', id: 'toolu_find', name: 'web_search', input: {} },
-      deltas: [{ type: 'input_json_delta', partial_json: '{"query":"openai codex contributors"}' }] }], { stopReason: 'tool_use' }) },
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: claudeStream(
+        [
+          {
+            start: { type: 'tool_use', id: 'toolu_find', name: 'web_search', input: {} },
+            deltas: [{ type: 'input_json_delta', partial_json: '{"query":"openai codex contributors"}' }],
+          },
+        ],
+        { stopReason: 'tool_use' },
+      ),
+    },
     webSearchResult(200),
-    { status: 401, body: JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }) },
+    {
+      status: 401,
+      body: JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }),
+    },
   ]);
-  const result = await exchangeRaw(claudeRequest('How many contributors?', { tools: [{ type: 'web_search' }] }),
-    { ...inClaudeSession('pinned-continuation'), 'x-codex-router-fallback': 'none', 'x-codex-router-report': 'provider' });
+  const result = await exchangeRaw(claudeRequest('How many contributors?', { tools: [{ type: 'web_search' }] }), {
+    ...inClaudeSession('pinned-continuation'),
+    'x-codex-router-fallback': 'none',
+    'x-codex-router-report': 'provider',
+  });
   const final = parseSse(result.rawBody).at(-1);
   assert.equal(final.type, 'response.failed');
   assert.equal(final.response.error.code, 'anthropic_refused');
@@ -3954,19 +5897,32 @@ test('with X-Codex-Router-Fallback: none, a refusal on the step after a search f
   assert.equal(final.response.provider, 'unknown');
   assert.equal(final.response.route, 'anthropic');
   assert.doesNotMatch(final.response.error.message, /continues on OpenRouter/);
-  assert.equal(JSON.parse(readFileSync(join(routerHome, 'claude-routes.json'), 'utf8'))['pinned-continuation'].route, 'anthropic');
+  assert.equal(
+    JSON.parse(readFileSync(join(routerHome, 'claude-routes.json'), 'utf8'))['pinned-continuation'].route,
+    'anthropic',
+  );
 });
 
 test('a refusal that moves a thinking-off request to OpenRouter sends it at effort low, and the report names no thinking', async t => {
   // The tests before this one held new sessions on OpenRouter for an hour.
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 10 * 60 * 60 * 1000 });
   mockUpstreamSequence(t, [
-    { status: 400, body: JSON.stringify({ type: 'error', error: { type: 'invalid_request_error',
-      message: 'Your credit balance is too low to access the Anthropic API.' } }) },
+    {
+      status: 400,
+      body: JSON.stringify({
+        type: 'error',
+        error: {
+          type: 'invalid_request_error',
+          message: 'Your credit balance is too low to access the Anthropic API.',
+        },
+      }),
+    },
     { status: 200, contentType: 'text/event-stream', body: finalEventFor('gen-1793-quiet-fallback') },
   ]);
-  const result = await exchangeRaw(claudeRequest('Label it.', { reasoning: { effort: 'none' } }),
-    { ...inClaudeSession('quiet-fallback'), 'x-codex-router-report': 'provider' });
+  const result = await exchangeRaw(claudeRequest('Label it.', { reasoning: { effort: 'none' } }), {
+    ...inClaudeSession('quiet-fallback'),
+    'x-codex-router-report': 'provider',
+  });
   const final = sseEventsOf(result.rawBody).at(-1);
   assert.equal(final.type, 'response.completed');
   const [refused, fallback] = forwarded.slice(-2);
@@ -3985,39 +5941,55 @@ test('a refusal that moves a thinking-off request to OpenRouter sends it at effo
 test('upstreamHeaders reports missing keys and missing Codex auth without leaking values', async () => {
   const { upstreamHeaders, testKeyOverrides } = await import('../router/upstream.mjs');
   // Direct overrides, without touching the process environment.
-  assert.throws(() => upstreamHeaders({}, 'anthropic', 10, { anthropicApiKey: '', openrouterApiKey: 'k' }),
-    error => error.statusCode === 503 && /ANTHROPIC_API_KEY/.test(error.message));
-  assert.throws(() => upstreamHeaders({}, 'openrouter', 10, { anthropicApiKey: 'k', openrouterApiKey: '' }),
-    error => error.statusCode === 503 && /OPENROUTER_API_KEY/.test(error.message));
-  assert.throws(() => upstreamHeaders({}, 'openai', 10, { anthropicApiKey: 'k', openrouterApiKey: 'k' }),
-    error => error.statusCode === 401 && /Codex authentication/.test(error.message));
-  assert.throws(() => upstreamHeaders({}, 'openai-api', 10, { openaiApiKey: '' }),
-    error => error.statusCode === 503 && /OPENAI_API_KEY/.test(error.message));
+  assert.throws(
+    () => upstreamHeaders({}, 'anthropic', 10, { anthropicApiKey: '', openrouterApiKey: 'k' }),
+    error => error.statusCode === 503 && /ANTHROPIC_API_KEY/.test(error.message),
+  );
+  assert.throws(
+    () => upstreamHeaders({}, 'openrouter', 10, { anthropicApiKey: 'k', openrouterApiKey: '' }),
+    error => error.statusCode === 503 && /OPENROUTER_API_KEY/.test(error.message),
+  );
+  assert.throws(
+    () => upstreamHeaders({}, 'openai', 10, { anthropicApiKey: 'k', openrouterApiKey: 'k' }),
+    error => error.statusCode === 401 && /Codex authentication/.test(error.message),
+  );
+  assert.throws(
+    () => upstreamHeaders({}, 'openai-api', 10, { openaiApiKey: '' }),
+    error => error.statusCode === 503 && /OPENAI_API_KEY/.test(error.message),
+  );
   // Effective keys default to the configured test keys.
   assert.equal(upstreamHeaders({ authorization: 'Bearer x' }, 'openai', 2).authorization, 'Bearer x');
   assert.match(upstreamHeaders({}, 'openrouter', 2).authorization, /^Bearer test-openrouter-key$/);
   // Global overrides simulate a missing key for the router's own calls.
   testKeyOverrides.openrouterApiKey = '';
   try {
-    assert.throws(() => upstreamHeaders({}, 'openrouter', 2),
-      error => error.statusCode === 503);
+    assert.throws(
+      () => upstreamHeaders({}, 'openrouter', 2),
+      error => error.statusCode === 503,
+    );
   } finally {
     delete testKeyOverrides.openrouterApiKey;
   }
   testKeyOverrides.anthropicApiKey = '';
   try {
-    assert.throws(() => upstreamHeaders({}, 'anthropic', 2),
-      error => error.statusCode === 503);
+    assert.throws(
+      () => upstreamHeaders({}, 'anthropic', 2),
+      error => error.statusCode === 503,
+    );
   } finally {
     delete testKeyOverrides.anthropicApiKey;
   }
 });
 
 test('upstream routing helpers keep their contracts on odd inputs', async () => {
-  const { routeFor, upstreamModelFor, upstreamTrace, parseUpstreamError, openaiRefusal } = await import('../router/upstream.mjs');
+  const { routeFor, upstreamModelFor, upstreamTrace, parseUpstreamError, openaiRefusal } =
+    await import('../router/upstream.mjs');
   // An empty error code names nothing: the refusal takes its status, so it still falls back.
   assert.equal(openaiRefusal(401, Buffer.from(JSON.stringify({ error: { code: '', type: '' } }))), 'http_401');
-  assert.equal(openaiRefusal(403, Buffer.from(JSON.stringify({ error: { code: '', type: 'invalid_request_error' } }))), 'invalid_request_error');
+  assert.equal(
+    openaiRefusal(403, Buffer.from(JSON.stringify({ error: { code: '', type: 'invalid_request_error' } }))),
+    'invalid_request_error',
+  );
   assert.equal(routeFor(null).provider, 'openai');
   assert.equal(routeFor(undefined).provider, 'openai');
   assert.equal(routeFor('gpt-6-astra').provider, 'openai');
@@ -4028,24 +6000,71 @@ test('upstream routing helpers keep their contracts on odd inputs', async () => 
   assert.equal(upstreamModelFor('gpt-6-astra', 'openai'), 'gpt-6-astra');
   assert.equal(upstreamModelFor('anthropic/claude-sonnet-5-5', 'openrouter'), 'anthropic/claude-sonnet-5.5');
   assert.equal(upstreamModelFor('openrouter/vendor/model', 'openrouter'), 'vendor/model');
-  assert.equal(upstreamModelFor('ultra-spark/deepseek-v4.1-flash-1017', 'openrouter'), 'deepseek/deepseek-v4.1-flash-1017');
-  assert.equal(upstreamModelFor('ultra-spark-private/deepseek-v4.1-flash-1017', 'openrouter'), 'deepseek/deepseek-v4.1-flash-1017');
-  assert.equal(upstreamModelFor('ultra-spark/deepseek-v4.1-flash-1214', 'openrouter'), 'deepseek/deepseek-v4.1-flash-1214');
-  assert.equal(upstreamModelFor('ultra-spark-private/deepseek-v4.1-flash-1214', 'openrouter'), 'deepseek/deepseek-v4.1-flash-1214');
-  assert.equal(upstreamModelFor('deepseek/deepseek-v4.1-flash-1017', 'openrouter'), 'deepseek/deepseek-v4.1-flash-1017');
-  assert.deepEqual(upstreamTrace(null), { generationId: null, providerName: null, upstreamRequestId: null, cloudflareRayId: null });
-  assert.deepEqual(upstreamTrace({}), { generationId: null, providerName: null, upstreamRequestId: null, cloudflareRayId: null });
+  assert.equal(
+    upstreamModelFor('ultra-spark/deepseek-v4.1-flash-1017', 'openrouter'),
+    'deepseek/deepseek-v4.1-flash-1017',
+  );
+  assert.equal(
+    upstreamModelFor('ultra-spark-private/deepseek-v4.1-flash-1017', 'openrouter'),
+    'deepseek/deepseek-v4.1-flash-1017',
+  );
+  assert.equal(
+    upstreamModelFor('ultra-spark/deepseek-v4.1-flash-1214', 'openrouter'),
+    'deepseek/deepseek-v4.1-flash-1214',
+  );
+  assert.equal(
+    upstreamModelFor('ultra-spark-private/deepseek-v4.1-flash-1214', 'openrouter'),
+    'deepseek/deepseek-v4.1-flash-1214',
+  );
+  assert.equal(
+    upstreamModelFor('deepseek/deepseek-v4.1-flash-1017', 'openrouter'),
+    'deepseek/deepseek-v4.1-flash-1017',
+  );
+  assert.deepEqual(upstreamTrace(null), {
+    generationId: null,
+    providerName: null,
+    upstreamRequestId: null,
+    cloudflareRayId: null,
+  });
+  assert.deepEqual(upstreamTrace({}), {
+    generationId: null,
+    providerName: null,
+    upstreamRequestId: null,
+    cloudflareRayId: null,
+  });
   assert.equal(upstreamTrace({ 'x-request-id': 'a', 'request-id': 'b' }).upstreamRequestId, 'a');
   assert.equal(upstreamTrace({ 'request-id': 'b' }).upstreamRequestId, 'b');
   assert.equal(upstreamTrace({ 'x-generation-id': 7 }).generationId, null);
   assert.equal(upstreamTrace({ 'x-generation-id': 'x'.repeat(300) }).generationId, null);
   assert.equal(upstreamTrace({ 'x-generation-id': 'gen_ok' }).generationId, 'gen_ok');
-  assert.deepEqual(parseUpstreamError(Buffer.from('not json')), { errorCode: null, errorType: null, contextOverflow: false });
-  assert.equal(parseUpstreamError(Buffer.from(JSON.stringify({ error: { code: 'context_length_exceeded' } }))).contextOverflow, true);
-  assert.equal(parseUpstreamError(Buffer.from(JSON.stringify({ error_type: 'context_length_exceeded' }))).contextOverflow, true);
-  assert.equal(parseUpstreamError(Buffer.from(JSON.stringify({ error: { message: 'prompt is too long, maximum context reached' } }))).contextOverflow, true);
-  assert.equal(parseUpstreamError(Buffer.from(JSON.stringify({ error: { message: 'other', code: 400 } }))).contextOverflow, false);
-  assert.equal(parseUpstreamError(Buffer.from(JSON.stringify({ error: { code: 400, type: 'invalid', message: 'bad' } }))).errorType, 'invalid');
+  assert.deepEqual(parseUpstreamError(Buffer.from('not json')), {
+    errorCode: null,
+    errorType: null,
+    contextOverflow: false,
+  });
+  assert.equal(
+    parseUpstreamError(Buffer.from(JSON.stringify({ error: { code: 'context_length_exceeded' } }))).contextOverflow,
+    true,
+  );
+  assert.equal(
+    parseUpstreamError(Buffer.from(JSON.stringify({ error_type: 'context_length_exceeded' }))).contextOverflow,
+    true,
+  );
+  assert.equal(
+    parseUpstreamError(
+      Buffer.from(JSON.stringify({ error: { message: 'prompt is too long, maximum context reached' } })),
+    ).contextOverflow,
+    true,
+  );
+  assert.equal(
+    parseUpstreamError(Buffer.from(JSON.stringify({ error: { message: 'other', code: 400 } }))).contextOverflow,
+    false,
+  );
+  assert.equal(
+    parseUpstreamError(Buffer.from(JSON.stringify({ error: { code: 400, type: 'invalid', message: 'bad' } })))
+      .errorType,
+    'invalid',
+  );
 });
 
 test('readUpstreamBody settles once across data, errors, aborts, and closes', async () => {
@@ -4101,25 +6120,32 @@ test('readUpstreamBody settles once across data, errors, aborts, and closes', as
 test('usageTap ignores malformed final events and honors a small line bound', async () => {
   const { usageTap } = await import('../router/upstream.mjs');
   const { PassThrough } = await import('node:stream');
-  const collect = tap => new Promise((resolve, reject) => {
-    const chunks = [];
-    tap.on('data', chunk => chunks.push(chunk));
-    tap.on('end', () => resolve(Buffer.concat(chunks).toString()));
-    tap.on('error', reject);
-  });
+  const collect = tap =>
+    new Promise((resolve, reject) => {
+      const chunks = [];
+      tap.on('data', chunk => chunks.push(chunk));
+      tap.on('end', () => resolve(Buffer.concat(chunks).toString()));
+      tap.on('error', reject);
+    });
   // A line that names a final event but is not JSON leaves nothing to log and passes through.
   {
     let calls = 0;
-    const tap = usageTap(() => { calls += 1; });
-    const body = 'data: {"type":"response.completed",\n\ndata: {"type":"response.completed","response":{"id":"r","status":"completed","usage":{"input_tokens":1}}}\n\n';
+    const tap = usageTap(() => {
+      calls += 1;
+    });
+    const body =
+      'data: {"type":"response.completed",\n\ndata: {"type":"response.completed","response":{"id":"r","status":"completed","usage":{"input_tokens":1}}}\n\n';
     tap.end(body);
     assert.equal(await collect(tap), body);
     // The malformed line is ignored; the well-formed one logs once. Count via fresh tap below.
   }
   {
     let seen = null;
-    const tap = usageTap(value => { seen = value; });
-    const good = 'data: {"type":"response.completed","response":{"id":"r","status":"completed","usage":{"input_tokens":2}}}\n\n';
+    const tap = usageTap(value => {
+      seen = value;
+    });
+    const good =
+      'data: {"type":"response.completed","response":{"id":"r","status":"completed","usage":{"input_tokens":2}}}\n\n';
     tap.end(good);
     assert.equal(await collect(tap), good);
     assert.deepEqual(seen, { responseStatus: 'completed', usage: { input_tokens: 2 } });
@@ -4127,8 +6153,11 @@ test('usageTap ignores malformed final events and honors a small line bound', as
   // A final event without numeric usage logs nothing.
   {
     let calls = 0;
-    const tap = usageTap(() => { calls += 1; });
-    const body = 'data: {"type":"response.completed","response":{"id":"r","status":"completed","usage":{"note":"x"}}}\n\n';
+    const tap = usageTap(() => {
+      calls += 1;
+    });
+    const body =
+      'data: {"type":"response.completed","response":{"id":"r","status":"completed","usage":{"note":"x"}}}\n\n';
     tap.end(body);
     assert.equal(await collect(tap), body);
     assert.equal(calls, 0);
@@ -4136,7 +6165,9 @@ test('usageTap ignores malformed final events and honors a small line bound', as
   // A non-final type that mentions a final type in text is not usage.
   {
     let calls = 0;
-    const tap = usageTap(() => { calls += 1; });
+    const tap = usageTap(() => {
+      calls += 1;
+    });
     const body = 'data: {"type":"response.output_text.delta","delta":"\\"type\\":\\"response.completed\\""}\n\n';
     tap.end(body);
     assert.equal(await collect(tap), body);
@@ -4145,9 +6176,12 @@ test('usageTap ignores malformed final events and honors a small line bound', as
   // With a small bound, an overlong line overflows and the next final event still logs.
   {
     let seen = null;
-    const tap = usageTap(value => { seen = value; }, 120);
+    const tap = usageTap(value => {
+      seen = value;
+    }, 120);
     const longLine = 'data: ' + 'x'.repeat(200) + '\n\n';
-    const good = 'data: {"type":"response.failed","response":{"id":"r","status":"failed","usage":{"input_tokens":3}}}\n\n';
+    const good =
+      'data: {"type":"response.failed","response":{"id":"r","status":"failed","usage":{"input_tokens":3}}}\n\n';
     const body = longLine + good;
     tap.end(body);
     assert.equal(await collect(tap), body);
@@ -4156,8 +6190,13 @@ test('usageTap ignores malformed final events and honors a small line bound', as
   // Split multibyte characters survive the tap.
   {
     let seen = null;
-    const tap = usageTap(value => { seen = value; });
-    const event = { type: 'response.completed', response: { id: 'r', status: 'completed', usage: { input_tokens: 1 } } };
+    const tap = usageTap(value => {
+      seen = value;
+    });
+    const event = {
+      type: 'response.completed',
+      response: { id: 'r', status: 'completed', usage: { input_tokens: 1 } },
+    };
     const text = 'data: ' + JSON.stringify(event) + '\n\nGrüße\n\n';
     const buf = Buffer.from(text);
     const cut = buf.indexOf(Buffer.from('ü'));
@@ -4182,34 +6221,63 @@ test('usageTap ignores malformed final events and honors a small line bound', as
 test('openUpstream calls Anthropic logging through its default logger', async () => {
   const { openUpstream } = await import('../router/upstream.mjs');
   const body = Buffer.from(JSON.stringify({ model: 'claude-sonnet-5-5', input: 'Hello' }));
-  const upstreamResponse = Readable.from([anthropicSse([
-    { type: 'message_start', message: { id: 'msg_default_log', model: 'claude-sonnet-5-5', usage: { input_tokens: 1 } } },
-    { type: 'message_stop' },
-  ])]);
+  const upstreamResponse = Readable.from([
+    anthropicSse([
+      {
+        type: 'message_start',
+        message: { id: 'msg_default_log', model: 'claude-sonnet-5-5', usage: { input_tokens: 1 } },
+      },
+      { type: 'message_stop' },
+    ]),
+  ]);
   upstreamResponse.statusCode = 200;
   upstreamResponse.headers = { 'content-type': 'text/event-stream' };
   const target = {
-    provider: 'anthropic', hostname: 'api.anthropic.com', path: '/v1/messages',
-    protocol: { request(_options, onResponse) {
-      return { on() {}, end() { onResponse(upstreamResponse); } };
-    } },
+    provider: 'anthropic',
+    hostname: 'api.anthropic.com',
+    path: '/v1/messages',
+    protocol: {
+      request(_options, onResponse) {
+        return {
+          on() {},
+          end() {
+            onResponse(upstreamResponse);
+          },
+        };
+      },
+    },
   };
-  const response = await new Promise(resolve => openUpstream({
-    target, headers: {}, body, onError: () => {},
-  }, resolve));
+  const response = await new Promise(resolve =>
+    openUpstream(
+      {
+        target,
+        headers: {},
+        body,
+        onError: () => {},
+      },
+      resolve,
+    ),
+  );
   const chunks = [];
   for await (const chunk of response) chunks.push(Buffer.from(chunk));
   assert.match(Buffer.concat(chunks).toString(), /response\.completed/);
 });
 
 test('a malformed final event in an upstream stream passes through without usage', async t => {
-  mockUpstreamSequence(t, [{ status: 200, contentType: 'text/event-stream',
-    body: 'data: {"type":"response.completed",\n\ndata: {"type":"response.completed","response":{"id":"resp_mal","status":"completed","usage":{"input_tokens":5}}}\n\n' }]);
+  mockUpstreamSequence(t, [
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: 'data: {"type":"response.completed",\n\ndata: {"type":"response.completed","response":{"id":"resp_mal","status":"completed","usage":{"input_tokens":5}}}\n\n',
+    },
+  ]);
   const logsBefore = parsedLogEntries().length;
   const result = await exchangeRaw(JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello' }));
   assert.equal(result.status, 200);
   assert.match(result.rawBody, /response\.completed/);
-  const usage = parsedLogEntries().slice(logsBefore).filter(entry => entry.event === 'upstream.usage');
+  const usage = parsedLogEntries()
+    .slice(logsBefore)
+    .filter(entry => entry.event === 'upstream.usage');
   assert.equal(usage.length, 1);
   assert.deepEqual(usage[0].usage, { input_tokens: 5 });
 });
@@ -4218,13 +6286,30 @@ test('sendJson honors an already-sent response', async () => {
   const { sendJson } = await import('../router/unified-router.mjs');
   let ended = 0;
   let wrote = 0;
-  const sent = { headersSent: true, end() { ended += 1; }, writeHead() { wrote += 1; } };
+  const sent = {
+    headersSent: true,
+    end() {
+      ended += 1;
+    },
+    writeHead() {
+      wrote += 1;
+    },
+  };
   sendJson(sent, 500, { error: { message: 'x' } });
   assert.equal(ended, 1);
   assert.equal(wrote, 0);
   let status = null;
   let body = null;
-  const fresh = { headersSent: false, writeHead(s) { status = s; this.headersSent = true; }, end(v) { body = v; } };
+  const fresh = {
+    headersSent: false,
+    writeHead(s) {
+      status = s;
+      this.headersSent = true;
+    },
+    end(v) {
+      body = v;
+    },
+  };
   sendJson(fresh, 400, { error: { message: 'bad' } });
   assert.equal(status, 400);
   assert.deepEqual(JSON.parse(body), { error: { message: 'bad' } });
@@ -4235,38 +6320,62 @@ test('captureRejectedRequest refuses non-private directories and reports write f
   const logs = [];
   t.mock.method(console, 'error', line => logs.push(String(line)));
   // A subdirectory of the router directory is not the directory itself on Windows.
-  const refused = captureRejectedRequest({ requestId: 'req-test', attempt: 1, requestBody: Buffer.from('{}'), responseBody: Buffer.from('{}') },
-    { directory: join(routerHome, 'rejections'), routerDirectory: routerHome, platform: 'win32' });
+  const refused = captureRejectedRequest(
+    { requestId: 'req-test', attempt: 1, requestBody: Buffer.from('{}'), responseBody: Buffer.from('{}') },
+    { directory: join(routerHome, 'rejections'), routerDirectory: routerHome, platform: 'win32' },
+  );
   assert.equal(refused, null);
   assert.match(logs.at(-1), /"event":"openrouter\.rejection_capture_refused"/);
   // No directory means no capture.
-  assert.equal(captureRejectedRequest({ requestId: 'x', attempt: 1, requestBody: Buffer.from('{}'), responseBody: Buffer.from('{}') },
-    { directory: '', routerDirectory: routerHome, platform: 'linux' }), null);
+  assert.equal(
+    captureRejectedRequest(
+      { requestId: 'x', attempt: 1, requestBody: Buffer.from('{}'), responseBody: Buffer.from('{}') },
+      { directory: '', routerDirectory: routerHome, platform: 'linux' },
+    ),
+    null,
+  );
   // A write failure is logged and returns null.
   const failingDir = join(routerHome, 'capture-fails');
   writeFileSync(failingDir, 'file, not a directory');
   try {
-    const failed = captureRejectedRequest({ requestId: 'req-fail', attempt: 1, requestBody: Buffer.from('{}'), responseBody: Buffer.from('{}') },
-      { directory: join(failingDir, 'child'), routerDirectory: join(failingDir, 'child'), platform: 'linux' });
+    const failed = captureRejectedRequest(
+      { requestId: 'req-fail', attempt: 1, requestBody: Buffer.from('{}'), responseBody: Buffer.from('{}') },
+      { directory: join(failingDir, 'child'), routerDirectory: join(failingDir, 'child'), platform: 'linux' },
+    );
     assert.equal(failed, null);
     assert.match(logs.at(-1), /"event":"openrouter\.rejection_capture_failed"/);
   } finally {
     fs.rmSync(failingDir, { force: true });
   }
   // The configured directory still captures.
-  const ok = captureRejectedRequest({ requestId: 'req-ok', attempt: 9, requestBody: Buffer.from('{"a":1}'), responseBody: Buffer.from('{"b":2}') });
+  const ok = captureRejectedRequest({
+    requestId: 'req-ok',
+    attempt: 9,
+    requestBody: Buffer.from('{"a":1}'),
+    responseBody: Buffer.from('{"b":2}'),
+  });
   assert.match(ok, /^req-ok-attempt-9$/);
   fs.rmSync(join(rejectedRequestDir, ok + '.request.json'), { force: true });
   fs.rmSync(join(rejectedRequestDir, ok + '.response.json'), { force: true });
   // A filesystem error without a code is logged as a null code.
   const mkdir = fs.mkdirSync;
-  fs.mkdirSync = () => { throw new Error('no code'); };
+  fs.mkdirSync = () => {
+    throw new Error('no code');
+  };
   syncBuiltinESMExports();
   try {
     const uncodedBefore = logs.length;
-    assert.equal(captureRejectedRequest({ requestId: 'req-uncoded', attempt: 1, requestBody: Buffer.from('{}'), responseBody: Buffer.from('{}') },
-      { directory: routerHome, routerDirectory: routerHome, platform: 'linux' }), null);
-    const uncoded = logs.slice(uncodedBefore).map(line => JSON.parse(line)).find(entry => entry.event === 'openrouter.rejection_capture_failed');
+    assert.equal(
+      captureRejectedRequest(
+        { requestId: 'req-uncoded', attempt: 1, requestBody: Buffer.from('{}'), responseBody: Buffer.from('{}') },
+        { directory: routerHome, routerDirectory: routerHome, platform: 'linux' },
+      ),
+      null,
+    );
+    const uncoded = logs
+      .slice(uncodedBefore)
+      .map(line => JSON.parse(line))
+      .find(entry => entry.event === 'openrouter.rejection_capture_failed');
     assert.equal(uncoded.errorCode, null);
   } finally {
     fs.mkdirSync = mkdir;
@@ -4275,8 +6384,11 @@ test('captureRejectedRequest refuses non-private directories and reports write f
 });
 
 test('request framing uses a supplied socket port and tolerates a missing response status', async () => {
-  const socketHealth = await exchangeRaw('', { host: '127.0.0.1:18888' },
-    { method: 'GET', url: '/health', socket: { localPort: 18888 } });
+  const socketHealth = await exchangeRaw(
+    '',
+    { host: '127.0.0.1:18888' },
+    { method: 'GET', url: '/health', socket: { localPort: 18888 } },
+  );
   assert.equal(socketHealth.status, 200);
   assert.equal(JSON.parse(socketHealth.rawBody).ok, true);
 
@@ -4293,7 +6405,9 @@ test('a request stream error destroys the downstream response and excess chunks 
   const erroredRequest = new PassThrough();
   Object.assign(erroredRequest, { method: 'POST', url: '/v1/responses', headers: { ...clientHeaders } });
   const erroredResponse = new PassThrough();
-  erroredResponse.writeHead = () => { erroredResponse.headersSent = true; };
+  erroredResponse.writeHead = () => {
+    erroredResponse.headersSent = true;
+  };
   erroredResponse.resume();
   const requestClosed = once(erroredResponse, 'close');
   handleRequest(erroredRequest, erroredResponse);
@@ -4303,8 +6417,13 @@ test('a request stream error destroys the downstream response and excess chunks 
 
   const oversized = new EventEmitter();
   Object.assign(oversized, {
-    method: 'POST', url: '/v1/responses', headers: { ...clientHeaders },
-    destroyed: false, destroy() { oversized.destroyed = true; },
+    method: 'POST',
+    url: '/v1/responses',
+    headers: { ...clientHeaders },
+    destroyed: false,
+    destroy() {
+      oversized.destroyed = true;
+    },
   });
   const oversizedResponse = new PassThrough();
   oversizedResponse.writeHead = status => {
@@ -4321,11 +6440,16 @@ test('a request stream error destroys the downstream response and excess chunks 
 });
 
 test('a failing generation lookup returns 502 rather than an unhandled rejection', async t => {
-  mockUpstreamSequence(t, [{
-    status: 200, contentType: 'text/event-stream', body: finalEventFor('gen-lookup-failure'),
-  }]);
-  await exchangeRaw(JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello', stream: true }),
-    { 'x-codex-router-report': 'provider' });
+  mockUpstreamSequence(t, [
+    {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: finalEventFor('gen-lookup-failure'),
+    },
+  ]);
+  await exchangeRaw(JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello', stream: true }), {
+    'x-codex-router-report': 'provider',
+  });
 
   const originalNow = Date.now;
   Date.now = function failingLookupClock() {
@@ -4343,16 +6467,26 @@ test('a failing generation lookup returns 502 rather than an unhandled rejection
 
 test('a rejection capture failure still completes with a diagnostic', async t => {
   const original = fs.writeFileSync;
-  fs.writeFileSync = () => { const error = new Error('disk full'); error.code = 'ENOSPC'; throw error; };
+  fs.writeFileSync = () => {
+    const error = new Error('disk full');
+    error.code = 'ENOSPC';
+    throw error;
+  };
   syncBuiltinESMExports();
   try {
-    mockUpstreamSequence(t, [{ status: 400, body: JSON.stringify({ error: { message: 'bad', code: 400 } }) },
-      { status: 400, body: JSON.stringify({ error: { message: 'bad', code: 400 } }) }]);
+    mockUpstreamSequence(t, [
+      { status: 400, body: JSON.stringify({ error: { message: 'bad', code: 400 } }) },
+      { status: 400, body: JSON.stringify({ error: { message: 'bad', code: 400 } }) },
+    ]);
     const logsBefore = parsedLogEntries().length;
     const result = await exchangeRaw(JSON.stringify({ model: 'openrouter/vendor/model', input: recoveryHistory }));
     assert.equal(result.status, 200);
     assert.equal(result.headers['x-codex-router-diagnostic'], 'openrouter-request-rejected');
-    assert.ok(parsedLogEntries().slice(logsBefore).some(entry => entry.event === 'openrouter.rejection_capture_failed'));
+    assert.ok(
+      parsedLogEntries()
+        .slice(logsBefore)
+        .some(entry => entry.event === 'openrouter.rejection_capture_failed'),
+    );
   } finally {
     fs.writeFileSync = original;
     syncBuiltinESMExports();
@@ -4373,7 +6507,11 @@ test('the model list is empty when the catalog cannot be read', async () => {
 
 test('unknown routes return 404 without forwarding', async () => {
   const count = forwarded.length;
-  for (const options of [{ method: 'GET', url: '/unknown' }, { method: 'POST', url: '/v1/unknown' }, { method: 'DELETE', url: '/v1/responses' }]) {
+  for (const options of [
+    { method: 'GET', url: '/unknown' },
+    { method: 'POST', url: '/v1/unknown' },
+    { method: 'DELETE', url: '/v1/responses' },
+  ]) {
     const result = await exchange('{}', {}, options);
     assert.equal(result.status, 404);
     assert.match(result.body.error.message, /Unsupported route/);
@@ -4391,7 +6529,10 @@ test('a Claude request without an Anthropic key ends in 503, or 502 when pinned,
     assert.equal(missing.status, 503);
     assert.match(missing.body.error.message, /ANTHROPIC_API_KEY/);
     assert.equal(forwarded.length, count);
-    const pinned = await exchange(claudeRequest('Hello'), { ...inClaudeSession('no-anthropic-key-pinned'), 'x-codex-router-fallback': 'none' });
+    const pinned = await exchange(claudeRequest('Hello'), {
+      ...inClaudeSession('no-anthropic-key-pinned'),
+      'x-codex-router-fallback': 'none',
+    });
     assert.equal(pinned.status, 502);
     assert.equal(pinned.body.error.code, 'anthropic_refused');
     assert.equal(pinned.body.error.reason, 'no_api_key');
@@ -4446,7 +6587,10 @@ test('an unencodable request returns 400 without forwarding', async t => {
     mock.method(https, 'request', (options, onResponse) => {
       const chunks = [];
       return new Writable({
-        write(chunk, _encoding, callback) { chunks.push(chunk); callback(); },
+        write(chunk, _encoding, callback) {
+          chunks.push(chunk);
+          callback();
+        },
         final(callback) {
           const rawBody = Buffer.concat(chunks);
           const body = JSON.parse(rawBody.toString('utf8'));
@@ -4464,7 +6608,11 @@ test('an unencodable request returns 400 without forwarding', async t => {
 });
 
 test('an upstream response after the client destroyed the request is discarded', async t => {
-  const upstream = new Writable({ write(_chunk, _encoding, callback) { callback(); } });
+  const upstream = new Writable({
+    write(_chunk, _encoding, callback) {
+      callback();
+    },
+  });
   const upstreamResponse = new PassThrough();
   upstreamResponse.statusCode = 200;
   upstreamResponse.headers = { 'content-type': 'application/json' };
@@ -4473,14 +6621,23 @@ test('an upstream response after the client destroyed the request is discarded',
     deliver = () => onResponse(upstreamResponse);
     return upstream;
   });
-  t.after(() => { upstream.destroy(); upstreamResponse.destroy(); });
+  t.after(() => {
+    upstream.destroy();
+    upstreamResponse.destroy();
+  });
   const request = new PassThrough();
   Object.assign(request, { method: 'POST', url: '/v1/responses', headers: { ...clientHeaders } });
   const response = new PassThrough();
   response.headersSent = false;
-  response.writeHead = status => { response.statusCode = status; response.headersSent = true; };
+  response.writeHead = status => {
+    response.statusCode = status;
+    response.headersSent = true;
+  };
   response.resume();
-  t.after(() => { request.destroy(); response.destroy(); });
+  t.after(() => {
+    request.destroy();
+    response.destroy();
+  });
   handleRequest(request, response);
   request.end(JSON.stringify({ model: 'gpt-6-astra', input: 'Hello' }));
   await once(upstream, 'finish');
@@ -4496,12 +6653,19 @@ test('an Anthropic refusal without an OpenRouter key ends in a diagnostic, never
   const { testKeyOverrides } = await import('../router/upstream.mjs');
   testKeyOverrides.openrouterApiKey = '';
   try {
-    mockUpstreamSequence(t, [{ status: 401, body: JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }) }]);
+    mockUpstreamSequence(t, [
+      {
+        status: 401,
+        body: JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }),
+      },
+    ]);
     const result = await exchangeRaw(claudeRequest('Hello'), inClaudeSession('anthropic-no-fallback-key'));
     assert.equal(result.status, 200);
     assert.equal(result.headers['x-codex-router-diagnostic'], 'anthropic-request-refused');
-    assert.match(parseSse(result.rawBody).find(event => event.type === 'response.output_item.done').item.content[0].text,
-      /no OpenRouter key is configured/);
+    assert.match(
+      parseSse(result.rawBody).find(event => event.type === 'response.output_item.done').item.content[0].text,
+      /no OpenRouter key is configured/,
+    );
   } finally {
     delete testKeyOverrides.openrouterApiKey;
   }
@@ -4513,18 +6677,32 @@ test('OpenRouter 401/402/403 become diagnostics, never 401 to Codex', async t =>
     const result = await exchangeRaw(JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello' }));
     assert.equal(result.status, 200);
     assert.equal(result.headers['x-codex-router-diagnostic'], 'openrouter-request-refused');
-    assert.match(parseSse(result.rawBody).find(event => event.type === 'response.output_item.done').item.content[0].text,
-      new RegExp('HTTP ' + status));
+    assert.match(
+      parseSse(result.rawBody).find(event => event.type === 'response.output_item.done').item.content[0].text,
+      new RegExp('HTTP ' + status),
+    );
   }
 });
 
 test('rate limits pass through with Retry-After, which Codex honours', async t => {
-  mockUpstreamSequence(t, [{ status: 429, headers: { 'retry-after': '7', 'x-custom': 'kept' }, body: JSON.stringify({ error: { message: 'slow down' } }) }]);
+  mockUpstreamSequence(t, [
+    {
+      status: 429,
+      headers: { 'retry-after': '7', 'x-custom': 'kept' },
+      body: JSON.stringify({ error: { message: 'slow down' } }),
+    },
+  ]);
   const openrouter = await exchangeRaw(JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello' }));
   assert.equal(openrouter.status, 429);
   assert.equal(openrouter.headers['retry-after'], '7');
   assert.equal(openrouter.headers['x-custom'], 'kept');
-  mockUpstreamSequence(t, [{ status: 429, headers: { 'retry-after': '9' }, body: JSON.stringify({ type: 'error', error: { type: 'rate_limit_error', message: 'slow' } }) }]);
+  mockUpstreamSequence(t, [
+    {
+      status: 429,
+      headers: { 'retry-after': '9' },
+      body: JSON.stringify({ type: 'error', error: { type: 'rate_limit_error', message: 'slow' } }),
+    },
+  ]);
   const claude = await exchangeRaw(claudeRequest('Hello'), inClaudeSession('rate-limit-passthrough'));
   assert.equal(claude.status, 429);
   assert.equal(claude.headers['retry-after'], '9');
@@ -4534,8 +6712,10 @@ test('OpenRouter 404/400 without a key path stay diagnostics with the provider m
   mockUpstreamSequence(t, [{ status: 404, body: JSON.stringify({ error: { code: 404, message: 'not found' } }) }]);
   const notFound = await exchangeRaw(JSON.stringify({ model: 'openrouter/vendor/model', input: 'Hello' }));
   assert.equal(notFound.headers['x-codex-router-diagnostic'], 'openrouter-request-refused');
-  mockUpstreamSequence(t, [{ status: 400, body: JSON.stringify({ error: { code: 400, message: 'bad' } }) },
-    { status: 400, body: JSON.stringify({ error: { code: 400, message: 'bad' } }) }]);
+  mockUpstreamSequence(t, [
+    { status: 400, body: JSON.stringify({ error: { code: 400, message: 'bad' } }) },
+    { status: 400, body: JSON.stringify({ error: { code: 400, message: 'bad' } }) },
+  ]);
   const bad = await exchangeRaw(JSON.stringify({ model: 'openrouter/vendor/model', input: recoveryHistory }));
   assert.equal(bad.headers['x-codex-router-diagnostic'], 'openrouter-request-rejected');
 });
@@ -4547,7 +6727,9 @@ test('a client that leaves before the first upstream answers cancels the search 
     const index = requests.length;
     const outgoing = new Writable({
       autoDestroy: false,
-      write(_chunk, _encoding, callback) { callback(); },
+      write(_chunk, _encoding, callback) {
+        callback();
+      },
       final(callback) {
         if (index === 0) {
           respondFirst = () => {
@@ -4564,11 +6746,21 @@ test('a client that leaves before the first upstream answers cancels the search 
     return outgoing;
   });
   const request = new PassThrough();
-  Object.assign(request, { method: 'POST', url: '/v1/responses', headers: { ...clientHeaders, 'session-id': 'early-leave' } });
+  Object.assign(request, {
+    method: 'POST',
+    url: '/v1/responses',
+    headers: { ...clientHeaders, 'session-id': 'early-leave' },
+  });
   const response = new PassThrough();
-  response.writeHead = () => { response.headersSent = true; };
+  response.writeHead = () => {
+    response.headersSent = true;
+  };
   response.resume();
-  t.after(() => { request.destroy(); response.destroy(); for (const r of requests) r.destroy(); });
+  t.after(() => {
+    request.destroy();
+    response.destroy();
+    for (const r of requests) r.destroy();
+  });
   handleRequest(request, response);
   request.end(searchRequest());
   while (requests.length < 1) await new Promise(resolve => setImmediate(resolve));
@@ -4588,7 +6780,9 @@ test('a client that leaves during a search cancels the pending continuation', as
     const index = requests.length;
     const outgoing = new Writable({
       autoDestroy: false,
-      write(_chunk, _encoding, callback) { callback(); },
+      write(_chunk, _encoding, callback) {
+        callback();
+      },
       final(callback) {
         if (index === 0) {
           const first = Readable.from([webSearchFirstResponse()]);
@@ -4610,11 +6804,21 @@ test('a client that leaves during a search cancels the pending continuation', as
     return outgoing;
   });
   const request = new PassThrough();
-  Object.assign(request, { method: 'POST', url: '/v1/responses', headers: { ...clientHeaders, 'session-id': 'leave-before-continuation' } });
+  Object.assign(request, {
+    method: 'POST',
+    url: '/v1/responses',
+    headers: { ...clientHeaders, 'session-id': 'leave-before-continuation' },
+  });
   const response = new PassThrough();
-  response.writeHead = () => { response.headersSent = true; };
+  response.writeHead = () => {
+    response.headersSent = true;
+  };
   response.resume();
-  t.after(() => { request.destroy(); response.destroy(); for (const r of requests) r.destroy(); });
+  t.after(() => {
+    request.destroy();
+    response.destroy();
+    for (const r of requests) r.destroy();
+  });
   handleRequest(request, response);
   request.end(searchRequest());
   while (requests.length < 2) await new Promise(resolve => setImmediate(resolve));
@@ -4630,7 +6834,10 @@ test('a continuation without a key ends the response instead of hanging', async 
   t.mock.method(https, 'request', (options, onResponse) => {
     const chunks = [];
     return new Writable({
-      write(chunk, _encoding, callback) { chunks.push(chunk); callback(); },
+      write(chunk, _encoding, callback) {
+        chunks.push(chunk);
+        callback();
+      },
       final(callback) {
         const rawBody = Buffer.concat(chunks);
         const body = rawBody.length > 0 ? JSON.parse(rawBody.toString('utf8')) : null;
@@ -4638,7 +6845,9 @@ test('a continuation without a key ends the response instead of hanging', async 
         // The first request carries the search step; flip the key before the continuation.
         if (forwarded.length > 0 && body && Array.isArray(body.input)) testKeyOverrides.openrouterApiKey = '';
         const isSearch = body && Array.isArray(body.plugins);
-        const spec = isSearch ? webSearchResult(200) : { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() };
+        const spec = isSearch
+          ? webSearchResult(200)
+          : { status: 200, contentType: 'text/event-stream', body: webSearchFirstResponse() };
         const response = Readable.from([spec.body]);
         response.statusCode = spec.status;
         response.headers = { 'content-type': spec.contentType || 'application/json' };
@@ -4647,7 +6856,9 @@ test('a continuation without a key ends the response instead of hanging', async 
       },
     });
   });
-  t.after(() => { delete testKeyOverrides.openrouterApiKey; });
+  t.after(() => {
+    delete testKeyOverrides.openrouterApiKey;
+  });
   const result = await exchangeRaw(searchRequest(), { 'session-id': 'continuation-no-key' });
   assert.equal(result.status, 200);
   assert.ok(parseSse(result.rawBody).length > 0);
@@ -4659,11 +6870,14 @@ test('router lifecycle helpers report listen failures and shut down', async t =>
   const logs = [];
   t.mock.method(console, 'error', line => logs.push(String(line)));
   t.mock.method(console, 'log', line => logs.push(String(line)));
-  const { listenFailed, handleServerError, listenServer, registerSignalHandler, shutdown } = await import('../router/unified-router.mjs');
+  const { listenFailed, handleServerError, listenServer, registerSignalHandler, shutdown } =
+    await import('../router/unified-router.mjs');
   const exitBefore = process.exitCode;
   const originalExit = process.exit;
   let exited = null;
-  process.exit = code => { exited = code; };
+  process.exit = code => {
+    exited = code;
+  };
   try {
     listenFailed(Object.assign(new Error('taken'), { code: 'EADDRINUSE' }));
     assert.equal(process.exitCode, 1);
@@ -4674,18 +6888,34 @@ test('router lifecycle helpers report listen failures and shut down', async t =>
     assert.match(logs.at(-1), /"event":"router\.listen_failed"/);
     process.exitCode = exitBefore;
     // A throwing listen is reported the same way.
-    listenServer({ listen() { const error = new Error('bad port'); error.code = 'EINVAL'; throw error; } });
+    listenServer({
+      listen() {
+        const error = new Error('bad port');
+        error.code = 'EINVAL';
+        throw error;
+      },
+    });
     assert.match(logs.at(-1), /"event":"router\.listen_failed"/);
     process.exitCode = exitBefore;
     // A successful listen reports readiness.
     let readyCalled = false;
-    listenServer({ listen(_port, _host, ready) { readyCalled = true; ready(); } });
+    listenServer({
+      listen(_port, _host, ready) {
+        readyCalled = true;
+        ready();
+      },
+    });
     assert.equal(readyCalled, true);
     assert.match(logs.at(-1), /"event":"router\.ready"/);
     // Shutdown closes the server and exits.
     let closed = false;
     exited = null;
-    shutdown('SIGTERM', { close(done) { closed = true; done(); } });
+    shutdown('SIGTERM', {
+      close(done) {
+        closed = true;
+        done();
+      },
+    });
     assert.equal(closed, true);
     assert.equal(exited, 0);
     assert.match(logs.at(-1), /"event":"router\.shutdown"/);
@@ -4695,29 +6925,51 @@ test('router lifecycle helpers report listen failures and shut down', async t =>
     t.mock.timers.tick(1000);
     assert.equal(exited, 1);
     exited = null;
-    shutdown('SIGINT', { close(done) { done(); } });
+    shutdown('SIGINT', {
+      close(done) {
+        done();
+      },
+    });
     t.mock.timers.tick(5000);
     assert.equal(exited, 0);
     // An error without a code logs null, and the registered signal callback
     // reaches the same shutdown path without emitting a real process signal.
     const uncodedBefore = logs.length;
     listenFailed(new Error('unknown listen failure'));
-    const uncoded = logs.slice(uncodedBefore).map(line => JSON.parse(line)).find(entry => entry.event === 'router.listen_failed');
+    const uncoded = logs
+      .slice(uncodedBefore)
+      .map(line => JSON.parse(line))
+      .find(entry => entry.event === 'router.listen_failed');
     assert.equal(uncoded.errorCode, null);
     process.exitCode = exitBefore;
     t.mock.timers.tick(1000);
     let signalClosed = false;
     let signalHandler;
-    registerSignalHandler('SIGINT', { on(signal, handler) { assert.equal(signal, 'SIGINT'); signalHandler = handler; } },
-      { close(done) { signalClosed = true; done(); } });
+    registerSignalHandler(
+      'SIGINT',
+      {
+        on(signal, handler) {
+          assert.equal(signal, 'SIGINT');
+          signalHandler = handler;
+        },
+      },
+      {
+        close(done) {
+          signalClosed = true;
+          done();
+        },
+      },
+    );
     exited = null;
     signalHandler();
     assert.equal(signalClosed, true);
     assert.equal(exited, 0);
-    assert.ok(logs.some(line => {
-      const entry = JSON.parse(line);
-      return entry.event === 'router.shutdown' && entry.signal === 'SIGINT';
-    }));
+    assert.ok(
+      logs.some(line => {
+        const entry = JSON.parse(line);
+        return entry.event === 'router.shutdown' && entry.signal === 'SIGINT';
+      }),
+    );
   } finally {
     process.exit = originalExit;
     process.exitCode = exitBefore;
@@ -4729,33 +6981,63 @@ test('openUpstream translates Claude requests, times out, and reports errors', a
   // Anthropic translation without betas.
   {
     const seen = {};
-    const fakeProtocol = { request(options, onResponse) {
-      seen.options = options;
-      seen.headers = options.headers;
-      queueMicrotask(() => onResponse({ statusCode: 200, headers: {} }));
-      return { on() {}, end(body) { seen.body = JSON.parse(body.toString()); } };
-    } };
-    const target = { provider: 'anthropic', hostname: 'api.anthropic.com', path: '/v1/messages', protocol: fakeProtocol };
+    const fakeProtocol = {
+      request(options, onResponse) {
+        seen.options = options;
+        seen.headers = options.headers;
+        queueMicrotask(() => onResponse({ statusCode: 200, headers: {} }));
+        return {
+          on() {},
+          end(body) {
+            seen.body = JSON.parse(body.toString());
+          },
+        };
+      },
+    };
+    const target = {
+      provider: 'anthropic',
+      hostname: 'api.anthropic.com',
+      path: '/v1/messages',
+      protocol: fakeProtocol,
+    };
     const body = Buffer.from(JSON.stringify({ model: 'claude-sonnet-5-5', input: 'Hello' }));
-    await new Promise(resolve => openUpstream({ target, headers: { 'content-type': 'application/json' }, body, onError: () => {} }, () => resolve()));
+    await new Promise(resolve =>
+      openUpstream({ target, headers: { 'content-type': 'application/json' }, body, onError: () => {} }, () =>
+        resolve(),
+      ),
+    );
     assert.equal(seen.body.model, 'claude-sonnet-5-5');
     assert.equal(seen.headers['anthropic-beta'], undefined);
   }
   // An effort update adds the beta header.
   {
     const seen = {};
-    const fakeProtocol = { request(options, onResponse) {
-      seen.headers = options.headers;
-      queueMicrotask(() => onResponse({ statusCode: 200, headers: {} }));
-      return { on() {}, end() {} };
-    } };
-    const target = { provider: 'anthropic', hostname: 'api.anthropic.com', path: '/v1/messages', protocol: fakeProtocol };
-    const body = Buffer.from(JSON.stringify({ model: 'claude-sonnet-5-5', input: [
-      { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'a' }] },
-      { type: 'configuration_update', reasoning: { effort: 'high' } },
-      { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'b' }] },
-    ] }));
-    await new Promise(resolve => openUpstream({ target, headers: { 'anthropic-beta': 'existing' }, body, onError: () => {} }, () => resolve()));
+    const fakeProtocol = {
+      request(options, onResponse) {
+        seen.headers = options.headers;
+        queueMicrotask(() => onResponse({ statusCode: 200, headers: {} }));
+        return { on() {}, end() {} };
+      },
+    };
+    const target = {
+      provider: 'anthropic',
+      hostname: 'api.anthropic.com',
+      path: '/v1/messages',
+      protocol: fakeProtocol,
+    };
+    const body = Buffer.from(
+      JSON.stringify({
+        model: 'claude-sonnet-5-5',
+        input: [
+          { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'a' }] },
+          { type: 'configuration_update', reasoning: { effort: 'high' } },
+          { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'b' }] },
+        ],
+      }),
+    );
+    await new Promise(resolve =>
+      openUpstream({ target, headers: { 'anthropic-beta': 'existing' }, body, onError: () => {} }, () => resolve()),
+    );
     assert.match(seen.headers['anthropic-beta'] || '', /mid-conversation-output-config/);
     assert.match(seen.headers['anthropic-beta'] || '', /existing/);
   }
@@ -4763,15 +7045,50 @@ test('openUpstream translates Claude requests, times out, and reports errors', a
   {
     let handlers = {};
     let destroyed = null;
-    const fakeRequest = { on(event, handler) { handlers[event] = handler; return this; }, end() {}, destroy(error) { destroyed = error; } };
-    const fakeProtocol = { request(_options, _onResponse) { return fakeRequest; } };
-    const target = { provider: 'openrouter', hostname: 'openrouter.ai', path: '/api/v1/responses', protocol: fakeProtocol };
+    const fakeRequest = {
+      on(event, handler) {
+        handlers[event] = handler;
+        return this;
+      },
+      end() {},
+      destroy(error) {
+        destroyed = error;
+      },
+    };
+    const fakeProtocol = {
+      request(_options, _onResponse) {
+        return fakeRequest;
+      },
+    };
+    const target = {
+      provider: 'openrouter',
+      hostname: 'openrouter.ai',
+      path: '/api/v1/responses',
+      protocol: fakeProtocol,
+    };
     openUpstream({ target, headers: {}, body: Buffer.from('{}'), onError: () => {} }, () => {});
     handlers.timeout();
     assert.match(destroyed.message, /timed out/);
     let reported = null;
-    const failing = { on(event, handler) { if (event === 'error') queueMicrotask(() => handler(new Error('net down'))); return this; }, end() {}, destroy() {} };
-    openUpstream({ target: { ...target, protocol: { request: () => failing } }, headers: {}, body: Buffer.from('{}'), onError: error => { reported = error; } }, () => {});
+    const failing = {
+      on(event, handler) {
+        if (event === 'error') queueMicrotask(() => handler(new Error('net down')));
+        return this;
+      },
+      end() {},
+      destroy() {},
+    };
+    openUpstream(
+      {
+        target: { ...target, protocol: { request: () => failing } },
+        headers: {},
+        body: Buffer.from('{}'),
+        onError: error => {
+          reported = error;
+        },
+      },
+      () => {},
+    );
     await new Promise(resolve => setImmediate(resolve));
     assert.match(reported.message, /net down/);
   }
@@ -4779,23 +7096,32 @@ test('openUpstream translates Claude requests, times out, and reports errors', a
 
 test('usageTap survives scanner faults without affecting the stream', async () => {
   const { usageTap } = await import('../router/upstream.mjs');
-  const collect = tap => new Promise((resolve, reject) => {
-    const chunks = [];
-    tap.on('data', chunk => chunks.push(chunk));
-    tap.on('end', () => resolve(Buffer.concat(chunks).toString()));
-    tap.on('error', reject);
-  });
+  const collect = tap =>
+    new Promise((resolve, reject) => {
+      const chunks = [];
+      tap.on('data', chunk => chunks.push(chunk));
+      tap.on('end', () => resolve(Buffer.concat(chunks).toString()));
+      tap.on('error', reject);
+    });
   // A fault during transform overflows the line but passes bytes through.
   {
-    const tap = usageTap(() => { throw new Error('must not be called'); });
+    const tap = usageTap(() => {
+      throw new Error('must not be called');
+    });
     const original = String.prototype.indexOf;
-    String.prototype.indexOf = function () { throw new Error('mock scanner fault'); };
+    String.prototype.indexOf = function () {
+      throw new Error('mock scanner fault');
+    };
     try {
       tap.write(Buffer.from('data: partial'));
     } finally {
       String.prototype.indexOf = original;
     }
-    tap.end(Buffer.from('data: {"type":"response.completed","response":{"id":"r","status":"completed","usage":{"input_tokens":9}}}\n\n'));
+    tap.end(
+      Buffer.from(
+        'data: {"type":"response.completed","response":{"id":"r","status":"completed","usage":{"input_tokens":9}}}\n\n',
+      ),
+    );
     const body = await collect(tap);
     assert.match(body, /response\.completed/);
   }
@@ -4804,7 +7130,9 @@ test('usageTap survives scanner faults without affecting the stream', async () =
     const tap = usageTap(() => {});
     tap.write(Buffer.from('data: hello\n\n'));
     const original = String.prototype.startsWith;
-    String.prototype.startsWith = function () { throw new Error('mock flush fault'); };
+    String.prototype.startsWith = function () {
+      throw new Error('mock flush fault');
+    };
     try {
       tap.end();
     } finally {
@@ -4816,17 +7144,28 @@ test('usageTap survives scanner faults without affecting the stream', async () =
 
 test('work started after the client left is cancelled at once', async t => {
   const request = new PassThrough();
-  Object.assign(request, { method: 'POST', url: '/v1/responses', headers: { ...clientHeaders, 'session-id': 'track-after-leave' } });
+  Object.assign(request, {
+    method: 'POST',
+    url: '/v1/responses',
+    headers: { ...clientHeaders, 'session-id': 'track-after-leave' },
+  });
   const response = new PassThrough();
-  response.writeHead = () => { response.headersSent = true; };
+  response.writeHead = () => {
+    response.headersSent = true;
+  };
   response.resume();
-  t.after(() => { request.destroy(); response.destroy(); });
+  t.after(() => {
+    request.destroy();
+    response.destroy();
+  });
   const requests = [];
   t.mock.method(https, 'request', (_options, onResponse) => {
     const index = requests.length;
     const outgoing = new Writable({
       autoDestroy: false,
-      write(_chunk, _encoding, callback) { callback(); },
+      write(_chunk, _encoding, callback) {
+        callback();
+      },
       final(callback) {
         if (index === 0) {
           const first = Readable.from([webSearchFirstResponse()]);
@@ -4853,17 +7192,28 @@ test('work started after the client left is cancelled at once', async t => {
 
 test('a continuation started after the client left never reaches the upstream', async t => {
   const request = new PassThrough();
-  Object.assign(request, { method: 'POST', url: '/v1/responses', headers: { ...clientHeaders, 'session-id': 'continuation-after-leave' } });
+  Object.assign(request, {
+    method: 'POST',
+    url: '/v1/responses',
+    headers: { ...clientHeaders, 'session-id': 'continuation-after-leave' },
+  });
   const response = new PassThrough();
-  response.writeHead = () => { response.headersSent = true; };
+  response.writeHead = () => {
+    response.headersSent = true;
+  };
   response.resume();
-  t.after(() => { request.destroy(); response.destroy(); });
+  t.after(() => {
+    request.destroy();
+    response.destroy();
+  });
   const requests = [];
   t.mock.method(https, 'request', (_options, onResponse) => {
     const index = requests.length;
     const outgoing = new Writable({
       autoDestroy: false,
-      write(_chunk, _encoding, callback) { callback(); },
+      write(_chunk, _encoding, callback) {
+        callback();
+      },
       final(callback) {
         if (index === 0) {
           const first = Readable.from([webSearchFirstResponse()]);
@@ -4907,7 +7257,9 @@ test('upstream responses without a status or SSE content use the safe fallbacks'
     const current = index;
     index += 1;
     return new Writable({
-      write(_chunk, _encoding, callback) { callback(); },
+      write(_chunk, _encoding, callback) {
+        callback();
+      },
       final(callback) {
         const response = Readable.from(['{}']);
         response.statusCode = current === 0 ? undefined : 200;
@@ -4928,13 +7280,17 @@ test('upstream responses without a status or SSE content use the safe fallbacks'
 
 test('an upstream error after headers destroys the downstream response', async t => {
   const response = new PassThrough();
-  response.writeHead = () => { response.headersSent = true; };
+  response.writeHead = () => {
+    response.headersSent = true;
+  };
   response.resume();
   let errorHandler;
   let deliver;
   let upstreamResponse;
   t.mock.method(https, 'request', (_options, onResponse) => ({
-    on(event, handler) { if (event === 'error') errorHandler = handler; },
+    on(event, handler) {
+      if (event === 'error') errorHandler = handler;
+    },
     destroy() {},
     end() {
       deliver = () => {
@@ -4970,7 +7326,9 @@ test('an upstream end after the client leaves does not log a completed response'
   response.resume();
   t.mock.method(https, 'request', (_options, onResponse) => {
     const outgoing = new Writable({
-      write(_chunk, _encoding, callback) { callback(); },
+      write(_chunk, _encoding, callback) {
+        callback();
+      },
       final(callback) {
         upstreamResponse = new PassThrough();
         upstreamResponse.statusCode = 200;
@@ -4993,7 +7351,12 @@ test('an upstream end after the client leaves does not log a completed response'
   await closed;
   upstreamResponse.emit('end');
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(parsedLogEntries().slice(logsBefore).some(entry => entry.event === 'upstream.response_finished'), false);
+  assert.equal(
+    parsedLogEntries()
+      .slice(logsBefore)
+      .some(entry => entry.event === 'upstream.response_finished'),
+    false,
+  );
 });
 
 function mockClaudeSearchContinuation(t, continuation) {
@@ -5002,13 +7365,22 @@ function mockClaudeSearchContinuation(t, continuation) {
     const current = requests.length;
     const outgoing = new Writable({
       autoDestroy: false,
-      write(_chunk, _encoding, callback) { callback(); },
+      write(_chunk, _encoding, callback) {
+        callback();
+      },
       final(callback) {
         if (current === 0) {
-          const first = Readable.from([claudeStream([
-            { start: { type: 'tool_use', id: 'toolu_cover', name: 'web_search', input: {} },
-              deltas: [{ type: 'input_json_delta', partial_json: '{"query":"coverage edge"}' }] },
-          ], { stopReason: 'tool_use' })]);
+          const first = Readable.from([
+            claudeStream(
+              [
+                {
+                  start: { type: 'tool_use', id: 'toolu_cover', name: 'web_search', input: {} },
+                  deltas: [{ type: 'input_json_delta', partial_json: '{"query":"coverage edge"}' }],
+                },
+              ],
+              { stopReason: 'tool_use' },
+            ),
+          ]);
           first.statusCode = 200;
           first.headers = { 'content-type': 'text/event-stream' };
           queueMicrotask(() => onResponse(first));
@@ -5034,14 +7406,20 @@ test('an Anthropic continuation refusal without an OpenRouter key ends in the no
   const { testKeyOverrides } = await import('../router/upstream.mjs');
   mockClaudeSearchContinuation(t, ({ onResponse }) => {
     testKeyOverrides.openrouterApiKey = '';
-    const refused = Readable.from([JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } })]);
+    const refused = Readable.from([
+      JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }),
+    ]);
     refused.statusCode = 401;
     refused.headers = { 'content-type': 'application/json' };
     queueMicrotask(() => onResponse(refused));
   });
-  t.after(() => { delete testKeyOverrides.openrouterApiKey; });
-  const result = await exchangeRaw(claudeRequest('How many contributors?', { tools: [{ type: 'web_search' }] }),
-    inClaudeSession('continuation-no-openrouter-key'));
+  t.after(() => {
+    delete testKeyOverrides.openrouterApiKey;
+  });
+  const result = await exchangeRaw(
+    claudeRequest('How many contributors?', { tools: [{ type: 'web_search' }] }),
+    inClaudeSession('continuation-no-openrouter-key'),
+  );
   assert.match(result.rawBody, /no OpenRouter key is configured/);
   assert.equal(parseSse(result.rawBody).at(-1).type, 'response.completed');
 });
@@ -5049,13 +7427,17 @@ test('an Anthropic continuation refusal without an OpenRouter key ends in the no
 test('an unexpected Anthropic continuation status names Anthropic in the diagnostic', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 24 * 60 * 60 * 1000 });
   mockClaudeSearchContinuation(t, ({ onResponse }) => {
-    const rejected = Readable.from([JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'bad step shape' } })]);
+    const rejected = Readable.from([
+      JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'bad step shape' } }),
+    ]);
     rejected.statusCode = 400;
     rejected.headers = { 'content-type': 'application/json' };
     queueMicrotask(() => onResponse(rejected));
   });
-  const result = await exchangeRaw(claudeRequest('How many contributors?', { tools: [{ type: 'web_search' }] }),
-    { ...inClaudeSession('continuation-anthropic-diagnostic'), 'x-codex-router-fallback': 'none' });
+  const result = await exchangeRaw(claudeRequest('How many contributors?', { tools: [{ type: 'web_search' }] }), {
+    ...inClaudeSession('continuation-anthropic-diagnostic'),
+    'x-codex-router-fallback': 'none',
+  });
   assert.match(result.rawBody, /Anthropic rejected the next step/);
   assert.equal(parseSse(result.rawBody).at(-1).type, 'response.completed');
 });
@@ -5065,8 +7447,10 @@ test('a continuation request error fails the response so Codex retries', async t
   mockClaudeSearchContinuation(t, ({ outgoing }) => {
     queueMicrotask(() => outgoing.emit('error', new Error('continuation connection failed')));
   });
-  const result = await exchangeRaw(claudeRequest('How many contributors?', { tools: [{ type: 'web_search' }] }),
-    { ...inClaudeSession('continuation-request-error'), 'x-codex-router-fallback': 'none' });
+  const result = await exchangeRaw(claudeRequest('How many contributors?', { tools: [{ type: 'web_search' }] }), {
+    ...inClaudeSession('continuation-request-error'),
+    'x-codex-router-fallback': 'none',
+  });
   const failed = parseSse(result.rawBody).at(-1);
   assert.equal(failed.type, 'response.failed');
   assert.equal(failed.response.error.code, 'server_error');
@@ -5084,8 +7468,10 @@ test('a continuation body that closes early fails the response so Codex retries'
       broken.destroy();
     });
   });
-  const result = await exchangeRaw(claudeRequest('How many contributors?', { tools: [{ type: 'web_search' }] }),
-    { ...inClaudeSession('continuation-body-closed'), 'x-codex-router-fallback': 'none' });
+  const result = await exchangeRaw(claudeRequest('How many contributors?', { tools: [{ type: 'web_search' }] }), {
+    ...inClaudeSession('continuation-body-closed'),
+    'x-codex-router-fallback': 'none',
+  });
   const failed = parseSse(result.rawBody).at(-1);
   assert.equal(failed.type, 'response.failed');
   assert.equal(failed.response.error.code, 'server_error');
@@ -5103,38 +7489,74 @@ test('a continuation without a status or content type falls back safely', async 
       answer.headers = headers;
       queueMicrotask(() => onResponse(answer));
     });
-    const result = await exchangeRaw(claudeRequest('How many contributors?', { tools: [{ type: 'web_search' }] }),
-      { ...inClaudeSession(session), 'x-codex-router-fallback': 'none' });
+    const result = await exchangeRaw(claudeRequest('How many contributors?', { tools: [{ type: 'web_search' }] }), {
+      ...inClaudeSession(session),
+      'x-codex-router-fallback': 'none',
+    });
     assert.equal(parseSse(result.rawBody).at(-1).type, 'response.completed');
   }
 });
 
 // OpenAI's API as a route: OpenAI's models on OpenRouter run there while the
 // router has OPENAI_API_KEY, for callers other than Codex.
-const openaiApiRequest = (input = 'Judge.', extra = {}) => JSON.stringify({ model: 'openrouter/openai/gpt-6-luna', input, ...extra });
+const openaiApiRequest = (input = 'Judge.', extra = {}) =>
+  JSON.stringify({ model: 'openrouter/openai/gpt-6-luna', input, ...extra });
 async function withOpenaiKey(t) {
   const { testKeyOverrides } = await import('../router/upstream.mjs');
   testKeyOverrides.openaiApiKey = 'test-openai-key';
-  t.after(() => { delete testKeyOverrides.openaiApiKey; });
+  t.after(() => {
+    delete testKeyOverrides.openaiApiKey;
+  });
   return testKeyOverrides;
 }
-const openaiCompleted = id => ({ status: 200, contentType: 'text/event-stream',
-  body: sse([{ type: 'response.completed', response: { id, object: 'response', status: 'completed', model: 'gpt-6-luna', output: [],
-    usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 200 }, output_tokens: 100 } } }]) });
+const openaiCompleted = id => ({
+  status: 200,
+  contentType: 'text/event-stream',
+  body: sse([
+    {
+      type: 'response.completed',
+      response: {
+        id,
+        object: 'response',
+        status: 'completed',
+        model: 'gpt-6-luna',
+        output: [],
+        usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 200 }, output_tokens: 100 },
+      },
+    },
+  ]),
+});
 // OpenRouter's public price list, which prices OpenAI's models as OpenAI does.
-const openaiPriceList = { status: 200, body: JSON.stringify({ data: [
-  { id: 'openai/gpt-6-luna', pricing: { prompt: '0.0000001', completion: '0.0000005', input_cache_read: '0.00000001' } },
-] }) };
+const openaiPriceList = {
+  status: 200,
+  body: JSON.stringify({
+    data: [
+      {
+        id: 'openai/gpt-6-luna',
+        pricing: { prompt: '0.0000001', completion: '0.0000005', input_cache_read: '0.00000001' },
+      },
+    ],
+  }),
+};
 const openaiAnswered = id => ({ status: 200, body: JSON.stringify({ id, output: [] }) });
 
-test('with OPENAI_API_KEY, an OpenAI model on OpenRouter runs on OpenAI\'s API for callers other than Codex', async t => {
+test("with OPENAI_API_KEY, an OpenAI model on OpenRouter runs on OpenAI's API for callers other than Codex", async t => {
   const before = await exchange('', {}, { method: 'GET', url: '/health' });
   assert.equal(before.body.openaiApi, false);
   await withOpenaiKey(t);
-  mockUpstreamSequence(t, [openaiCompleted('resp_api'), openaiPriceList, openaiAnswered('resp_stored'),
-    openaiAnswered('resp_codex'), openaiAnswered('resp_pinned'), openaiAnswered('resp_provider')]);
-  const reported = await exchangeRaw(openaiApiRequest('Judge.', { stream: true, reasoning: { effort: 'none' } }),
-    { 'x-codex-router-report': 'provider', 'x-codex-router-data-policy': 'deny', 'user-agent': 'reader/1.0' });
+  mockUpstreamSequence(t, [
+    openaiCompleted('resp_api'),
+    openaiPriceList,
+    openaiAnswered('resp_stored'),
+    openaiAnswered('resp_codex'),
+    openaiAnswered('resp_pinned'),
+    openaiAnswered('resp_provider'),
+  ]);
+  const reported = await exchangeRaw(openaiApiRequest('Judge.', { stream: true, reasoning: { effort: 'none' } }), {
+    'x-codex-router-report': 'provider',
+    'x-codex-router-data-policy': 'deny',
+    'user-agent': 'reader/1.0',
+  });
   assert.equal(reported.status, 200);
   const [api, priceList] = forwarded.slice(-2);
   assert.equal(api.hostname, 'api.openai.com');
@@ -5190,12 +7612,18 @@ test('none turns off the OpenAI prompt cache on its own API', async t => {
   assert.deepEqual(uncached.body.prompt_cache_options, { mode: 'explicit' });
   assert.equal(uncached.headers['x-codex-router-prompt-cache'], undefined);
   // `instructions` places Claude's breakpoint only.
-  await exchange(openaiApiRequest('Judge.', { instructions: 'Shared rubric.' }), { 'x-codex-router-prompt-cache': 'instructions' });
+  await exchange(openaiApiRequest('Judge.', { instructions: 'Shared rubric.' }), {
+    'x-codex-router-prompt-cache': 'instructions',
+  });
   assert.equal(forwarded.at(-1).body.prompt_cache_options, undefined);
 });
 
 test('none turns off the OpenAI prompt cache on OpenRouter', async t => {
-  mockUpstreamSequence(t, [openaiAnswered('resp_keyless'), openaiAnswered('resp_versioned'), openaiAnswered('resp_other')]);
+  mockUpstreamSequence(t, [
+    openaiAnswered('resp_keyless'),
+    openaiAnswered('resp_versioned'),
+    openaiAnswered('resp_other'),
+  ]);
   for (const model of ['openrouter/openai/gpt-6-luna', 'openrouter/openai/gpt-5.6-mini:batch']) {
     await exchange(openaiApiRequest('Judge.', { model }), noCaching);
     assert.equal(forwarded.at(-1).hostname, 'openrouter.ai');
@@ -5207,11 +7635,21 @@ test('none turns off the OpenAI prompt cache on OpenRouter', async t => {
 });
 
 const cachedByCaller = [
-  { type: 'message', role: 'developer', content: [{ type: 'input_text', text: 'Rubric.', prompt_cache_breakpoint: { mode: 'explicit', ttl: '12h' } },
-    { type: 'input_text', text: 'Scale.' }] },
+  {
+    type: 'message',
+    role: 'developer',
+    content: [
+      { type: 'input_text', text: 'Rubric.', prompt_cache_breakpoint: { mode: 'explicit', ttl: '12h' } },
+      { type: 'input_text', text: 'Scale.' },
+    ],
+  },
   { role: 'user', content: 'Judge.' },
   { type: 'function_call', call_id: 'read', name: 'read', arguments: '{}' },
-  { type: 'function_call_output', call_id: 'read', output: [{ type: 'input_text', text: 'Read.', cache_control: { type: 'ephemeral' } }] },
+  {
+    type: 'function_call_output',
+    call_id: 'read',
+    output: [{ type: 'input_text', text: 'Read.', cache_control: { type: 'ephemeral' } }],
+  },
 ];
 const callerCaching = { prompt_cache_options: { mode: 'implicit', ttl: '12h' }, cache_control: { type: 'ephemeral' } };
 
@@ -5226,7 +7664,10 @@ test('none overrides OpenAI cache settings in the request', async t => {
     assert.deepEqual(body.prompt_cache_options, { mode: 'explicit' });
     assert.ok(!cacheMarked(body), hostname);
     // Only the marks go: the text and the calls stay as they were.
-    assert.deepEqual(body.input[0].content, [{ type: 'input_text', text: 'Rubric.' }, { type: 'input_text', text: 'Scale.' }]);
+    assert.deepEqual(body.input[0].content, [
+      { type: 'input_text', text: 'Rubric.' },
+      { type: 'input_text', text: 'Scale.' },
+    ]);
     assert.equal(body.input[1].content, 'Judge.');
     assert.equal(body.input.at(-1).output[0].text, 'Read.');
   }
@@ -5240,7 +7681,10 @@ test('none overrides OpenAI cache settings in the request', async t => {
 test('none leaves OpenAI models before GPT-5.6 alone', async t => {
   await withOpenaiKey(t);
   const models = ['gpt-5.5', 'gpt-5-mini', 'gpt-5-2025-08-07', 'gpt-4.1', 'gpt-4o', 'o3'];
-  mockUpstreamSequence(t, models.flatMap(id => [openaiAnswered(`resp_plain_${id}`), openaiAnswered(`resp_none_${id}`)]));
+  mockUpstreamSequence(
+    t,
+    models.flatMap(id => [openaiAnswered(`resp_plain_${id}`), openaiAnswered(`resp_none_${id}`)]),
+  );
   for (const id of models) {
     const body = openaiApiRequest('Judge.', { model: `openrouter/openai/${id}` });
     await exchange(body);
@@ -5264,18 +7708,25 @@ test('OpenAI cache settings pass unchanged without the header', async t => {
   }
 });
 
-test('a refusal on OpenAI\'s API that no retry fixes moves the request and its session to OpenRouter, and new sessions follow for an hour', async t => {
+test("a refusal on OpenAI's API that no retry fixes moves the request and its session to OpenRouter, and new sessions follow for an hour", async t => {
   await withOpenaiKey(t);
   const session = { 'session-id': 'openai-fallback', 'thread-id': 'openai-fallback' };
   mockUpstreamSequence(t, [
-    { status: 429, body: JSON.stringify({ error: { message: 'You exceeded your current quota.', type: 'insufficient_quota', code: 'insufficient_quota' } }) },
+    {
+      status: 429,
+      body: JSON.stringify({
+        error: { message: 'You exceeded your current quota.', type: 'insufficient_quota', code: 'insufficient_quota' },
+      }),
+    },
     openaiAnswered('resp_fallback'),
     openaiAnswered('resp_followed'),
     openaiAnswered('resp_stayed'),
   ]);
   const before = parsedLogEntries().length;
-  const result = await exchange(openaiApiRequest([{ role: 'user', content: 'Go.' }, nativeReasoning, { role: 'user', content: 'Again.' }]),
-    { ...session, ...noCaching });
+  const result = await exchange(
+    openaiApiRequest([{ role: 'user', content: 'Go.' }, nativeReasoning, { role: 'user', content: 'Again.' }]),
+    { ...session, ...noCaching },
+  );
   assert.equal(result.status, 200);
   const [refused, fallback] = forwarded.slice(-2);
   assert.equal(refused.hostname, 'api.openai.com');
@@ -5285,10 +7736,15 @@ test('a refusal on OpenAI\'s API that no retry fixes moves the request and its s
   // The request is shaped again from the caller's body, for OpenRouter.
   assert.equal(fallback.body.store, undefined);
   assert.deepEqual(fallback.body.prompt_cache_options, { mode: 'explicit' });
-  const log = parsedLogEntries().slice(before).find(entry => entry.event === 'openai.refused');
+  const log = parsedLogEntries()
+    .slice(before)
+    .find(entry => entry.event === 'openai.refused');
   assert.equal(log.reason, 'insufficient_quota');
   assert.equal(log.fallback, true);
-  assert.equal(JSON.parse(readFileSync(join(routerHome, 'openai-routes.json'), 'utf8'))['openai-fallback'].route, 'openrouter');
+  assert.equal(
+    JSON.parse(readFileSync(join(routerHome, 'openai-routes.json'), 'utf8'))['openai-fallback'].route,
+    'openrouter',
+  );
   await exchange(openaiApiRequest(), { 'session-id': 'openai-after-refusal' });
   assert.equal(forwarded.at(-1).hostname, 'openrouter.ai');
   // After the hour, the moved session still keeps its route.
@@ -5297,16 +7753,32 @@ test('a refusal on OpenAI\'s API that no retry fixes moves the request and its s
   assert.equal(forwarded.at(-1).hostname, 'openrouter.ai');
 });
 
-test('X-Codex-Router-Fallback: none keeps an OpenAI request on OpenAI\'s API, and without an OpenRouter key a refusal ends in 502', async t => {
+test("X-Codex-Router-Fallback: none keeps an OpenAI request on OpenAI's API, and without an OpenRouter key a refusal ends in 502", async t => {
   // The test before this one held new sessions on OpenRouter for an hour.
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 4 * 60 * 60 * 1000 });
   const keys = await withOpenaiKey(t);
   mockUpstreamSequence(t, [
-    { status: 401, body: JSON.stringify({ error: { message: 'Incorrect API key provided.', type: 'invalid_request_error', code: 'invalid_api_key' } }) },
+    {
+      status: 401,
+      body: JSON.stringify({
+        error: { message: 'Incorrect API key provided.', type: 'invalid_request_error', code: 'invalid_api_key' },
+      }),
+    },
     openaiCompleted('resp_pinned'),
-    { status: 403, body: JSON.stringify({ error: { message: 'Project does not have access to the model.', type: 'invalid_request_error', code: null } }) },
+    {
+      status: 403,
+      body: JSON.stringify({
+        error: { message: 'Project does not have access to the model.', type: 'invalid_request_error', code: null },
+      }),
+    },
     { status: 404, body: 'not json' },
-    { status: 429, headers: { 'retry-after': '2' }, body: JSON.stringify({ error: { message: 'Rate limit reached.', type: 'requests', code: 'rate_limit_exceeded' } }) },
+    {
+      status: 429,
+      headers: { 'retry-after': '2' },
+      body: JSON.stringify({
+        error: { message: 'Rate limit reached.', type: 'requests', code: 'rate_limit_exceeded' },
+      }),
+    },
   ]);
   const pinned = { 'x-codex-router-fallback': 'none' };
   const before = parsedLogEntries().length;
@@ -5317,7 +7789,12 @@ test('X-Codex-Router-Fallback: none keeps an OpenAI request on OpenAI\'s API, an
   assert.equal(refused.body.error.reason, 'invalid_api_key');
   assert.match(refused.body.error.message, /X-Codex-Router-Fallback: none/);
   assert.equal(forwarded.length, count + 1);
-  assert.equal(parsedLogEntries().slice(before).find(entry => entry.event === 'openai.refused').fallback, false);
+  assert.equal(
+    parsedLogEntries()
+      .slice(before)
+      .find(entry => entry.event === 'openai.refused').fallback,
+    false,
+  );
   // The refusal's hold does not move a request that asks to stay.
   await exchangeRaw(openaiApiRequest('Judge.', { stream: true }), pinned);
   assert.equal(forwarded.at(-1).hostname, 'api.openai.com');
@@ -5330,7 +7807,9 @@ test('X-Codex-Router-Fallback: none keeps an OpenAI request on OpenAI\'s API, an
   assert.equal(forwarded.length, moved);
   // Without an OpenRouter key, OpenAI's API answers during the hold, and nothing falls back.
   keys.openrouterApiKey = '';
-  t.after(() => { delete keys.openrouterApiKey; });
+  t.after(() => {
+    delete keys.openrouterApiKey;
+  });
   const access = await exchange(openaiApiRequest());
   assert.equal(forwarded.at(-1).hostname, 'api.openai.com');
   assert.equal(access.status, 502);
@@ -5344,7 +7823,7 @@ test('X-Codex-Router-Fallback: none keeps an OpenAI request on OpenAI\'s API, an
   assert.equal(limited.headers['retry-after'], '2');
 });
 
-test('a client that leaves while OpenAI\'s refusal is read gets nothing more, and nothing falls back', async t => {
+test("a client that leaves while OpenAI's refusal is read gets nothing more, and nothing falls back", async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 8 * 60 * 60 * 1000 });
   await withOpenaiKey(t);
   const upstreamResponse = new PassThrough();
@@ -5355,7 +7834,9 @@ test('a client that leaves while OpenAI\'s refusal is read gets nothing more, an
   t.mock.method(https, 'request', (_options, onResponse) => {
     requests += 1;
     return new Writable({
-      write(_chunk, _encoding, callback) { callback(); },
+      write(_chunk, _encoding, callback) {
+        callback();
+      },
       final(callback) {
         queueMicrotask(() => onResponse(upstreamResponse));
         callback();
@@ -5366,7 +7847,9 @@ test('a client that leaves while OpenAI\'s refusal is read gets nothing more, an
   Object.assign(request, { method: 'POST', url: '/v1/responses', headers: { ...clientHeaders } });
   const response = new PassThrough();
   response.headersSent = false;
-  response.writeHead = () => { response.headersSent = true; };
+  response.writeHead = () => {
+    response.headersSent = true;
+  };
   const before = parsedLogEntries().length;
   handleRequest(request, response);
   request.end(openaiApiRequest());
@@ -5378,7 +7861,10 @@ test('a client that leaves while OpenAI\'s refusal is read gets nothing more, an
   response.destroy();
   await closed;
   upstreamResponse.end('{"code":"invalid_api_key"}}');
-  const refusedLogged = () => parsedLogEntries().slice(before).some(entry => entry.event === 'openai.refused');
+  const refusedLogged = () =>
+    parsedLogEntries()
+      .slice(before)
+      .some(entry => entry.event === 'openai.refused');
   for (let ticks = 0; ticks < 100 && !refusedLogged(); ticks += 1) await tick();
   assert.ok(refusedLogged());
   await tick();
@@ -5390,7 +7876,10 @@ test('an OpenAI session keeps the route it ran on, and a request that must stay 
   // The tests before this one held new sessions on OpenRouter until nine hours on.
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 10 * 60 * 60 * 1000 });
   const keys = await withOpenaiKey(t);
-  mockUpstreamSequence(t, Array.from({ length: 9 }, (_, index) => openaiAnswered(`resp_kept_${index}`)));
+  mockUpstreamSequence(
+    t,
+    Array.from({ length: 9 }, (_, index) => openaiAnswered(`resp_kept_${index}`)),
+  );
   const session = id => ({ 'session-id': id, 'thread-id': id });
   const hostOf = async (body, headers) => {
     assert.equal((await exchange(body, headers)).status, 200);
@@ -5411,10 +7900,14 @@ test('an OpenAI session keeps the route it ran on, and a request that must stay 
   assert.equal(await hostOf(openaiApiRequest(), session('kept-keyless')), 'openrouter.ai');
   // A pinned request moves a session on OpenAI's API to OpenRouter, where it then stays.
   assert.equal(await hostOf(openaiApiRequest(), session('moved-by-pin')), 'api.openai.com');
-  assert.equal(await hostOf(openaiApiRequest(), { ...session('moved-by-pin'), 'x-codex-router-endpoints': 'openai' }), 'openrouter.ai');
+  assert.equal(
+    await hostOf(openaiApiRequest(), { ...session('moved-by-pin'), 'x-codex-router-endpoints': 'openai' }),
+    'openrouter.ai',
+  );
   assert.equal(await hostOf(openaiApiRequest(), session('moved-by-pin')), 'openrouter.ai');
   const routes = JSON.parse(readFileSync(join(routerHome, 'openai-routes.json'), 'utf8'));
-  for (const id of ['kept-codex', 'kept-provider', 'kept-keyless', 'moved-by-pin']) assert.equal(routes[id].route, 'openrouter');
+  for (const id of ['kept-codex', 'kept-provider', 'kept-keyless', 'moved-by-pin'])
+    assert.equal(routes[id].route, 'openrouter');
 });
 
 test('a request that fell back counts its recovery as the next attempt, and keeps both rejected captures', async t => {
@@ -5423,7 +7916,12 @@ test('a request that fell back counts its recovery as the next attempt, and keep
   await withOpenaiKey(t);
   const rejection = message => ({ status: 400, body: JSON.stringify({ error: { message, code: 400 } }) });
   mockUpstreamSequence(t, [
-    { status: 401, body: JSON.stringify({ error: { message: 'Incorrect API key provided.', type: 'invalid_request_error', code: 'invalid_api_key' } }) },
+    {
+      status: 401,
+      body: JSON.stringify({
+        error: { message: 'Incorrect API key provided.', type: 'invalid_request_error', code: 'invalid_api_key' },
+      }),
+    },
     rejection('first rejection'),
     rejection('second rejection'),
   ]);
@@ -5431,16 +7929,33 @@ test('a request that fell back counts its recovery as the next attempt, and keep
   const input = [...recoveryHistory, { type: 'function_call_output', call_id: 'call_lost', output: 'lost' }];
   const result = await exchangeRaw(openaiApiRequest(input));
   assert.equal(result.headers['x-codex-router-diagnostic'], 'openrouter-request-rejected');
-  assert.deepEqual(forwarded.slice(-3).map(request => request.hostname), ['api.openai.com', 'openrouter.ai', 'openrouter.ai']);
+  assert.deepEqual(
+    forwarded.slice(-3).map(request => request.hostname),
+    ['api.openai.com', 'openrouter.ai', 'openrouter.ai'],
+  );
   const entries = parsedLogEntries().slice(before);
   const logged = event => entries.filter(entry => entry.event === event);
-  assert.deepEqual(logged('request.forwarded').map(entry => entry.attempt), [1, 2, 3]);
-  assert.deepEqual(logged('openrouter.recovery_attempt').map(entry => entry.attempt), [3]);
+  assert.deepEqual(
+    logged('request.forwarded').map(entry => entry.attempt),
+    [1, 2, 3],
+  );
+  assert.deepEqual(
+    logged('openrouter.recovery_attempt').map(entry => entry.attempt),
+    [3],
+  );
   const rejected = logged('openrouter.request_rejected');
-  assert.deepEqual(rejected.map(entry => entry.attempt), [2, 3]);
+  assert.deepEqual(
+    rejected.map(entry => entry.attempt),
+    [2, 3],
+  );
   // Each rejection keeps its own capture.
-  assert.deepEqual(rejected.map(entry => JSON.parse(readFileSync(join(rejectedRequestDir, `${entry.capture}.response.json`), 'utf8')).error.message),
-    ['first rejection', 'second rejection']);
+  assert.deepEqual(
+    rejected.map(
+      entry =>
+        JSON.parse(readFileSync(join(rejectedRequestDir, `${entry.capture}.response.json`), 'utf8')).error.message,
+    ),
+    ['first rejection', 'second rejection'],
+  );
   // The request that fell back names its own history repairs, as a first attempt does.
   assert.equal(logged('request.forwarded')[1].historyRepairs?.changed, true);
 });
@@ -5450,7 +7965,10 @@ test('a request that fell back counts its recovery as the next attempt, and keep
 const refusalBodies = {
   '400 plain': [400, { message: 'invalid request', code: 400 }],
   '400 overflow': [400, { message: 'prompt is too long', code: 'context_length_exceeded' }],
-  '400 billing': [400, { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' }],
+  '400 billing': [
+    400,
+    { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' },
+  ],
   401: [401, { type: 'authentication_error', code: 'invalid_api_key', message: 'invalid key' }],
   402: [402, { message: 'insufficient credits', code: 402 }],
   403: [403, { type: 'permission_error', message: 'no access' }],
@@ -5458,16 +7976,38 @@ const refusalBodies = {
   '404 policy': [404, { message: 'No endpoints found matching your data policy', code: 404 }],
   413: [413, { type: 'request_too_large', message: 'too large' }],
   429: [429, { type: 'rate_limit_error', message: 'slow down' }],
-  '429 spent': [429, { type: 'insufficient_quota', code: 'insufficient_quota', message: 'quota', details: { error_code: 'enforced_spend_limit_reached' } }],
-  '401 tokens': [401, { type: 'authentication_error', code: 'invalid_api_key', message: 'invalid key; the context window was not read' }],
+  '429 spent': [
+    429,
+    {
+      type: 'insufficient_quota',
+      code: 'insufficient_quota',
+      message: 'quota',
+      details: { error_code: 'enforced_spend_limit_reached' },
+    },
+  ],
+  '401 tokens': [
+    401,
+    { type: 'authentication_error', code: 'invalid_api_key', message: 'invalid key; the context window was not read' },
+  ],
   '429 tokens': [429, { type: 'rate_limit_error', message: 'Too many tokens, please wait before trying again.' }],
   500: [500, { type: 'api_error', message: 'broken' }],
 };
 const refusalRoutes = {
   openai: { host: 'api.openai.com', model: 'openrouter/openai/gpt-6-luna' },
-  claude: { host: 'api.anthropic.com', model: 'anthropic/claude-sonnet-5-5',
-    search: () => claudeStream([{ start: { type: 'tool_use', id: 'toolu_find', name: 'web_search', input: {} },
-      deltas: [{ type: 'input_json_delta', partial_json: '{"query":"contributors"}' }] }], { stopReason: 'tool_use' }) },
+  claude: {
+    host: 'api.anthropic.com',
+    model: 'anthropic/claude-sonnet-5-5',
+    search: () =>
+      claudeStream(
+        [
+          {
+            start: { type: 'tool_use', id: 'toolu_find', name: 'web_search', input: {} },
+            deltas: [{ type: 'input_json_delta', partial_json: '{"query":"contributors"}' }],
+          },
+        ],
+        { stopReason: 'tool_use' },
+      ),
+  },
   openrouter: { host: 'openrouter.ai', model: 'openrouter/vendor/model', search: () => webSearchFirstResponse() },
 };
 const refusalChoices = {
@@ -5481,83 +8021,216 @@ async function refusalOutcome(t, keys, { route, refusal, choice, searched }) {
   const { host, model, search } = refusalRoutes[route];
   const [status, error] = refusalBodies[refusal];
   const { headers = {}, keyless = false } = refusalChoices[choice];
-  const refused = { body: JSON.stringify({ type: 'error', error }),
+  const refused = {
+    body: JSON.stringify({ type: 'error', error }),
     // The key goes missing as the refusal arrives, since a search needs it.
     get status() {
       if (keyless) keys.openrouterApiKey = '';
       return status;
-    } };
-  const answered = { status: 200, contentType: 'text/event-stream', body: sse([{ type: 'response.completed', response: { id: 'resp_fallback', status: 'completed', output: [] } }]) };
-  mockUpstreamSequence(t, [...(searched ? [{ status: 200, contentType: 'text/event-stream', body: search() }, webSearchResult(200)] : []), refused, answered]);
+    },
+  };
+  const answered = {
+    status: 200,
+    contentType: 'text/event-stream',
+    body: sse([{ type: 'response.completed', response: { id: 'resp_fallback', status: 'completed', output: [] } }]),
+  };
+  mockUpstreamSequence(t, [
+    ...(searched ? [{ status: 200, contentType: 'text/event-stream', body: search() }, webSearchResult(200)] : []),
+    refused,
+    answered,
+  ]);
   const id = `refusal-${route}-${refusal}-${choice}-${searched}`;
   const before = { sent: forwarded.length, logged: parsedLogEntries().length };
-  const result = await exchangeRaw(JSON.stringify({ model, stream: true, input: 'Go.', ...(searched ? { tools: [{ type: 'web_search' }] } : {}) }),
-    { ...inClaudeSession(id), ...headers });
+  const result = await exchangeRaw(
+    JSON.stringify({ model, stream: true, input: 'Go.', ...(searched ? { tools: [{ type: 'web_search' }] } : {}) }),
+    { ...inClaudeSession(id), ...headers },
+  );
   delete keys.openrouterApiKey;
   const sent = forwarded.slice(before.sent).map(request => request.hostname);
   assert.equal(sent[searched ? 2 : 0], host);
-  const reason = parsedLogEntries().slice(before.logged).find(entry => /^(?:openai|anthropic)\.refused$/.test(entry.event))?.reason;
-  const moved = ['claude-routes.json', 'openai-routes.json'].some(file => fs.existsSync(join(routerHome, file))
-    && JSON.parse(readFileSync(join(routerHome, file), 'utf8'))[id]?.route === 'openrouter');
+  const reason = parsedLogEntries()
+    .slice(before.logged)
+    .find(entry => /^(?:openai|anthropic)\.refused$/.test(entry.event))?.reason;
+  const moved = ['claude-routes.json', 'openai-routes.json'].some(
+    file =>
+      fs.existsSync(join(routerHome, file)) &&
+      JSON.parse(readFileSync(join(routerHome, file), 'utf8'))[id]?.route === 'openrouter',
+  );
   const events = parseSse(result.rawBody);
-  const said = events.flatMap(event => (event.item?.type === 'message' ? event.item.content : []))
-    .map(part => /^\[router diagnostic\] (.*? (?:refused|rejected|used))/.exec(part.text)?.[1]).at(-1);
-  const answer = events.length === 0 ? `HTTP ${result.status}`
-    : said ? `"${said}"` : events.at(-1).response.error?.code ?? 'answered';
+  const said = events
+    .flatMap(event => (event.item?.type === 'message' ? event.item.content : []))
+    .map(part => /^\[router diagnostic\] (.*? (?:refused|rejected|used))/.exec(part.text)?.[1])
+    .at(-1);
+  const answer =
+    events.length === 0
+      ? `HTTP ${result.status}`
+      : said
+        ? `"${said}"`
+        : (events.at(-1).response.error?.code ?? 'answered');
   return `${moved ? 'moved, ' : ''}${answer}${reason ? ` (${reason})` : ''}`;
 }
 // What each refusal gets: one answer for every choice, or one per choice
 // in the order of refusalChoices. `moved` is a session now on OpenRouter.
 const refusalAnswers = {
-  'openai': {
+  openai: {
     '400 plain': 'HTTP 400',
     '400 overflow': 'HTTP 400',
     '400 billing': 'HTTP 400',
-    401: ['moved, answered (invalid_api_key)', 'HTTP 502 (invalid_api_key)', 'moved, answered (invalid_api_key)', 'HTTP 502 (invalid_api_key)'],
-    '401 tokens': ['moved, answered (invalid_api_key)', 'HTTP 502 (invalid_api_key)', 'moved, answered (invalid_api_key)', 'HTTP 502 (invalid_api_key)'],
+    401: [
+      'moved, answered (invalid_api_key)',
+      'HTTP 502 (invalid_api_key)',
+      'moved, answered (invalid_api_key)',
+      'HTTP 502 (invalid_api_key)',
+    ],
+    '401 tokens': [
+      'moved, answered (invalid_api_key)',
+      'HTTP 502 (invalid_api_key)',
+      'moved, answered (invalid_api_key)',
+      'HTTP 502 (invalid_api_key)',
+    ],
     402: 'HTTP 402',
-    403: ['moved, answered (permission_error)', 'HTTP 502 (permission_error)', 'moved, answered (permission_error)', 'HTTP 502 (permission_error)'],
-    404: ['moved, answered (not_found_error)', 'HTTP 502 (not_found_error)', 'moved, answered (not_found_error)', 'HTTP 502 (not_found_error)'],
-    '404 policy': ['moved, answered (http_404)', 'HTTP 502 (http_404)', 'moved, answered (http_404)', 'HTTP 502 (http_404)'],
+    403: [
+      'moved, answered (permission_error)',
+      'HTTP 502 (permission_error)',
+      'moved, answered (permission_error)',
+      'HTTP 502 (permission_error)',
+    ],
+    404: [
+      'moved, answered (not_found_error)',
+      'HTTP 502 (not_found_error)',
+      'moved, answered (not_found_error)',
+      'HTTP 502 (not_found_error)',
+    ],
+    '404 policy': [
+      'moved, answered (http_404)',
+      'HTTP 502 (http_404)',
+      'moved, answered (http_404)',
+      'HTTP 502 (http_404)',
+    ],
     413: 'HTTP 413',
     429: 'HTTP 429',
-    '429 spent': ['moved, answered (insufficient_quota)', 'HTTP 502 (insufficient_quota)', 'moved, answered (insufficient_quota)', 'HTTP 502 (insufficient_quota)'],
+    '429 spent': [
+      'moved, answered (insufficient_quota)',
+      'HTTP 502 (insufficient_quota)',
+      'moved, answered (insufficient_quota)',
+      'HTTP 502 (insufficient_quota)',
+    ],
     '429 tokens': 'HTTP 429',
     500: 'HTTP 500',
   },
-  'claude': {
+  claude: {
     '400 plain': '"Anthropic rejected"',
     '400 overflow': 'context_length_exceeded',
-    '400 billing': ['moved, answered (billing)', 'HTTP 502 (billing)', 'moved, answered (billing)', '"Anthropic\'s API refused" (billing)'],
-    401: ['moved, answered (authentication_error)', 'HTTP 502 (authentication_error)', 'moved, answered (authentication_error)', '"Anthropic\'s API refused" (authentication_error)'],
-    '401 tokens': ['moved, answered (authentication_error)', 'HTTP 502 (authentication_error)', 'moved, answered (authentication_error)', '"Anthropic\'s API refused" (authentication_error)'],
-    402: ['moved, answered (http_402)', 'HTTP 502 (http_402)', 'moved, answered (http_402)', '"Anthropic\'s API refused" (http_402)'],
-    403: ['moved, answered (permission_error)', 'HTTP 502 (permission_error)', 'moved, answered (permission_error)', '"Anthropic\'s API refused" (permission_error)'],
-    404: ['moved, answered (not_found_error)', 'HTTP 502 (not_found_error)', 'moved, answered (not_found_error)', '"Anthropic\'s API refused" (not_found_error)'],
-    '404 policy': ['moved, answered (http_404)', 'HTTP 502 (http_404)', 'moved, answered (http_404)', '"Anthropic\'s API refused" (http_404)'],
+    '400 billing': [
+      'moved, answered (billing)',
+      'HTTP 502 (billing)',
+      'moved, answered (billing)',
+      '"Anthropic\'s API refused" (billing)',
+    ],
+    401: [
+      'moved, answered (authentication_error)',
+      'HTTP 502 (authentication_error)',
+      'moved, answered (authentication_error)',
+      '"Anthropic\'s API refused" (authentication_error)',
+    ],
+    '401 tokens': [
+      'moved, answered (authentication_error)',
+      'HTTP 502 (authentication_error)',
+      'moved, answered (authentication_error)',
+      '"Anthropic\'s API refused" (authentication_error)',
+    ],
+    402: [
+      'moved, answered (http_402)',
+      'HTTP 502 (http_402)',
+      'moved, answered (http_402)',
+      '"Anthropic\'s API refused" (http_402)',
+    ],
+    403: [
+      'moved, answered (permission_error)',
+      'HTTP 502 (permission_error)',
+      'moved, answered (permission_error)',
+      '"Anthropic\'s API refused" (permission_error)',
+    ],
+    404: [
+      'moved, answered (not_found_error)',
+      'HTTP 502 (not_found_error)',
+      'moved, answered (not_found_error)',
+      '"Anthropic\'s API refused" (not_found_error)',
+    ],
+    '404 policy': [
+      'moved, answered (http_404)',
+      'HTTP 502 (http_404)',
+      'moved, answered (http_404)',
+      '"Anthropic\'s API refused" (http_404)',
+    ],
     413: 'context_length_exceeded',
     429: 'HTTP 429',
-    '429 spent': ['moved, answered (enforced_spend_limit_reached)', 'HTTP 502 (enforced_spend_limit_reached)', 'moved, answered (enforced_spend_limit_reached)', '"Anthropic\'s API refused" (enforced_spend_limit_reached)'],
+    '429 spent': [
+      'moved, answered (enforced_spend_limit_reached)',
+      'HTTP 502 (enforced_spend_limit_reached)',
+      'moved, answered (enforced_spend_limit_reached)',
+      '"Anthropic\'s API refused" (enforced_spend_limit_reached)',
+    ],
     '429 tokens': 'HTTP 429',
     500: 'HTTP 500',
   },
   'claude after a search': {
     '400 plain': '"The web search ran, but Anthropic rejected"',
     '400 overflow': 'context_length_exceeded',
-    '400 billing': ['moved, server_error (billing)', 'anthropic_refused (billing)', 'moved, server_error (billing)', '"Anthropic\'s API refused" (billing)'],
-    401: ['moved, server_error (authentication_error)', 'anthropic_refused (authentication_error)', 'moved, server_error (authentication_error)', '"Anthropic\'s API refused" (authentication_error)'],
-    '401 tokens': ['moved, server_error (authentication_error)', 'anthropic_refused (authentication_error)', 'moved, server_error (authentication_error)', '"Anthropic\'s API refused" (authentication_error)'],
-    402: ['moved, server_error (http_402)', 'anthropic_refused (http_402)', 'moved, server_error (http_402)', '"Anthropic\'s API refused" (http_402)'],
-    403: ['moved, server_error (permission_error)', 'anthropic_refused (permission_error)', 'moved, server_error (permission_error)', '"Anthropic\'s API refused" (permission_error)'],
-    404: ['moved, server_error (not_found_error)', 'anthropic_refused (not_found_error)', 'moved, server_error (not_found_error)', '"Anthropic\'s API refused" (not_found_error)'],
-    '404 policy': ['moved, server_error (http_404)', 'anthropic_refused (http_404)', 'moved, server_error (http_404)', '"Anthropic\'s API refused" (http_404)'],
+    '400 billing': [
+      'moved, server_error (billing)',
+      'anthropic_refused (billing)',
+      'moved, server_error (billing)',
+      '"Anthropic\'s API refused" (billing)',
+    ],
+    401: [
+      'moved, server_error (authentication_error)',
+      'anthropic_refused (authentication_error)',
+      'moved, server_error (authentication_error)',
+      '"Anthropic\'s API refused" (authentication_error)',
+    ],
+    '401 tokens': [
+      'moved, server_error (authentication_error)',
+      'anthropic_refused (authentication_error)',
+      'moved, server_error (authentication_error)',
+      '"Anthropic\'s API refused" (authentication_error)',
+    ],
+    402: [
+      'moved, server_error (http_402)',
+      'anthropic_refused (http_402)',
+      'moved, server_error (http_402)',
+      '"Anthropic\'s API refused" (http_402)',
+    ],
+    403: [
+      'moved, server_error (permission_error)',
+      'anthropic_refused (permission_error)',
+      'moved, server_error (permission_error)',
+      '"Anthropic\'s API refused" (permission_error)',
+    ],
+    404: [
+      'moved, server_error (not_found_error)',
+      'anthropic_refused (not_found_error)',
+      'moved, server_error (not_found_error)',
+      '"Anthropic\'s API refused" (not_found_error)',
+    ],
+    '404 policy': [
+      'moved, server_error (http_404)',
+      'anthropic_refused (http_404)',
+      'moved, server_error (http_404)',
+      '"Anthropic\'s API refused" (http_404)',
+    ],
     413: 'context_length_exceeded',
     429: 'rate_limit_exceeded',
-    '429 spent': ['moved, server_error (enforced_spend_limit_reached)', 'anthropic_refused (enforced_spend_limit_reached)', 'moved, server_error (enforced_spend_limit_reached)', '"Anthropic\'s API refused" (enforced_spend_limit_reached)'],
+    '429 spent': [
+      'moved, server_error (enforced_spend_limit_reached)',
+      'anthropic_refused (enforced_spend_limit_reached)',
+      'moved, server_error (enforced_spend_limit_reached)',
+      '"Anthropic\'s API refused" (enforced_spend_limit_reached)',
+    ],
     '429 tokens': 'rate_limit_exceeded',
     500: 'server_error',
   },
-  'openrouter': {
+  openrouter: {
     '400 plain': '"OpenRouter rejected"',
     '400 overflow': 'context_length_exceeded',
     '400 billing': '"OpenRouter rejected"',
@@ -5591,14 +8264,16 @@ const refusalAnswers = {
   },
 };
 
-test('each refusal gets its own answer, by route, moment and the caller\'s choice', async t => {
+test("each refusal gets its own answer, by route, moment and the caller's choice", async t => {
   // The tests before this one held new sessions on OpenRouter until 13 hours on.
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 14 * 60 * 60 * 1000 });
   const keys = await withOpenaiKey(t);
   for (const [name, answers] of Object.entries(refusalAnswers)) {
     const [route, searched] = [name.split(' ')[0], name.endsWith('search')];
     // Without its key, no request reaches OpenRouter to be refused.
-    const choices = Object.keys(refusalChoices).filter(choice => route !== 'openrouter' || !refusalChoices[choice].keyless);
+    const choices = Object.keys(refusalChoices).filter(
+      choice => route !== 'openrouter' || !refusalChoices[choice].keyless,
+    );
     const seen = {};
     for (const refusal of Object.keys(refusalBodies)) {
       const outcomes = [];
@@ -5617,10 +8292,28 @@ test('a refusal of one model holds that model alone on OpenRouter, and a refusal
   // Past every hold the tests before this one left.
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 100 * 24 * 60 * 60 * 1000 });
   await withOpenaiKey(t);
-  const refusal = (status, type) => ({ status, body: JSON.stringify({ error: { type, code: type, message: 'Refused.' } }) });
-  for (const { name, api, models: [refused, other], account } of [
-    { name: 'anthropic', api: 'api.anthropic.com', models: ['anthropic/claude-haiku-5-5', 'anthropic/claude-sonnet-5-6'], account: 401 },
-    { name: 'openai', api: 'api.openai.com', models: ['openrouter/openai/gpt-6.2-sol', 'openrouter/openai/gpt-6-luna'], account: 401 },
+  const refusal = (status, type) => ({
+    status,
+    body: JSON.stringify({ error: { type, code: type, message: 'Refused.' } }),
+  });
+  for (const {
+    name,
+    api,
+    models: [refused, other],
+    account,
+  } of [
+    {
+      name: 'anthropic',
+      api: 'api.anthropic.com',
+      models: ['anthropic/claude-haiku-5-5', 'anthropic/claude-sonnet-5-6'],
+      account: 401,
+    },
+    {
+      name: 'openai',
+      api: 'api.openai.com',
+      models: ['openrouter/openai/gpt-6.2-sol', 'openrouter/openai/gpt-6-luna'],
+      account: 401,
+    },
   ]) {
     let session = 0;
     const served = async (model, ...answers) => {
@@ -5630,17 +8323,31 @@ test('a refusal of one model holds that model alone on OpenRouter, and a refusal
       const id = `held-${name}-${++session}`;
       const result = await exchange(JSON.stringify({ model, input: 'Hello' }), { 'session-id': id, 'thread-id': id });
       assert.equal(result.status, 200);
-      return { hosts: forwarded.slice(count).map(entry => entry.hostname),
-        held: parsedLogEntries().slice(before).find(entry => entry.event === `${name}.refused`)?.held };
+      return {
+        hosts: forwarded.slice(count).map(entry => entry.hostname),
+        held: parsedLogEntries()
+          .slice(before)
+          .find(entry => entry.event === `${name}.refused`)?.held,
+      };
     };
     for (const status of [404, 403]) {
-      assert.deepEqual(await served(refused, refusal(status, 'refused')), { hosts: [api, 'openrouter.ai'], held: 'model' });
+      assert.deepEqual(await served(refused, refusal(status, 'refused')), {
+        hosts: [api, 'openrouter.ai'],
+        held: 'model',
+      });
       assert.deepEqual(await served(refused), { hosts: ['openrouter.ai'], held: undefined });
-      assert.deepEqual(await served(other), { hosts: [api], held: undefined }, `${name} ${status}: another model keeps its own API`);
+      assert.deepEqual(
+        await served(other),
+        { hosts: [api], held: undefined },
+        `${name} ${status}: another model keeps its own API`,
+      );
       t.mock.timers.tick(61 * 60 * 1000);
       assert.deepEqual(await served(refused), { hosts: [api], held: undefined });
     }
-    assert.deepEqual(await served(refused, refusal(account, 'refused')), { hosts: [api, 'openrouter.ai'], held: 'account' });
+    assert.deepEqual(await served(refused, refusal(account, 'refused')), {
+      hosts: [api, 'openrouter.ai'],
+      held: 'account',
+    });
     assert.deepEqual(await served(other), { hosts: ['openrouter.ai'], held: undefined });
   }
 });

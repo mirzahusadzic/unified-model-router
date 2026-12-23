@@ -16,25 +16,34 @@ let now = Date.parse('2026-01-01T00:00:00Z');
 mock.method(Date, 'now', () => now);
 
 const home = mkdtempSync(join(tmpdir(), 'session-retention-'));
-writeFileSync(join(home, 'session-sides.json'), JSON.stringify({
-  'idle-side': { side: 'openai', at: now },
-  // A private side, such as Ultra Spark's, survives startup however old it is.
-  'idle-private': { side: 'private', at: now - 400 * day },
-  'persisted-policy': {
-    side: 'private', at: now, leadModel: 'ultra-spark/deepseek-v4.1-flash-1017',
-    workerModel: 'openrouter/meta/muse-ember-1.1',
-  },
-  // A session an Ultra Spark lead ran with Contributor workers before Ember.
-  'contributor-lead': {
-    side: 'training', at: now, leadModel: 'ultra-spark/deepseek-v4.1-flash-1017',
-    workerModel: 'openrouter/meta/muse-spark-1.3-contributor',
-  },
-  // A pin recorded for a worker model the lead no longer uses.
-  'stale-pin': {
-    side: 'private', at: now, leadModel: 'ultra-spark/deepseek-v4.1-flash-1017',
-    workerModel: 'openrouter/meta/muse-spark-1.3-contributor',
-  },
-}));
+writeFileSync(
+  join(home, 'session-sides.json'),
+  JSON.stringify({
+    'idle-side': { side: 'openai', at: now },
+    // A private side, such as Ultra Spark's, survives startup however old it is.
+    'idle-private': { side: 'private', at: now - 400 * day },
+    'persisted-policy': {
+      side: 'private',
+      at: now,
+      leadModel: 'ultra-spark/deepseek-v4.1-flash-1017',
+      workerModel: 'openrouter/meta/muse-ember-1.1',
+    },
+    // A session an Ultra Spark lead ran with Contributor workers before Ember.
+    'contributor-lead': {
+      side: 'training',
+      at: now,
+      leadModel: 'ultra-spark/deepseek-v4.1-flash-1017',
+      workerModel: 'openrouter/meta/muse-spark-1.3-contributor',
+    },
+    // A pin recorded for a worker model the lead no longer uses.
+    'stale-pin': {
+      side: 'private',
+      at: now,
+      leadModel: 'ultra-spark/deepseek-v4.1-flash-1017',
+      workerModel: 'openrouter/meta/muse-spark-1.3-contributor',
+    },
+  }),
+);
 writeFileSync(join(home, 'claude-routes.json'), JSON.stringify({ 'idle-route': { route: 'openrouter', at: now } }));
 Object.assign(process.env, {
   CODEX_ROUTER_ENV_FILE: join(home, 'openrouter.env'),
@@ -92,7 +101,9 @@ async function post(model, sessionId, threadId = sessionId) {
     },
   });
   const response = new PassThrough();
-  response.writeHead = status => { response.statusCode = status; };
+  response.writeHead = status => {
+    response.statusCode = status;
+  };
   response.resume();
   const ended = once(response, 'end');
   handleRequest(request, response);
@@ -141,7 +152,10 @@ test('a new Ultra Spark lead writes its session record once per request', async 
     return original.call(this, file, ...rest);
   });
   syncBuiltinESMExports();
-  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
   // The side and the worker pin of a lead's first request are one write.
   assert.equal(await post('ultra-spark/deepseek-v4.1-flash-1214', 'one-write'), 200);
   assert.equal(writes.length, 1);
@@ -178,7 +192,10 @@ test('a Claude route older than 30 days no longer pins the session to OpenRouter
 });
 
 test('an OpenAI or Claude session that switches to non-training Ultra Spark becomes private for good', async () => {
-  for (const [first, session] of [['openrouter/openai/gpt-6-luna', 'openai-then-private'], ['anthropic/claude-sonnet-5-5', 'claude-then-private']]) {
+  for (const [first, session] of [
+    ['openrouter/openai/gpt-6-luna', 'openai-then-private'],
+    ['anthropic/claude-sonnet-5-5', 'claude-then-private'],
+  ]) {
     await post(first, session);
     assert.equal(await post('ultra-spark-private/deepseek-v4.1-flash-1017', session), 200);
   }

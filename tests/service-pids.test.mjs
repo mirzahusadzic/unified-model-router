@@ -14,7 +14,8 @@ const skip = process.platform === 'win32' ? 'the Unix helper needs bash' : false
 const fakes = {
   launchctl: '#!/usr/bin/env bash\nprintf "%b" "$LAUNCHCTL_OUTPUT"\n',
   systemctl: '#!/usr/bin/env bash\ncase "$*" in *"show -p MainPID --value"*) printf "%s\\n" "$SYSTEMD_PID" ;; esac\n',
-  pgrep: '#!/usr/bin/env bash\nfor pair in $PGREP_CHILDREN; do [[ "${pair%%:*}" == "$2" ]] && printf "%s\\n" "${pair#*:}"; done\nexit 0\n',
+  pgrep:
+    '#!/usr/bin/env bash\nfor pair in $PGREP_CHILDREN; do [[ "${pair%%:*}" == "$2" ]] && printf "%s\\n" "${pair#*:}"; done\nexit 0\n',
   id: '#!/usr/bin/env bash\nprintf "501\\n"\n',
   node: '#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "$NODE_CALLS"\nexit 0\n',
 };
@@ -41,12 +42,14 @@ function withFakes(t) {
     });
     assert.equal(result.status, 0, result.stderr);
     let nodeCalls = '';
-    try { nodeCalls = readFileSync(calls, 'utf8'); } catch {}
+    try {
+      nodeCalls = readFileSync(calls, 'utf8');
+    } catch {}
     return { stdout: result.stdout, nodeCalls };
   };
 }
 
-test('service PIDs are launchd\'s or systemd\'s process and every process it started', { skip }, t => {
+test("service PIDs are launchd's or systemd's process and every process it started", { skip }, t => {
   const run = withFakes(t);
   const launchd = { LAUNCHCTL_OUTPUT: '\\tstate = running\\n\\tpid = 4242\\n', PGREP_CHILDREN: '4242:4243 4243:4244' };
   assert.equal(run('service_pids Darwin label unit', launchd).stdout, '4242,4243,4244');
@@ -56,9 +59,11 @@ test('service PIDs are launchd\'s or systemd\'s process and every process it sta
   assert.equal(run('service_pids Linux label unit', { SYSTEMD_PID: '0' }).stdout, '');
 });
 
-test('the installers\' readiness wait passes the service PIDs to the health check', { skip }, t => {
+test("the installers' readiness wait passes the service PIDs to the health check", { skip }, t => {
   const run = withFakes(t);
-  const { nodeCalls } = run('wait_for_service_router Darwin label unit verify-health.mjs router.mjs http://127.0.0.1:1/health',
-    { LAUNCHCTL_OUTPUT: '\\tpid = 4242\\n', PGREP_CHILDREN: '4242:4243' });
+  const { nodeCalls } = run(
+    'wait_for_service_router Darwin label unit verify-health.mjs router.mjs http://127.0.0.1:1/health',
+    { LAUNCHCTL_OUTPUT: '\\tpid = 4242\\n', PGREP_CHILDREN: '4242:4243' },
+  );
   assert.equal(nodeCalls, 'verify-health.mjs router.mjs http://127.0.0.1:1/health --service-pid=4242,4243\n');
 });

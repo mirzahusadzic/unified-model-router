@@ -7,8 +7,10 @@ import { applyOpenRouterPrompts, readPrompts } from './openrouter-prompts.mjs';
 import { repositoryRoot } from './repository-root.mjs';
 
 const root = repositoryRoot();
-const prompts = readPrompts(join(root, 'prompts', 'openrouter-instructions.md'),
-  join(root, 'prompts', 'openrouter-persistent.md'));
+const prompts = readPrompts(
+  join(root, 'prompts', 'openrouter-instructions.md'),
+  join(root, 'prompts', 'openrouter-persistent.md'),
+);
 const catalogDir = join(root, 'catalog');
 for (const name of catalogFiles(catalogDir)) {
   const file = join(catalogDir, name);

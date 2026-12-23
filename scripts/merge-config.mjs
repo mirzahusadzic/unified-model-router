@@ -4,7 +4,9 @@ import { hasManagedKeysMarker, logicalLines, managedKeysMarker } from './toml-li
 
 const [existingFile, codexHome, outputFile, routerEnvFile, openrouterProfileFile, force] = process.argv.slice(2);
 if (!codexHome || !outputFile || !routerEnvFile || (force !== undefined && force !== '--force')) {
-  console.error('Usage: merge-config.mjs <existing-config-or-empty> <codex-home> <output> <router-env> [openrouter-profile-output] [--force]');
+  console.error(
+    'Usage: merge-config.mjs <existing-config-or-empty> <codex-home> <output> <router-env> [openrouter-profile-output] [--force]',
+  );
   process.exit(2);
 }
 const routerToken = readFileSync(routerEnvFile, 'utf8').match(/^CODEX_ROUTER_TOKEN=([a-f0-9]{64})\r?$/m)?.[1];
@@ -83,9 +85,10 @@ function readExisting(path) {
 
 const profilePath = join(codexHome, 'unified-openrouter.config.toml');
 const existingProfile = openrouterProfileFile ? readExisting(profilePath) : '';
-if (openrouterProfileFile && existsSync(profilePath) && force !== '--force'
-    && !hasManagedKeysMarker(existingProfile)) {
-  throw new Error('Existing unmanaged unified-openrouter profile; rerun the installer with --force (Windows: -Force) to merge it');
+if (openrouterProfileFile && existsSync(profilePath) && force !== '--force' && !hasManagedKeysMarker(existingProfile)) {
+  throw new Error(
+    'Existing unmanaged unified-openrouter profile; rerun the installer with --force (Windows: -Force) to merge it',
+  );
 }
 
 // Codex's TOML editor inserts new keys and tables before trailing comments,
@@ -109,7 +112,12 @@ function merge(existing, ownedKeys, keys, provider, tables = [], defaultKeys = [
   const state = new Map(tables.map(table => [table, { inside: false, header: false, placed: false, emitted: false }]));
   // Keys written below the last router-created table header belong to it.
   let orphanedTable = null;
-  const block = (table, ...header) => [tableMarker(table, 'BEGIN'), ...header, ...table.lines, tableMarker(table, 'END')];
+  const block = (table, ...header) => [
+    tableMarker(table, 'BEGIN'),
+    ...header,
+    ...table.lines,
+    tableMarker(table, 'END'),
+  ];
   const tableNameOf = trimmed => trimmed.match(/^\[\[?([^\]]+)\]\]?\s*(?:#.*)?$/)?.[1]?.trim();
   const keyOf = line => line.match(/^\s*([A-Za-z0-9_-]+)\s*=/)?.[1];
   const keepForeign = (line, tableName) => {
@@ -263,15 +271,20 @@ function merge(existing, ownedKeys, keys, provider, tables = [], defaultKeys = [
   while (split > 0 && (preserved[split - 1].trim() === '' || preserved[split - 1].trim().startsWith('#'))) split -= 1;
   const routerTables = [
     [managedProviderMarker, ...provider, managedProviderEnd].join('\n'),
-    ...tables.filter(table => table.lines && !state.get(table).placed)
+    ...tables
+      .filter(table => table.lines && !state.get(table).placed)
       .map(table => block(table, `[${table.name}]`).join('\n')),
   ];
-  return [
-    [managedKeysMarker, ...keys.map(line => kept.get(keyOf(line)) ?? line), managedKeysEnd].join('\n'),
-    preserved.slice(0, split).join('\n').trim(),
-    ...routerTables,
-    preserved.slice(split).join('\n').trim(),
-  ].filter(Boolean).join('\n\n') + '\n';
+  return (
+    [
+      [managedKeysMarker, ...keys.map(line => kept.get(keyOf(line)) ?? line), managedKeysEnd].join('\n'),
+      preserved.slice(0, split).join('\n').trim(),
+      ...routerTables,
+      preserved.slice(split).join('\n').trim(),
+    ]
+      .filter(Boolean)
+      .join('\n\n') + '\n'
+  );
 }
 
 const keys = [
@@ -291,14 +304,27 @@ const provider = [
   `http_headers = { "X-Codex-Router-Token" = "${routerToken}" }`,
 ];
 
-const main = merge(readExisting(existingFile), ['model', 'model_provider', 'model_reasoning_effort', 'model_catalog_json'], keys, provider, managedTables,
-  ['model', 'model_reasoning_effort']);
-const profile = openrouterProfileFile ? merge(existingProfile, ['model_provider', 'model_catalog_json'], [
-  'model_provider = "unified"',
-  `model_catalog_json = ${JSON.stringify(`${codexHome}/models.json`)}`,
-], provider.map(line => line === 'requires_openai_auth = true' ? 'requires_openai_auth = false'
-  : line.startsWith('http_headers =')
-    ? `http_headers = { "X-Codex-Router-Token" = "${routerToken}", "X-Codex-Routing-Policy" = "preserve-model-v1" }`
-    : line)) : null;
+const main = merge(
+  readExisting(existingFile),
+  ['model', 'model_provider', 'model_reasoning_effort', 'model_catalog_json'],
+  keys,
+  provider,
+  managedTables,
+  ['model', 'model_reasoning_effort'],
+);
+const profile = openrouterProfileFile
+  ? merge(
+      existingProfile,
+      ['model_provider', 'model_catalog_json'],
+      ['model_provider = "unified"', `model_catalog_json = ${JSON.stringify(`${codexHome}/models.json`)}`],
+      provider.map(line =>
+        line === 'requires_openai_auth = true'
+          ? 'requires_openai_auth = false'
+          : line.startsWith('http_headers =')
+            ? `http_headers = { "X-Codex-Router-Token" = "${routerToken}", "X-Codex-Routing-Policy" = "preserve-model-v1" }`
+            : line,
+      ),
+    )
+  : null;
 writeFileSync(outputFile, main, { encoding: 'utf8', mode: 0o600 });
 if (profile !== null) writeFileSync(openrouterProfileFile, profile, { encoding: 'utf8', mode: 0o600 });

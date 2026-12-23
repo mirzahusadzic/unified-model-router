@@ -1,7 +1,13 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { catalogFiles } from './catalog-files.mjs';
-import { applyOpenRouterPrompts, namesRouterModel, readPrompts, suffixField, usesOpenRouterPrompts } from './openrouter-prompts.mjs';
+import {
+  applyOpenRouterPrompts,
+  namesRouterModel,
+  readPrompts,
+  suffixField,
+  usesOpenRouterPrompts,
+} from './openrouter-prompts.mjs';
 
 function parseArguments(values) {
   const options = {};
@@ -54,8 +60,9 @@ for (const file of [options.instructions, options.persistent].filter(Boolean)) {
 }
 const prompts = options.instructions ? readPrompts(options.instructions, options.persistent) : null;
 
-const entries = readEntries(options['catalog-dir'])
-  .map(entry => (prompts ? applyOpenRouterPrompts(entry, prompts) : entry));
+const entries = readEntries(options['catalog-dir']).map(entry =>
+  prompts ? applyOpenRouterPrompts(entry, prompts) : entry,
+);
 
 // Native models keep Codex's bundled definitions and limits.
 const order = bundled.models.map(model => model.slug);
@@ -64,7 +71,9 @@ const catalogSlugs = new Set();
 for (const entry of entries) {
   const { __source, [suffixField]: _suffix, ...model } = entry;
   if (!usesOpenRouterPrompts(model.slug)) {
-    throw new Error(`${__source}: ${model.slug} must start with anthropic/, deepseek/, openrouter/, ultra-spark/, or ultra-spark-private/`);
+    throw new Error(
+      `${__source}: ${model.slug} must start with anthropic/, deepseek/, openrouter/, ultra-spark/, or ultra-spark-private/`,
+    );
   }
   if (!namesRouterModel(model.slug)) throw new Error(`${__source}: ${model.slug} needs a model name after its prefix`);
   if (catalogSlugs.has(model.slug)) throw new Error(`${__source}: duplicate catalog slug ${model.slug}`);

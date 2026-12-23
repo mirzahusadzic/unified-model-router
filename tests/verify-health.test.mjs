@@ -11,7 +11,10 @@ import { routerRevision } from '../router/common.mjs';
 const source = fileURLToPath(new URL('../router/unified-router.mjs', import.meta.url));
 const verifier = fileURLToPath(new URL('../scripts/verify-health.mjs', import.meta.url));
 const health = {
-  ok: true, openai: true, openrouter: true, clientAuth: true,
+  ok: true,
+  openai: true,
+  openrouter: true,
+  clientAuth: true,
   revision: routerRevision(source),
   capabilities: {
     routingPolicies: ['preserve-model-v1'],
@@ -35,22 +38,29 @@ const health = {
 test('health verifier requires current source identity and capabilities, not just old booleans', () => {
   // The revision covers the router's modules, not only its entry file.
   const entryOnly = createHash('sha256').update(readFileSync(source)).digest('hex');
-  for (const value of [health, { ...health, revision: '0'.repeat(64) }, { ...health, revision: entryOnly },
-    { ...health, capabilities: undefined }, { ...health, capabilities: { routingPolicies: ['preserve-model-v1'] } },
+  for (const value of [
+    health,
+    { ...health, revision: '0'.repeat(64) },
+    { ...health, revision: entryOnly },
+    { ...health, capabilities: undefined },
+    { ...health, capabilities: { routingPolicies: ['preserve-model-v1'] } },
     { ...health, capabilities: { routingPolicies: 'preserve-model-v1', revisionPrecondition: true } },
     { ...health, capabilities: { ...health.capabilities, openrouterRejectionRecovery: undefined } },
     // session-v3 adds the data-collection filter for sessions that used OpenAI or Claude.
     { ...health, capabilities: { ...health.capabilities, providerIsolation: undefined } },
     { ...health, capabilities: { ...health.capabilities, providerIsolation: 'session-v2' } },
-    { ...health, clientAuth: false }, { ...health, openrouter: false }, null]) {
+    { ...health, clientAuth: false },
+    { ...health, openrouter: false },
+    null,
+  ]) {
     const result = spawnSync(process.execPath, [verifier, source], { input: JSON.stringify(value), encoding: 'utf8' });
     assert.equal(result.status === 0, value === health, result.stderr);
   }
 });
 
 test('health verifier requires the complete caller-advertised capability contract', () => {
-  const run = value => spawnSync(process.execPath, [verifier, source],
-    { input: JSON.stringify(value), encoding: 'utf8' });
+  const run = value =>
+    spawnSync(process.execPath, [verifier, source], { input: JSON.stringify(value), encoding: 'utf8' });
   assert.equal(run(health).status, 0, run(health).stderr);
   const extended = {
     ...health,
@@ -86,10 +96,16 @@ test('health verifier requires the complete caller-advertised capability contrac
     ['thinkingBudgets', { ...health.capabilities, thinkingBudgets: false }],
     ['thinkingBudgets', { ...health.capabilities, thinkingBudgets: undefined }],
     ['thinkingOff', { ...health.capabilities, thinkingOff: { effort: 'none', models: [] } }],
-    ['thinkingOff', { ...health.capabilities, thinkingOff: { effort: 'low', models: ['anthropic/claude-sonnet-5-5'] } }],
+    [
+      'thinkingOff',
+      { ...health.capabilities, thinkingOff: { effort: 'low', models: ['anthropic/claude-sonnet-5-5'] } },
+    ],
     ['thinkingOff', { ...health.capabilities, thinkingOff: undefined }],
     ['trainingDeclarations', { ...health.capabilities, trainingDeclarations: ['endpoint'] }],
-    ['trainingDeclarations', { ...health.capabilities, trainingDeclarations: ['declared-training', 'endpoint', 'provider-terms'] }],
+    [
+      'trainingDeclarations',
+      { ...health.capabilities, trainingDeclarations: ['declared-training', 'endpoint', 'provider-terms'] },
+    ],
     ['modelTraining', { ...health.capabilities, modelTraining: 'training-v0' }],
     ['modelTraining', { ...health.capabilities, modelTraining: undefined }],
     ['evidenceModes', { ...health.capabilities, evidenceModes: ['check', 'records', 'point'] }],
@@ -115,8 +131,8 @@ test('health verifier requires the complete caller-advertised capability contrac
 });
 
 test('health verifier accepts only the router process the service runs', () => {
-  const run = (value, option) => spawnSync(process.execPath, [verifier, source, option],
-    { input: JSON.stringify(value), encoding: 'utf8' });
+  const run = (value, option) =>
+    spawnSync(process.execPath, [verifier, source, option], { input: JSON.stringify(value), encoding: 'utf8' });
   const answering = { ...health, pid: 4242 };
   assert.equal(run(answering, '--service-pid=4242').status, 0);
   // A stray copy of the same code holds the port while the service's process restarts.
@@ -143,13 +159,23 @@ test('health verifier accepts only the router process the service runs', () => {
 });
 
 test('health verifier refuses PID options it cannot read exactly', () => {
-  const run = args => spawnSync(process.execPath, [verifier, source, ...args],
-    { input: JSON.stringify({ ...health, pid: 4242 }), encoding: 'utf8' });
+  const run = args =>
+    spawnSync(process.execPath, [verifier, source, ...args], {
+      input: JSON.stringify({ ...health, pid: 4242 }),
+      encoding: 'utf8',
+    });
   assert.equal(run(['--service-pid=4242']).status, 0);
   // Each of these once compared equal to 4242, or let a second PID go unchecked.
-  for (const args of [['--service-pid=+4242'], ['--service-pid=4242.0'], ['--service-pid=0x1092'],
-    ['--service-pid=4.242e3'], ['--service-pid=04242'], ['--service-pid=4242', '--service-pid=5151'],
-    ['--service-pid', '4242'], ['--service-pids=4242']]) {
+  for (const args of [
+    ['--service-pid=+4242'],
+    ['--service-pid=4242.0'],
+    ['--service-pid=0x1092'],
+    ['--service-pid=4.242e3'],
+    ['--service-pid=04242'],
+    ['--service-pid=4242', '--service-pid=5151'],
+    ['--service-pid', '4242'],
+    ['--service-pids=4242'],
+  ]) {
     const result = run(args);
     assert.notEqual(result.status, 0, args.join(' '));
     assert.match(result.stderr, /Usage: verify-health\.mjs/, args.join(' '));
@@ -161,17 +187,25 @@ test('health verifier refuses argument shapes that could skip a check', () => {
   const missing = spawnSync(process.execPath, [verifier], { input: good, encoding: 'utf8' });
   assert.notEqual(missing.status, 0);
   assert.match(missing.stderr, /Usage: verify-health\.mjs/);
-  const extra = spawnSync(process.execPath, [verifier, source, 'http://127.0.0.1:1/health', 'spare'],
-    { input: good, encoding: 'utf8' });
+  const extra = spawnSync(process.execPath, [verifier, source, 'http://127.0.0.1:1/health', 'spare'], {
+    input: good,
+    encoding: 'utf8',
+  });
   assert.notEqual(extra.status, 0);
   assert.match(extra.stderr, /Usage: verify-health\.mjs/);
 });
 
 test('health verifier accepts a process the service started, such as node under a shim', () => {
-  const run = option => spawnSync(process.execPath, [verifier, source, option],
-    { input: JSON.stringify({ ...health, pid: 4243 }), encoding: 'utf8' });
+  const run = option =>
+    spawnSync(process.execPath, [verifier, source, option], {
+      input: JSON.stringify({ ...health, pid: 4243 }),
+      encoding: 'utf8',
+    });
   assert.equal(run('--service-pid=4242,4243').status, 0);
-  assert.match(run('--service-pid=4242,5151').stderr, /Router process 4243 answers instead of the service's process 4242, 5151/);
+  assert.match(
+    run('--service-pid=4242,5151').stderr,
+    /Router process 4243 answers instead of the service's process 4242, 5151/,
+  );
   for (const option of ['--service-pid=4242,', '--service-pid=,4243', '--service-pid=4242,,4243']) {
     assert.match(run(option).stderr, /Usage: verify-health\.mjs/, option);
   }
@@ -194,7 +228,9 @@ test('shared readiness probe rejects redirects without contacting their target',
   t.after(() => new Promise(resolve => server.close(resolve)));
   for (const code of [null, 301, 302, 303, 307, 308]) {
     redirect = code;
-    const child = spawn(process.execPath, [verifier, source, `http://127.0.0.1:${server.address().port}/health`], { stdio: 'ignore' });
+    const child = spawn(process.execPath, [verifier, source, `http://127.0.0.1:${server.address().port}/health`], {
+      stdio: 'ignore',
+    });
     const [status] = await once(child, 'exit');
     assert.equal(status === 0, code === null);
   }
@@ -221,13 +257,16 @@ test('health verifier only contacts a local 127.0.0.1 health endpoint', async t 
     `http://127.0.0.1:${port}/health/`,
     '::not-a-url::',
   ];
-  const runEndpoint = endpoint => new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [verifier, source, endpoint], { stdio: ['ignore', 'pipe', 'pipe'] });
-    let stderr = '';
-    child.stderr.on('data', chunk => { stderr += chunk; });
-    child.on('error', reject);
-    child.on('close', status => resolve({ status, stderr }));
-  });
+  const runEndpoint = endpoint =>
+    new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [verifier, source, endpoint], { stdio: ['ignore', 'pipe', 'pipe'] });
+      let stderr = '';
+      child.stderr.on('data', chunk => {
+        stderr += chunk;
+      });
+      child.on('error', reject);
+      child.on('close', status => resolve({ status, stderr }));
+    });
   for (const endpoint of bad) {
     const result = await runEndpoint(endpoint);
     assert.notEqual(result.status, 0, endpoint);
@@ -245,17 +284,21 @@ test('health verifier fails closed on transport errors, oversized bodies, and ti
   await once(closed, 'listening');
   const port = closed.address().port;
   await new Promise(resolve => closed.close(resolve));
-  const refused = spawnSync(process.execPath, [verifier, source, `http://127.0.0.1:${port}/health`],
-    { encoding: 'utf8' });
+  const refused = spawnSync(process.execPath, [verifier, source, `http://127.0.0.1:${port}/health`], {
+    encoding: 'utf8',
+  });
   assert.notEqual(refused.status, 0);
 
-  const runLive = endpoint => new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [verifier, source, endpoint], { stdio: ['ignore', 'pipe', 'pipe'] });
-    let stderr = '';
-    child.stderr.on('data', chunk => { stderr += chunk; });
-    child.on('error', reject);
-    child.on('close', status => resolve({ status, stderr }));
-  });
+  const runLive = endpoint =>
+    new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [verifier, source, endpoint], { stdio: ['ignore', 'pipe', 'pipe'] });
+      let stderr = '';
+      child.stderr.on('data', chunk => {
+        stderr += chunk;
+      });
+      child.on('error', reject);
+      child.on('close', status => resolve({ status, stderr }));
+    });
   // A body larger than 16 KiB never parses.
   const big = http.createServer((request, response) => {
     response.end(JSON.stringify({ ...health, note: 'x'.repeat(17000) }));

@@ -48,7 +48,8 @@ export function fakeSupervisorBin(parent) {
   const scripts = {
     launchctl: '#!/usr/bin/env bash\nprintf "%b" "$LAUNCHCTL_OUTPUT"\n',
     systemctl: '#!/usr/bin/env bash\ncase "$*" in *"show -p MainPID --value"*) printf "%s\\n" "$SYSTEMD_PID" ;; esac\n',
-    pgrep: '#!/usr/bin/env bash\nfor pair in $PGREP_CHILDREN; do [[ "${pair%%:*}" == "$2" ]] && printf "%s\\n" "${pair#*:}"; done\nexit 0\n',
+    pgrep:
+      '#!/usr/bin/env bash\nfor pair in $PGREP_CHILDREN; do [[ "${pair%%:*}" == "$2" ]] && printf "%s\\n" "${pair#*:}"; done\nexit 0\n',
     id: '#!/usr/bin/env bash\nprintf "501\\n"\n',
   };
   for (const [name, body] of Object.entries(scripts)) {
@@ -77,21 +78,28 @@ export function installNoService(codexHome) {
   assertScratch(codexHome, 1);
   const keyFile = join(codexHome, '..', 'synthetic-openrouter.key');
   writeFileSync(keyFile, 'synthetic-lifecycle-key\n', { mode: 0o600 });
-  return spawnSync(process.execPath, [join(repoRoot, 'install.mjs'),
-    '--no-service', '--force', '--api-key-file', keyFile],
-  { env: installerEnv(codexHome), encoding: 'utf8', timeout: 180000 });
+  return spawnSync(
+    process.execPath,
+    [join(repoRoot, 'install.mjs'), '--no-service', '--force', '--api-key-file', keyFile],
+    { env: installerEnv(codexHome), encoding: 'utf8', timeout: 180000 },
+  );
 }
 
 export function verifyNoService(codexHome) {
   assertScratch(codexHome, 1);
-  return spawnSync(process.execPath, [join(repoRoot, 'install.mjs'), '--verify', '--no-service'],
-    { env: installerEnv(codexHome), encoding: 'utf8', timeout: 120000 });
+  return spawnSync(process.execPath, [join(repoRoot, 'install.mjs'), '--verify', '--no-service'], {
+    env: installerEnv(codexHome),
+    encoding: 'utf8',
+    timeout: 120000,
+  });
 }
 
 export function verifyInstalledRouter(codexHome) {
   assertScratch(codexHome, 1);
-  return spawnSync(process.execPath, [join(repoRoot, 'scripts', 'verify-router.mjs'), codexHome],
-    { encoding: 'utf8', timeout: 60000 });
+  return spawnSync(process.execPath, [join(repoRoot, 'scripts', 'verify-router.mjs'), codexHome], {
+    encoding: 'utf8',
+    timeout: 60000,
+  });
 }
 
 export function installedFiles(codexHome) {
@@ -115,8 +123,12 @@ export async function startEphemeralRouter(codexHome, port) {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
-  child.stdout.on('data', chunk => { output += chunk; });
-  child.stderr.on('data', chunk => { output += chunk; });
+  child.stdout.on('data', chunk => {
+    output += chunk;
+  });
+  child.stderr.on('data', chunk => {
+    output += chunk;
+  });
   const url = `http://127.0.0.1:${port}/health`;
   const deadline = Date.now() + 15000;
   for (;;) {
@@ -139,8 +151,11 @@ function getJson(url) {
       const chunks = [];
       response.on('data', chunk => chunks.push(chunk));
       response.on('end', () => {
-        try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
-        catch (error) { reject(error); }
+        try {
+          resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+        } catch (error) {
+          reject(error);
+        }
       });
       response.on('error', reject);
     });
@@ -153,10 +168,16 @@ function getJson(url) {
 // the installer applies to real services with their supervisor PIDs.
 export function checkOwnRouterHealth(codexHome, port, child) {
   assertScratch(codexHome, port);
-  return spawnSync(process.execPath,
-    [join(repoRoot, 'scripts', 'verify-health.mjs'), join(repoRoot, 'router', 'unified-router.mjs'),
-      `http://127.0.0.1:${port}/health`, `--service-pid=${child.pid}`],
-    { encoding: 'utf8', timeout: 30000 });
+  return spawnSync(
+    process.execPath,
+    [
+      join(repoRoot, 'scripts', 'verify-health.mjs'),
+      join(repoRoot, 'router', 'unified-router.mjs'),
+      `http://127.0.0.1:${port}/health`,
+      `--service-pid=${child.pid}`,
+    ],
+    { encoding: 'utf8', timeout: 30000 },
+  );
 }
 
 export async function stopRouter(child) {
@@ -164,7 +185,9 @@ export async function stopRouter(child) {
   child.kill();
   await new Promise(resolve => {
     const timer = setTimeout(() => {
-      try { child.kill('SIGKILL'); } catch {}
+      try {
+        child.kill('SIGKILL');
+      } catch {}
       resolve();
     }, 5000);
     child.once('exit', () => {
@@ -229,8 +252,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (arg === '--real-smoke') console.log(realSmokeInstructions());
   else if (arg === '--check') await runCheck();
   else {
-    console.log('Orchestrate the router service lifecycle in a scratch home, never live services.\n\n'
-      + 'Usage:\n  node tests/integration/service-lifecycle.mjs --check\n  node tests/integration/service-lifecycle.mjs --real-smoke');
+    console.log(
+      'Orchestrate the router service lifecycle in a scratch home, never live services.\n\n' +
+        'Usage:\n  node tests/integration/service-lifecycle.mjs --check\n  node tests/integration/service-lifecycle.mjs --real-smoke',
+    );
     process.exit(arg === '--help' ? 0 : 2);
   }
 }

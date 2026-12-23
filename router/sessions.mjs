@@ -17,9 +17,12 @@ import { anthropicApiKey, envFile, fileEnvironment, logEvent, openrouterApiKey, 
 // never reach the training tier or an endpoint that collects data. The
 // training tier holds only the models an operator lists, and only models that
 // have no protected side: an OpenAI or Claude model, or Ultra Spark, keeps its own.
-const trainingModels = new Set(String(
-  process.env.CODEX_ROUTER_TRAINING_MODELS || fileEnvironment.CODEX_ROUTER_TRAINING_MODELS || '',
-).split(',').map(model => model.trim()).filter(Boolean));
+const trainingModels = new Set(
+  String(process.env.CODEX_ROUTER_TRAINING_MODELS || fileEnvironment.CODEX_ROUTER_TRAINING_MODELS || '')
+    .split(',')
+    .map(model => model.trim())
+    .filter(Boolean),
+);
 const sessionSidesFile = join(dirname(envFile), 'session-sides.json');
 const sessionSideRetentionMs = 30 * 24 * 60 * 60 * 1000;
 // Requests refresh a session's record at most daily, so active sessions never expire.
@@ -29,13 +32,14 @@ const sessionSideRefreshMs = 24 * 60 * 60 * 1000;
 // as an Ultra Spark one, never expires: its thread holds code that must not
 // reach an endpoint that trains, however long it sits idle.
 const lasting = entry => entry?.side === 'private';
-const current = entry => (entry && (lasting(entry) || Date.now() - entry.at < sessionSideRetentionMs) ? entry : undefined);
+const current = entry =>
+  entry && (lasting(entry) || Date.now() - entry.at < sessionSideRetentionMs) ? entry : undefined;
 const ultraSparkWorkerModels = {
   'ultra-spark/': 'openrouter/meta/muse-ember-1.1',
   'ultra-spark-private/': 'openrouter/meta/muse-spark-1.3',
 };
-const workerModelFor = requestedModel => Object.entries(ultraSparkWorkerModels)
-  .find(([prefix]) => requestedModel.startsWith(prefix))?.[1] ?? null;
+const workerModelFor = requestedModel =>
+  Object.entries(ultraSparkWorkerModels).find(([prefix]) => requestedModel.startsWith(prefix))?.[1] ?? null;
 
 // An unreadable file leaves nobody knowing which sessions were protected, so
 // every session without a record then counts as one: its OpenRouter requests
@@ -58,8 +62,11 @@ function loadSessionSides() {
       sidesLost = true;
       logEvent('error', 'session.isolation_lost', {});
     }
-    return new Map(Object.entries(stored).filter(([, entry]) => Object.hasOwn(sideNames, entry?.side)
-      && (lasting(entry) || entry.at > cutoff)));
+    return new Map(
+      Object.entries(stored).filter(
+        ([, entry]) => Object.hasOwn(sideNames, entry?.side) && (lasting(entry) || entry.at > cutoff),
+      ),
+    );
   } catch (error) {
     // A missing file is a first start.
     if (error.code !== 'ENOENT') {
@@ -93,7 +100,12 @@ export function sessionSide(requestedModel, provider, upstreamModel) {
 // classified here is `unknown`; values are added, never renamed or reused.
 export const trainingDeclarations = ['declared-training', 'endpoint', 'provider-terms', 'unknown'];
 
-export function trainingDeclaration(requestedModel, provider, upstreamModel, { openrouterFallback = Boolean(openrouterApiKey) } = {}) {
+export function trainingDeclaration(
+  requestedModel,
+  provider,
+  upstreamModel,
+  { openrouterFallback = Boolean(openrouterApiKey) } = {},
+) {
   if (typeof requestedModel !== 'string' || typeof upstreamModel !== 'string') return 'unknown';
   const side = sessionSide(requestedModel, provider, upstreamModel);
   if (side === 'training') return 'declared-training';
@@ -131,8 +143,13 @@ function recordSessionSide(sessionId, side) {
 
 function recordWorkerModel(sessionId, requestedModel, workerModel) {
   const recorded = current(sessionSides.get(sessionId));
-  if (!recorded || (recorded.leadModel === requestedModel && recorded.workerModel === workerModel
-      && Date.now() - recorded.at < sessionSideRefreshMs)) return false;
+  if (
+    !recorded ||
+    (recorded.leadModel === requestedModel &&
+      recorded.workerModel === workerModel &&
+      Date.now() - recorded.at < sessionSideRefreshMs)
+  )
+    return false;
   sessionSides.set(sessionId, { ...recorded, leadModel: requestedModel, workerModel, at: Date.now() });
   return true;
 }
@@ -161,8 +178,11 @@ function routeRecords(name, direct, file) {
     try {
       const stored = JSON.parse(readFileSync(file, 'utf8'));
       const cutoff = Date.now() - sessionSideRetentionMs;
-      return new Map(Object.entries(stored).filter(([, entry]) => [direct, 'openrouter'].includes(entry?.route)
-        && entry.at > cutoff));
+      return new Map(
+        Object.entries(stored).filter(
+          ([, entry]) => [direct, 'openrouter'].includes(entry?.route) && entry.at > cutoff,
+        ),
+      );
     } catch (error) {
       if (error.code !== 'ENOENT') logEvent('error', `${name}.routes_load_failed`, { errorCode: error.code || null });
       return new Map();
@@ -213,7 +233,12 @@ export function recordClaudeRoute(sessionId, route) {
 }
 
 export function claudeRoute(sessionId, { model, fallback = true } = {}) {
-  return claudeRoutes.route(sessionId, { model, fallback, directKey: anthropicApiKey, openrouterKey: openrouterApiKey });
+  return claudeRoutes.route(sessionId, {
+    model,
+    fallback,
+    directKey: anthropicApiKey,
+    openrouterKey: openrouterApiKey,
+  });
 }
 
 // OpenAI's API: only for requests that may take it (openaiApiCandidate) while
@@ -243,16 +268,29 @@ export function openaiRoute(sessionId, { model, fallback = true, directKey, open
 const claudeEffortsFile = join(dirname(envFile), 'claude-efforts.json');
 const effortNames = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
 const maxEffortChanges = 64;
-const isEffortRecord = record => Array.isArray(record) && Number.isInteger(record[0]) && record[0] > 0
-  && effortNames.has(record[1]) && typeof record[2] === 'string' && /^[0-9a-f]{64}$/.test(record[2]);
+const isEffortRecord = record =>
+  Array.isArray(record) &&
+  Number.isInteger(record[0]) &&
+  record[0] > 0 &&
+  effortNames.has(record[1]) &&
+  typeof record[2] === 'string' &&
+  /^[0-9a-f]{64}$/.test(record[2]);
 const claudeEfforts = loadClaudeEfforts();
 
 function loadClaudeEfforts() {
   try {
     const stored = JSON.parse(readFileSync(claudeEffortsFile, 'utf8'));
     const cutoff = Date.now() - sessionSideRetentionMs;
-    return new Map(Object.entries(stored).filter(([, entry]) => entry?.at > cutoff && Array.isArray(entry.efforts)
-      && entry.efforts.length > 0 && entry.efforts.length <= maxEffortChanges && entry.efforts.every(isEffortRecord)));
+    return new Map(
+      Object.entries(stored).filter(
+        ([, entry]) =>
+          entry?.at > cutoff &&
+          Array.isArray(entry.efforts) &&
+          entry.efforts.length > 0 &&
+          entry.efforts.length <= maxEffortChanges &&
+          entry.efforts.every(isEffortRecord),
+      ),
+    );
   } catch (error) {
     if (error.code !== 'ENOENT') logEvent('error', 'claude.efforts_load_failed', { errorCode: error.code || null });
     return new Map();
@@ -321,20 +359,26 @@ export function sessionRefusal({ requestId, sessionId, threadId, requestedModel,
   if (side && sessionId) {
     if (recorded && (recorded.side === 'training') !== (side === 'training')) {
       logEvent('error', 'session.provider_isolation', {
-        requestId, sessionId, model: requestedModel, recordedSide: recorded.side, side,
+        requestId,
+        sessionId,
+        model: requestedModel,
+        recordedSide: recorded.side,
+        side,
       });
       return {
         code: 'provider_isolation',
-        message: side === 'training'
-          ? `This session already used ${sideNames[recorded.side]}, and this model's provider trains on its inputs. Start a new thread to use it.`
-          : `This session already used ${sideNames.training}. Start a new thread to use ${sideNames[side]}.`,
+        message:
+          side === 'training'
+            ? `This session already used ${sideNames[recorded.side]}, and this model's provider trains on its inputs. Start a new thread to use it.`
+            : `This session already used ${sideNames.training}. Start a new thread to use ${sideNames[side]}.`,
       };
     }
     if (!recorded && side === 'training' && sidesLost) {
       logEvent('error', 'session.isolation_unknown', { requestId, sessionId, model: requestedModel });
       return {
         code: 'isolation_unknown',
-        message: 'The router could not read its isolation records, so this session may have used a protected model, and this model\'s provider trains on its inputs. Restore or remove session-sides.json in the router\'s folder and restart the router.',
+        message:
+          "The router could not read its isolation records, so this session may have used a protected model, and this model's provider trains on its inputs. Restore or remove session-sides.json in the router's folder and restart the router.",
       };
     }
     if (!recorded) changed = recordSessionSide(sessionId, side);
@@ -346,14 +390,20 @@ export function sessionRefusal({ requestId, sessionId, threadId, requestedModel,
   if (sessionId && threadId) {
     const workerModel = workerModelFor(requestedModel);
     if (threadId === sessionId) {
-      const pinned = workerModel ? recordWorkerModel(sessionId, requestedModel, workerModel) : clearWorkerModel(sessionId);
+      const pinned = workerModel
+        ? recordWorkerModel(sessionId, requestedModel, workerModel)
+        : clearWorkerModel(sessionId);
       changed = pinned || changed;
     } else {
       const active = current(sessionSides.get(sessionId));
       if (active?.workerModel && requestedModel !== active.workerModel) {
         if (changed) persistSessionSides();
         logEvent('error', 'session.subagent_model_mismatch', {
-          requestId, sessionId, leadModel: active.leadModel, expected: active.workerModel, model: requestedModel,
+          requestId,
+          sessionId,
+          leadModel: active.leadModel,
+          expected: active.workerModel,
+          model: requestedModel,
         });
         return {
           code: 'subagent_model_mismatch',

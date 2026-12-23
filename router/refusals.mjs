@@ -13,14 +13,24 @@ const judgedStatuses = {
 };
 export const judgesStatus = (provider, status) => Boolean(judgedStatuses[provider]?.includes(status));
 
-const openrouterRefusedDiagnostic = status => `[router diagnostic] OpenRouter refused this request (HTTP ${status}). Check OPENROUTER_API_KEY, your OpenRouter credits, and your OpenRouter settings for this model.`;
-const openrouterBlockedDiagnostic = '[router diagnostic] OpenRouter refused this request (HTTP 404): your OpenRouter guardrails block this model. Allow it in your OpenRouter settings; a new thread does not change this.';
-const openrouterDataPolicyDiagnostic = '[router diagnostic] This session used an OpenAI or Claude model or Ultra Spark, or this request asked for the deny data policy, so its OpenRouter requests go only to endpoints that do not collect data, and your OpenRouter settings allow none for this model. Pin it to such an endpoint (CODEX_ROUTER_PROVIDER_ORDER and your OpenRouter guardrails), or start a new thread.';
-const anthropicRefusedDiagnostic = reason => `[router diagnostic] Anthropic's API refused this request (${reason}), and no OpenRouter key is configured to fall back to. Check ANTHROPIC_API_KEY and its organization's credits and limits.`;
-export const anthropicRefusedError = reason => ({ code: 'anthropic_refused', reason,
-  message: `Anthropic's API refused this request (${reason}), and X-Codex-Router-Fallback: none keeps it off OpenRouter. Check ANTHROPIC_API_KEY and its organization's credits and limits.` });
-const openaiRefusedError = (reason, stay) => ({ code: 'openai_refused', reason,
-  message: `OpenAI's API refused this request (${reason}), and ${stay ? 'X-Codex-Router-Fallback: none keeps it off OpenRouter' : 'no OpenRouter key is configured to fall back to'}. Check OPENAI_API_KEY and its organization's credits and model access.` });
+const openrouterRefusedDiagnostic = status =>
+  `[router diagnostic] OpenRouter refused this request (HTTP ${status}). Check OPENROUTER_API_KEY, your OpenRouter credits, and your OpenRouter settings for this model.`;
+const openrouterBlockedDiagnostic =
+  '[router diagnostic] OpenRouter refused this request (HTTP 404): your OpenRouter guardrails block this model. Allow it in your OpenRouter settings; a new thread does not change this.';
+const openrouterDataPolicyDiagnostic =
+  '[router diagnostic] This session used an OpenAI or Claude model or Ultra Spark, or this request asked for the deny data policy, so its OpenRouter requests go only to endpoints that do not collect data, and your OpenRouter settings allow none for this model. Pin it to such an endpoint (CODEX_ROUTER_PROVIDER_ORDER and your OpenRouter guardrails), or start a new thread.';
+const anthropicRefusedDiagnostic = reason =>
+  `[router diagnostic] Anthropic's API refused this request (${reason}), and no OpenRouter key is configured to fall back to. Check ANTHROPIC_API_KEY and its organization's credits and limits.`;
+export const anthropicRefusedError = reason => ({
+  code: 'anthropic_refused',
+  reason,
+  message: `Anthropic's API refused this request (${reason}), and X-Codex-Router-Fallback: none keeps it off OpenRouter. Check ANTHROPIC_API_KEY and its organization's credits and limits.`,
+});
+const openaiRefusedError = (reason, stay) => ({
+  code: 'openai_refused',
+  reason,
+  message: `OpenAI's API refused this request (${reason}), and ${stay ? 'X-Codex-Router-Fallback: none keeps it off OpenRouter' : 'no OpenRouter key is configured to fall back to'}. Check OPENAI_API_KEY and its organization's credits and model access.`,
+});
 
 // OpenRouter's 404 speaks of guardrails and data policy together; its reasons
 // say whether a guardrail blocks the model itself, on every endpoint. A block
@@ -28,8 +38,12 @@ const openaiRefusedError = (reason, stay) => ({ code: 'openai_refused', reason,
 // Without both counts nothing says how many endpoints it covers.
 function guardrailBlocksModel(body) {
   try {
-    const { input_endpoint_count: endpoints, ineligibility_reasons: reasons } = JSON.parse(body.toString('utf8')).error.metadata;
-    return reasons.some(({ reason, endpoint_count: excluded }) => reason === 'model-ignored-by-guardrail' && Number.isInteger(excluded) && excluded === endpoints);
+    const { input_endpoint_count: endpoints, ineligibility_reasons: reasons } = JSON.parse(body.toString('utf8')).error
+      .metadata;
+    return reasons.some(
+      ({ reason, endpoint_count: excluded }) =>
+        reason === 'model-ignored-by-guardrail' && Number.isInteger(excluded) && excluded === endpoints,
+    );
   } catch {
     return false;
   }
@@ -54,23 +68,42 @@ export const refusesModelAlone = status => status === 403 || status === 404;
 // streams, after a router search.
 export function judgeRefusal({ provider, status, body, stay, openrouterKey, denied, searched = false }) {
   // A refused key, spent credits or a rate limit can speak of tokens as well, and a smaller thread would lift none of them.
-  const overflow = status === 413 || (![401, 402, 403, 429].includes(status) && parseUpstreamError(body).contextOverflow);
+  const overflow =
+    status === 413 || (![401, 402, 403, 429].includes(status) && parseUpstreamError(body).contextOverflow);
   if (searched && overflow) return { verdict: 'overflow' };
   const openai = provider === 'openai-api';
-  const reason = openai ? openaiRefusal(status, body) : provider === 'anthropic' ? anthropicRefusal(status, body) : null;
+  const reason = openai
+    ? openaiRefusal(status, body)
+    : provider === 'anthropic'
+      ? anthropicRefusal(status, body)
+      : null;
   if (reason) {
     if (!stay && openrouterKey) return { verdict: 'fallback', reason };
     if (openai) return { verdict: 'error', reason, error: openaiRefusedError(reason, stay) };
     if (stay) return { verdict: 'error', reason, error: anthropicRefusedError(reason) };
-    return { verdict: 'diagnostic', reason, name: 'anthropic-request-refused', text: anthropicRefusedDiagnostic(reason) };
+    return {
+      verdict: 'diagnostic',
+      reason,
+      name: 'anthropic-request-refused',
+      text: anthropicRefusedDiagnostic(reason),
+    };
   }
   if (status === 429 || status >= 500) return { verdict: 'pass' };
   if (provider === 'openrouter' && [401, 402, 403, 404].includes(status)) {
     // OpenRouter finds no endpoint for a protected session when every allowed one collects data.
     const modelBlocked = status === 404 && guardrailBlocksModel(body);
     const dataPolicy = status === 404 && !modelBlocked && denied && /data policy/i.test(body.toString('utf8'));
-    return { verdict: 'diagnostic', dataPolicy, modelBlocked, name: dataPolicy ? 'openrouter-data-policy' : 'openrouter-request-refused',
-      text: modelBlocked ? openrouterBlockedDiagnostic : dataPolicy ? openrouterDataPolicyDiagnostic : openrouterRefusedDiagnostic(status) };
+    return {
+      verdict: 'diagnostic',
+      dataPolicy,
+      modelBlocked,
+      name: dataPolicy ? 'openrouter-data-policy' : 'openrouter-request-refused',
+      text: modelBlocked
+        ? openrouterBlockedDiagnostic
+        : dataPolicy
+          ? openrouterDataPolicyDiagnostic
+          : openrouterRefusedDiagnostic(status),
+    };
   }
   return { verdict: overflow ? 'overflow' : 'rejected' };
 }
@@ -82,10 +115,17 @@ export function judgeRefusal({ provider, status, body, stay, openrouterKey, deni
 export function streamedRefusal({ verdict, reason, error, text }, provider, status) {
   const failure = (code, message) => ({ failure: { code, message } });
   if (verdict === 'overflow') return { contextOverflow: true };
-  if (verdict === 'fallback') return failure('server_error', `Anthropic's API refused the request (${reason}); the thread continues on OpenRouter.`);
+  if (verdict === 'fallback')
+    return failure(
+      'server_error',
+      `Anthropic's API refused the request (${reason}); the thread continues on OpenRouter.`,
+    );
   if (verdict === 'error') return failure(error.code, error.message);
   if (verdict === 'diagnostic') return { diagnostic: text };
-  if (verdict === 'rejected') return { diagnostic: `[router diagnostic] The web search ran, but ${provider === 'anthropic' ? 'Anthropic' : 'OpenRouter'} rejected the next step. The thread is intact; retry or start a new thread.` };
+  if (verdict === 'rejected')
+    return {
+      diagnostic: `[router diagnostic] The web search ran, but ${provider === 'anthropic' ? 'Anthropic' : 'OpenRouter'} rejected the next step. The thread is intact; retry or start a new thread.`,
+    };
   return status === 429
     ? failure('rate_limit_exceeded', 'The upstream is limiting requests; try again shortly.')
     : failure('server_error', `The upstream answered HTTP ${status}.`);

@@ -12,7 +12,15 @@ import { messagesRequest } from './anthropic.mjs';
 import { sseEvents } from './common.mjs';
 import { logEvent, modelCatalogFile } from './config.mjs';
 import {
-  answerFormat, FrameRefusal, planTrials, pointingSchema, readFrame, readLabel, readPointed, readPointing, readStrictJson,
+  answerFormat,
+  FrameRefusal,
+  planTrials,
+  pointingSchema,
+  readFrame,
+  readLabel,
+  readPointed,
+  readPointing,
+  readStrictJson,
 } from './evidence-frame.mjs';
 import { alwaysOpen, carried, enough, judgeAnswers, neverSteady, wanted } from './evidence-rules.mjs';
 import { openaiPrices, responseCost } from './openai-pricing.mjs';
@@ -57,7 +65,9 @@ class Refusal extends Error {
     this.error = error;
   }
 }
-const refuse = (code, message, { status = 400, ...more } = {}) => { throw new Refusal(status, { code, message, ...more }); };
+const refuse = (code, message, { status = 400, ...more } = {}) => {
+  throw new Refusal(status, { code, message, ...more });
+};
 
 // ---------------------------------------------------------------------------
 // The request, and the route its calls take.
@@ -67,20 +77,25 @@ function readRequest(rawBody) {
   const pointing = body?.mode === 'point';
   const keys = ['mode', 'frame', 'limits', ...(pointing ? ['point'] : [])];
   if (!isObject(body) || !Object.keys(body).every(key => keys.includes(key))) {
-    refuse('evidence_request', 'The body is {mode, frame, limits}, with point beside them under the mode point, and nothing else');
+    refuse(
+      'evidence_request',
+      'The body is {mode, frame, limits}, with point beside them under the mode point, and nothing else',
+    );
   }
   if (!evidenceModes.includes(body.mode)) refuse('evidence_request', `mode is one of ${evidenceModes.join(', ')}`);
   const { limits: asked = {} } = body;
   if (!isObject(asked) || !Object.keys(asked).every(key => Object.hasOwn(limitRanges, key))) {
     refuse('evidence_request', `limits holds ${Object.keys(limitRanges).join(', ')}, each optional`);
   }
-  const limits = Object.fromEntries(Object.entries(limitRanges).map(([name, { least, most, unset }]) => {
-    const { [name]: value = pointing && name === 'outputTokens' ? pointingOutputTokens : unset } = asked;
-    if (!Number.isInteger(value) || value < least || value > most) {
-      refuse('evidence_request', `limits.${name} is a whole number from ${least} to ${most}`);
-    }
-    return [name, value];
-  }));
+  const limits = Object.fromEntries(
+    Object.entries(limitRanges).map(([name, { least, most, unset }]) => {
+      const { [name]: value = pointing && name === 'outputTokens' ? pointingOutputTokens : unset } = asked;
+      if (!Number.isInteger(value) || value < least || value > most) {
+        refuse('evidence_request', `limits.${name} is a whole number from ${least} to ${most}`);
+      }
+      return [name, value];
+    }),
+  );
   if (pointing) return { mode: body.mode, frame: body.frame, limits, pointed: readPointing(body.frame, body.point) };
   return { mode: body.mode, frame: readFrame(body.frame), limits };
 }
@@ -90,7 +105,12 @@ function readRequest(rawBody) {
 function numberedKey(value) {
   if (value === null || typeof value !== 'object') return undefined;
   const own = isObject(value) ? Object.keys(value).find(key => /^(?:0|[1-9]\d*)$/.test(key)) : undefined;
-  return own ?? Object.values(value).map(numberedKey).find(key => key !== undefined);
+  return (
+    own ??
+    Object.values(value)
+      .map(numberedKey)
+      .find(key => key !== undefined)
+  );
 }
 
 // The frame's battery line: what is asked, and how. Whatever would leave the
@@ -100,24 +120,51 @@ function numberedKey(value) {
 function checkBattery({ battery }) {
   const refuseFrame = message => refuse('evidence_frame', message);
   const notTaken = message => refuse('evidence_unsupported', message);
-  if (battery.kind !== 'unified') notTaken(`battery.kind is "unified" here: the router asks the model itself, not ${JSON.stringify(battery.kind)}`);
-  if (battery.tools !== undefined) notTaken('battery.tools: the gate sends no tools, since what they return is not in the frame');
-  if (battery.trainsOnInputs !== undefined) notTaken('battery.trainsOnInputs: the gate never asks a model that may train on what it reads');
-  if ((battery.thinkingBudget ?? null) !== null) notTaken('battery.thinkingBudget: the gate takes a level of thinking, under battery.reasoning');
+  if (battery.kind !== 'unified')
+    notTaken(`battery.kind is "unified" here: the router asks the model itself, not ${JSON.stringify(battery.kind)}`);
+  if (battery.tools !== undefined)
+    notTaken('battery.tools: the gate sends no tools, since what they return is not in the frame');
+  if (battery.trainsOnInputs !== undefined)
+    notTaken('battery.trainsOnInputs: the gate never asks a model that may train on what it reads');
+  if ((battery.thinkingBudget ?? null) !== null)
+    notTaken('battery.thinkingBudget: the gate takes a level of thinking, under battery.reasoning');
   const unknown = Object.keys(battery).find(key => !batteryKeys.includes(key));
-  if (unknown !== undefined) refuseFrame(`battery has the key ${JSON.stringify(unknown)}, which is none of a battery's`);
+  if (unknown !== undefined)
+    refuseFrame(`battery has the key ${JSON.stringify(unknown)}, which is none of a battery's`);
   const { model, endpoints } = battery;
-  const [reasoning, output, fallback] = [battery.reasoning, battery.output, battery.fallback].map(value => value ?? undefined);
-  if (typeof model !== 'string' || model.trim() === '' || model.length > 256) refuseFrame('battery.model is a model the router serves (GET /v1/models)');
-  if (reasoning !== undefined && !efforts.includes(reasoning)) refuseFrame(`battery.reasoning is one of ${efforts.join(', ')}`);
-  if (output !== undefined && !(isObject(output) && Object.keys(output).length === 2 && isObject(output.schema)
-    && typeof output.label === 'string' && output.label.startsWith('/'))) {
+  const [reasoning, output, fallback] = [battery.reasoning, battery.output, battery.fallback].map(
+    value => value ?? undefined,
+  );
+  if (typeof model !== 'string' || model.trim() === '' || model.length > 256)
+    refuseFrame('battery.model is a model the router serves (GET /v1/models)');
+  if (reasoning !== undefined && !efforts.includes(reasoning))
+    refuseFrame(`battery.reasoning is one of ${efforts.join(', ')}`);
+  if (
+    output !== undefined &&
+    !(
+      isObject(output) &&
+      Object.keys(output).length === 2 &&
+      isObject(output.schema) &&
+      typeof output.label === 'string' &&
+      output.label.startsWith('/')
+    )
+  ) {
     refuseFrame('battery.output is {schema, label}, label a JSON pointer such as /verdict');
   }
   const numbered = numberedKey(output?.schema);
-  if (numbered !== undefined) notTaken(`battery.output.schema has the name ${JSON.stringify(numbered)}: a name that is a whole number would not keep its place in the request`);
-  if (endpoints !== undefined && !(Array.isArray(endpoints) && endpoints.every(tag => typeof tag === 'string' && !tag.includes(','))
-    && parseEndpoints(endpoints.join(',')))) refuseFrame('battery.endpoints lists OpenRouter endpoint tags');
+  if (numbered !== undefined)
+    notTaken(
+      `battery.output.schema has the name ${JSON.stringify(numbered)}: a name that is a whole number would not keep its place in the request`,
+    );
+  if (
+    endpoints !== undefined &&
+    !(
+      Array.isArray(endpoints) &&
+      endpoints.every(tag => typeof tag === 'string' && !tag.includes(',')) &&
+      parseEndpoints(endpoints.join(','))
+    )
+  )
+    refuseFrame('battery.endpoints lists OpenRouter endpoint tags');
   if (fallback !== undefined && !(fallback === 'none' && model.startsWith('anthropic/'))) {
     refuseFrame('battery.fallback is "none", for an anthropic/ model, or left out: the gate never falls back');
   }
@@ -127,9 +174,16 @@ function checkBattery({ battery }) {
 // its own.
 function checkPointingBattery({ battery }) {
   if ((battery.reasoning ?? null) === null) {
-    refuse('evidence_frame', 'battery.reasoning is named under point, with no default: how much the model thinks decides which lines it finds');
+    refuse(
+      'evidence_frame',
+      'battery.reasoning is named under point, with no default: how much the model thinks decides which lines it finds',
+    );
   }
-  if ((battery.output ?? null) !== null) refuse('evidence_unsupported', 'battery.output: under point the answer is a list of lines, in the gate\'s own format');
+  if ((battery.output ?? null) !== null)
+    refuse(
+      'evidence_unsupported',
+      "battery.output: under point the answer is a list of lines, in the gate's own format",
+    );
 }
 
 // Chooses the route once, for every call: no falling back, always the deny
@@ -137,19 +191,32 @@ function checkPointingBattery({ battery }) {
 function chooseTestRoute({ requestId, headers, frame }) {
   const { model, endpoints = null } = frame.battery;
   const route = chooseRoute({
-    requestId, sessionId: null, threadId: null, headers, body: { model }, instructions: { dataPolicy: 'deny', endpoints, directFallback: false },
+    requestId,
+    sessionId: null,
+    threadId: null,
+    headers,
+    body: { model },
+    instructions: { dataPolicy: 'deny', endpoints, directFallback: false },
   });
   if (route.retired) refuse('evidence_model', `${model} was retired by its provider. Use ${route.retired}.`);
-  if (route.error?.reason === 'no_api_key') refuse('evidence_model', 'ANTHROPIC_API_KEY is not configured for the Unified Model Router', { status: 503 });
+  if (route.error?.reason === 'no_api_key')
+    refuse('evidence_model', 'ANTHROPIC_API_KEY is not configured for the Unified Model Router', { status: 503 });
   if (route.error) refuse(route.error.code, route.error.message, { ...route.error, status: route.status });
   const { provider } = route.target;
   if (provider === 'openai') {
-    refuse('evidence_model', `${model} runs on Codex's own service, which needs Codex's sign-in. Use openrouter/openai/<model>, which takes the router's key.`);
+    refuse(
+      'evidence_model',
+      `${model} runs on Codex's own service, which needs Codex's sign-in. Use openrouter/openai/<model>, which takes the router's key.`,
+    );
   }
   if (provider === 'openrouter' && endpoints?.length !== 1) {
-    refuse('evidence_model', `${model} runs on OpenRouter, which picks an endpoint for each call. Name exactly one under battery.endpoints, so that it is always the same.`);
+    refuse(
+      'evidence_model',
+      `${model} runs on OpenRouter, which picks an endpoint for each call. Name exactly one under battery.endpoints, so that it is always the same.`,
+    );
   }
-  if (provider === 'anthropic' && endpoints) refuse('evidence_model', 'battery.endpoints names OpenRouter endpoints, and this model runs on Anthropic\'s API');
+  if (provider === 'anthropic' && endpoints)
+    refuse('evidence_model', "battery.endpoints names OpenRouter endpoints, and this model runs on Anthropic's API");
   return { ...route, endpoint: endpoints?.[0] ?? null };
 }
 
@@ -166,7 +233,8 @@ function trialBody({ frame: { battery }, limits, route, instruction, schema }, {
     ...(battery.reasoning ? { reasoning: { effort: battery.reasoning } } : {}),
   };
   adaptForUpstream(body, route.target.provider, route.upstreamModel, null, {
-    protectedSession: route.sessionProtected, endpoints: battery.endpoints ?? null,
+    protectedSession: route.sessionProtected,
+    endpoints: battery.endpoints ?? null,
   });
   body.model = route.upstreamModel;
   return Buffer.from(JSON.stringify(body));
@@ -193,9 +261,17 @@ function onTheWire(body, { target }) {
 // anything but the trial's own text, or the repeat's by anything at all.
 export function checkOneChange(trials, sent) {
   const around = trials.map(({ text }, index) => sent[index].split(JSON.stringify(text).slice(1, -1)));
-  const holds = trials.every(({ id, text }, index) => around[index].length > 1 && JSON.stringify(around[index]) === JSON.stringify(around[0])
-    && (text === trials[0].text) === ['baseline', 'repeat'].includes(id));
-  if (!holds) refuse('evidence_unsupported', 'The router would send a trial that differs from the first question by more, or less, than its own change');
+  const holds = trials.every(
+    ({ id, text }, index) =>
+      around[index].length > 1 &&
+      JSON.stringify(around[index]) === JSON.stringify(around[0]) &&
+      (text === trials[0].text) === ['baseline', 'repeat'].includes(id),
+  );
+  if (!holds)
+    refuse(
+      'evidence_unsupported',
+      'The router would send a trial that differs from the first question by more, or less, than its own change',
+    );
 }
 
 // Holds the plan to its word before the first call: the router sends the level
@@ -210,7 +286,10 @@ function checkSent({ mode, frame, trials, route, standing }) {
   const sent = trials.map(trial => {
     const { text, effort } = onTheWire(trial.sent, route);
     if (effort !== (reasoning ?? undefined)) {
-      refuse('evidence_model', `The router would ask ${model} at the level ${effort}, not ${reasoning}. Name a level it takes.`);
+      refuse(
+        'evidence_model',
+        `The router would ask ${model} at the level ${effort}, not ${reasoning}. Name a level it takes.`,
+      );
     }
     return text;
   });
@@ -219,18 +298,30 @@ function checkSent({ mode, frame, trials, route, standing }) {
 }
 
 function checkCalls(needed, { calls }) {
-  if (needed > calls) refuse('evidence_limit', `The test needs ${needed} calls, and limits.calls allows ${calls}`, { limit: 'calls', needed });
+  if (needed > calls)
+    refuse('evidence_limit', `The test needs ${needed} calls, and limits.calls allows ${calls}`, {
+      limit: 'calls',
+      needed,
+    });
 }
 
 function checkBytes(needed, { inputBytes }) {
-  if (needed > inputBytes) refuse('evidence_limit', `The test sends ${needed} bytes, and limits.inputBytes allows ${inputBytes}`, { limit: 'inputBytes', needed });
+  if (needed > inputBytes)
+    refuse('evidence_limit', `The test sends ${needed} bytes, and limits.inputBytes allows ${inputBytes}`, {
+      limit: 'inputBytes',
+      needed,
+    });
 }
 
 // What a frame's test asks: the calls of every trial, each read for its label.
 // `calls` is the most it could need, and the limits are held against that, so
 // that no test is refused, or runs into them, by the luck of its answers.
 function planJudging(frame, limits, route) {
-  const { standing, interventions: { sham }, observe: { instruction } } = frame;
+  const {
+    standing,
+    interventions: { sham },
+    observe: { instruction },
+  } = frame;
   const { quorum } = standing;
   const { schema } = answerFormat(frame);
   // A frame that declares too many shams is refused before they are drawn, and
@@ -239,24 +330,47 @@ function planJudging(frame, limits, route) {
   checkCalls(quorum * (sham?.draws ?? 0), limits);
   const { hash, trials } = planTrials(frame, sizes => {
     checkCalls(sizes.length * quorum, limits);
-    const around = Buffer.byteLength(onTheWire(trialBody({ frame, limits, route, instruction, schema }, { text: '-' }), route).text) - 1;
+    const around =
+      Buffer.byteLength(
+        onTheWire(trialBody({ frame, limits, route, instruction, schema }, { text: '-' }), route).text,
+      ) - 1;
     checkBytes(quorum * sizes.reduce((sum, bytes) => sum + around + bytes, 0), limits);
   });
   return {
-    hash, trials, standing, calls: trials.length * quorum, instruction, schema,
-    read: text => readLabel(text, frame), open: alwaysOpen(frame, trials.map(({ id }) => id)), about: { hash, frame },
+    hash,
+    trials,
+    standing,
+    calls: trials.length * quorum,
+    instruction,
+    schema,
+    read: text => readLabel(text, frame),
+    open: alwaysOpen(
+      frame,
+      trials.map(({ id }) => id),
+    ),
+    about: { hash, frame },
   };
 }
 
 // What pointing asks: one call, read for the lines it names.
 function planPointing({ text, instruction, pointable }) {
   if (pointable.size > maxPointable) {
-    refuse('evidence_limit', `${pointable.size} lines may be named, and point takes ${maxPointable}. Send part of them, or fewer kinds under point.kinds.`,
-      { limit: 'lines', needed: pointable.size });
+    refuse(
+      'evidence_limit',
+      `${pointable.size} lines may be named, and point takes ${maxPointable}. Send part of them, or fewer kinds under point.kinds.`,
+      { limit: 'lines', needed: pointable.size },
+    );
   }
   return {
-    trials: [{ id: 'point', text }], standing: { quorum: 1, agree: 1 }, calls: 1, instruction, schema: pointingSchema(pointable),
-    read: answer => readPointed(answer, pointable), open: [], about: { instruction }, pointable: [...pointable.values()],
+    trials: [{ id: 'point', text }],
+    standing: { quorum: 1, agree: 1 },
+    calls: 1,
+    instruction,
+    schema: pointingSchema(pointable),
+    read: answer => readPointed(answer, pointable),
+    open: [],
+    about: { instruction },
+    pointable: [...pointable.values()],
   };
 }
 
@@ -268,7 +382,11 @@ function prepareTest({ requestId, headers, rawBody, revision, requestInfo }) {
   const asked = callerInstructions(headers, frame.battery);
   if (asked.error) refuse('evidence_request', asked.error.message);
   const header = refusedHeaders.find(name => headers[name] !== undefined);
-  if (header) refuse('evidence_request', `${header} would change what is asked without the frame saying so. Say it in the frame's battery.`);
+  if (header)
+    refuse(
+      'evidence_request',
+      `${header} would change what is asked without the frame saying so. Say it in the frame's battery.`,
+    );
   const route = chooseTestRoute({ requestId, headers, frame });
   const test = { mode, frame, limits, route, ...(pointed ? planPointing(pointed) : planJudging(frame, limits, route)) };
   for (const trial of test.trials) trial.sent = trialBody(test, trial);
@@ -281,10 +399,16 @@ function prepareTest({ requestId, headers, rawBody, revision, requestInfo }) {
     refuse('evidence_model', error.message, { status: error.statusCode });
   }
   test.about = {
-    ...test.about, limits,
+    ...test.about,
+    limits,
     conditions: {
-      model: frame.battery.model, upstreamModel: route.upstreamModel, reasoning: frame.battery.reasoning ?? null,
-      route: route.target.provider, endpoint: route.endpoint, dataPolicy: 'deny', revision,
+      model: frame.battery.model,
+      upstreamModel: route.upstreamModel,
+      reasoning: frame.battery.reasoning ?? null,
+      route: route.target.provider,
+      endpoint: route.endpoint,
+      dataPolicy: 'deny',
+      revision,
     },
   };
   return test;
@@ -306,7 +430,8 @@ function wholeCounts(usage) {
 }
 
 async function costOf({ route: { target, upstreamModel } }, answered) {
-  if (target.provider === 'openai-api') return responseCost((await openaiPrices())?.get(`openai/${upstreamModel}`), answered);
+  if (target.provider === 'openai-api')
+    return responseCost((await openaiPrices())?.get(`openai/${upstreamModel}`), answered);
   return Number.isFinite(answered.usage?.cost) ? answered.usage.cost : null;
 }
 
@@ -320,7 +445,8 @@ function servedBy({ route: { target, endpoint } }, model, thinking) {
 function readRefusal(test, status, body) {
   const { provider } = test.route.target;
   const judged = judgeRefusal({ provider, status, body, stay: true, openrouterKey: false, denied: true });
-  if (judged.verdict === 'pass' || [408, 409, 425].includes(status)) return { opening: `the provider answered HTTP ${status}`, failed: true };
+  if (judged.verdict === 'pass' || [408, 409, 425].includes(status))
+    return { opening: `the provider answered HTTP ${status}`, failed: true };
   const { errorCode } = parseUpstreamError(body);
   let said;
   try {
@@ -328,12 +454,26 @@ function readRefusal(test, status, body) {
   } catch {
     // It gave no message to pass on.
   }
-  const reason = judged.reason ?? (judged.dataPolicy ? 'data_policy' : judged.modelBlocked ? 'guardrail'
-    : judged.verdict === 'overflow' ? 'context_length_exceeded' : typeof errorCode === 'string' ? errorCode : `http_${status}`);
-  return { refusal: {
-    code: 'evidence_refused', reason, status, route: provider,
-    message: `The provider refused the test, and asking again would not change that${typeof said === 'string' ? `: ${said.slice(0, 300)}` : ''}`,
-  } };
+  const reason =
+    judged.reason ??
+    (judged.dataPolicy
+      ? 'data_policy'
+      : judged.modelBlocked
+        ? 'guardrail'
+        : judged.verdict === 'overflow'
+          ? 'context_length_exceeded'
+          : typeof errorCode === 'string'
+            ? errorCode
+            : `http_${status}`);
+  return {
+    refusal: {
+      code: 'evidence_refused',
+      reason,
+      status,
+      route: provider,
+      message: `The provider refused the test, and asking again would not change that${typeof said === 'string' ? `: ${said.slice(0, 300)}` : ''}`,
+    },
+  };
 }
 
 function textDelta(block) {
@@ -368,27 +508,50 @@ function askOnce(test, trial, log) {
     const read = async (event, thinking) => {
       const answered = event.response;
       const status = event.type.slice('response.'.length);
-      const said = (Array.isArray(answered.output) ? answered.output : []).flatMap(item => (Array.isArray(item?.content) ? item.content : []))
-        .filter(part => part?.type === 'output_text').map(part => part.text).join('');
+      const said = (Array.isArray(answered.output) ? answered.output : [])
+        .flatMap(item => (Array.isArray(item?.content) ? item.content : []))
+        .filter(part => part?.type === 'output_text')
+        .map(part => part.text)
+        .join('');
       // The finished answer counts, and the pieces only where it is left out: a
       // refusal after half an answer shows in the finished one alone.
       text = said || text;
-      const seen = { raw: text, usage: wholeCounts(answered.usage), served: servedBy(test, answered.model, thinking), cost: await costOf(test, answered) };
+      const seen = {
+        raw: text,
+        usage: wholeCounts(answered.usage),
+        served: servedBy(test, answered.model, thinking),
+        cost: await costOf(test, answered),
+      };
       if (status === 'completed') return settle({ ...seen, ...test.read(text) });
       // A provider that broke off says nothing about the answer; one that was
       // cut at its limit, or did not keep to the format, does.
-      const failed = status === 'failed' && ['server_error', 'rate_limit_exceeded', 'server_is_overloaded'].includes(answered.error?.code);
-      const spent = answered.incomplete_details?.reason === 'max_output_tokens'
-        ? `: it reached the ${test.limits.outputTokens} output tokens of limits.outputTokens` : '';
+      const failed =
+        status === 'failed' &&
+        ['server_error', 'rate_limit_exceeded', 'server_is_overloaded'].includes(answered.error?.code);
+      const spent =
+        answered.incomplete_details?.reason === 'max_output_tokens'
+          ? `: it reached the ${test.limits.outputTokens} output tokens of limits.outputTokens`
+          : '';
       return settle({ ...seen, opening: `the call ended ${status}${spent}`, failed });
     };
     const answer = (upstreamResponse, { thinking = null } = {}) => {
       const status = upstreamResponse.statusCode;
       if (status !== 200 || !/^text\/event-stream/i.test(upstreamResponse.headers?.['content-type'] ?? '')) {
-        readUpstreamBody(upstreamResponse).then(({ body }) => {
-          log('error', 'evidence.call_refused', { status, trial: trial.id, ...upstreamTrace(upstreamResponse.headers) });
-          settle(status === 200 ? { opening: 'the provider answered with no stream', failed: true } : { ...readRefusal(test, status, body), billed: false });
-        }, () => broken('the connection failed'));
+        readUpstreamBody(upstreamResponse).then(
+          ({ body }) => {
+            log('error', 'evidence.call_refused', {
+              status,
+              trial: trial.id,
+              ...upstreamTrace(upstreamResponse.headers),
+            });
+            settle(
+              status === 200
+                ? { opening: 'the provider answered with no stream', failed: true }
+                : { ...readRefusal(test, status, body), billed: false },
+            );
+          },
+          () => broken('the connection failed'),
+        );
         return;
       }
       const decoder = new StringDecoder('utf8');
@@ -409,12 +572,21 @@ function askOnce(test, trial, log) {
         }
       });
       upstreamResponse.on('error', () => broken('the connection failed'));
-      upstreamResponse.on('close', () => { if (!final) broken('the stream ended without a final event'); });
+      upstreamResponse.on('close', () => {
+        if (!final) broken('the stream ended without a final event');
+      });
     };
     try {
-      upstream = openUpstream({
-        target, headers: test.headers(trial.sent.length), body: trial.sent, onError: () => broken('the connection failed'), log,
-      }, answer);
+      upstream = openUpstream(
+        {
+          target,
+          headers: test.headers(trial.sent.length),
+          body: trial.sent,
+          onError: () => broken('the connection failed'),
+          log,
+        },
+        answer,
+      );
     } catch {
       settle({ opening: 'the call could not be made', failed: true, billed: false });
     }
@@ -450,7 +622,14 @@ function fillQueue() {
 // more when it was stopped.
 function runTest(test, { log, onRecord }) {
   const { mode, frame, trials, hash, limits, standing } = test;
-  const states = trials.map(trial => ({ trial, answers: [], made: 0, out: 0, room: wanted([], standing), over: false }));
+  const states = trials.map(trial => ({
+    trial,
+    answers: [],
+    made: 0,
+    out: 0,
+    room: wanted([], standing),
+    over: false,
+  }));
   const answers = Object.fromEntries(states.map(state => [state.trial.id, state.answers]));
   // The first call of each text goes alone, so the provider's cache is written
   // once and read by the rest.
@@ -479,7 +658,18 @@ function runTest(test, { log, onRecord }) {
     const { trial } = state;
     const call = askOnce(test, trial, log);
     running.add(call);
-    const { label = null, named = label, opening = null, raw, usage, served, cost, billed, failed = false, refusal } = await call.done;
+    const {
+      label = null,
+      named = label,
+      opening = null,
+      raw,
+      usage,
+      served,
+      cost,
+      billed,
+      failed = false,
+      refusal,
+    } = await call.done;
     running.delete(call);
     if (ended) return;
     if (refusal) {
@@ -488,8 +678,21 @@ function runTest(test, { log, onRecord }) {
     }
     answered.add(trial.prompt);
     const record = {
-      frame: hash, input: frame.inputs[0].id, trial: trial.id, run, body: trial.body, prompt: trial.prompt, battery: 'unified',
-      observation: named, opening, raw: [...raw].slice(0, maxRawCharacters).join('').replace(/[\ud800-\udfff]/gu, '\ufffd'), usage, served,
+      frame: hash,
+      input: frame.inputs[0].id,
+      trial: trial.id,
+      run,
+      body: trial.body,
+      prompt: trial.prompt,
+      battery: 'unified',
+      observation: named,
+      opening,
+      raw: [...raw]
+        .slice(0, maxRawCharacters)
+        .join('')
+        .replace(/[\ud800-\udfff]/gu, '\ufffd'),
+      usage,
+      served,
     };
     records.push(record);
     costs.push({ cost, failed, billed });
@@ -500,11 +703,14 @@ function runTest(test, { log, onRecord }) {
     state.over = enough(trial.id, state.answers, standing);
     decided ||= mode === 'judge' && neverSteady(answers, standing);
     if (usage.output_tokens > limits.outputTokens) {
-      passed('outputTokens', `The provider spent more output tokens on a call than the ${limits.outputTokens} limits.outputTokens allows`);
+      passed(
+        'outputTokens',
+        `The provider spent more output tokens on a call than the ${limits.outputTokens} limits.outputTokens allows`,
+      );
     } else if (running.size === 0 && (decided || states.every(({ over }) => over))) finish({ records, costs });
   };
-  const mayAsk = ({ trial: { prompt }, made, out: now, room, over }) => !over && made < standing.quorum && now < room
-    && (!asked.has(prompt) || answered.has(prompt));
+  const mayAsk = ({ trial: { prompt }, made, out: now, room, over }) =>
+    !over && made < standing.quorum && now < room && (!asked.has(prompt) || answered.has(prompt));
   const entry = {
     next() {
       if (ended || decided) return null;
@@ -522,7 +728,10 @@ function runTest(test, { log, onRecord }) {
       state.made += 1;
       state.out += 1;
       calls += 1;
-      timer ??= setTimeout(() => passed('seconds', `The test passed the ${limits.seconds} seconds of limits.seconds`), limits.seconds * 1000);
+      timer ??= setTimeout(
+        () => passed('seconds', `The test passed the ${limits.seconds} seconds of limits.seconds`),
+        limits.seconds * 1000,
+      );
       return () => ask(state, run);
     },
   };
@@ -536,7 +745,8 @@ function runTest(test, { log, onRecord }) {
 
 function summed(records) {
   const usage = {};
-  for (const record of records) for (const [name, count] of Object.entries(record.usage)) usage[name] = (usage[name] ?? 0) + count;
+  for (const record of records)
+    for (const [name, count] of Object.entries(record.usage)) usage[name] = (usage[name] ?? 0) + count;
   return usage;
 }
 
@@ -548,7 +758,10 @@ function tallied({ records, costs }, { conditions }) {
   const paid = costs.filter(({ billed }) => billed);
   const known = paid.length > 0 && paid.every(({ cost }) => cost !== null);
   return {
-    spent: { usage: summed(records), cost: known ? Math.round(paid.reduce((sum, { cost }) => sum + cost, 0) * 1e12) / 1e12 : null },
+    spent: {
+      usage: summed(records),
+      cost: known ? Math.round(paid.reduce((sum, { cost }) => sum + cost, 0) * 1e12) / 1e12 : null,
+    },
     failedCalls: costs.filter(({ failed }) => failed).length,
     conditions: { ...conditions, served: [...new Set(records.map(({ served }) => served).filter(Boolean))].sort() },
   };
@@ -560,10 +773,13 @@ function concludePointing({ mode, pointable, about }, outcome) {
   const { spent, failedCalls, conditions } = tallied(outcome, about);
   const [{ observation: names, opening }] = outcome.records;
   const chosen = new Set(names);
-  const lists = names ? { named: names, notNamed: pointable.filter(id => !chosen.has(id)) }
+  const lists = names
+    ? { named: names, notNamed: pointable.filter(id => !chosen.has(id)) }
     : { named: null, notNamed: null, opening };
-  return { answer: { mode, ...lists, calls: outcome.calls, failedCalls, ...spent, ...about, conditions },
-    summary: { named: lists.named?.length ?? null, failedCalls, ...spent } };
+  return {
+    answer: { mode, ...lists, calls: outcome.calls, failedCalls, ...spent, ...about, conditions },
+    summary: { named: lists.named?.length ?? null, failedCalls, ...spent },
+  };
 }
 
 // The last line of a reply: under `judge`, the verdict, and for a held answer
@@ -573,13 +789,30 @@ function concludePointing({ mode, pointable, about }, outcome) {
 function conclude({ mode, frame, trials, calls: planned, about }, outcome) {
   const { records, calls } = outcome;
   const skippedCalls = planned - calls;
-  const answers = Object.fromEntries(trials.map(({ id }) => [id, records.filter(record => record.trial === id)
-    .sort((a, b) => a.run - b.run).map(record => record.observation)]));
+  const answers = Object.fromEntries(
+    trials.map(({ id }) => [
+      id,
+      records
+        .filter(record => record.trial === id)
+        .sort((a, b) => a.run - b.run)
+        .map(record => record.observation),
+    ]),
+  );
   const { category, steady, levels, evidence, obligations } = judgeAnswers(frame, answers);
   const { spent, failedCalls, conditions } = tallied(outcome, about);
-  const verdict = category === carried ? { verdict: 'released' } : { verdict: 'held', reason: steady ? 'not_shown' : 'not_steady' };
-  const answer = mode === 'records' ? { mode, category, levels, evidence, obligations, calls, skippedCalls, failedCalls, ...spent }
-    : { mode, ...verdict, ...(category === carried ? { answer: levels.baseline } : {}), calls, skippedCalls, failedCalls };
+  const verdict =
+    category === carried ? { verdict: 'released' } : { verdict: 'held', reason: steady ? 'not_shown' : 'not_steady' };
+  const answer =
+    mode === 'records'
+      ? { mode, category, levels, evidence, obligations, calls, skippedCalls, failedCalls, ...spent }
+      : {
+          mode,
+          ...verdict,
+          ...(category === carried ? { answer: levels.baseline } : {}),
+          calls,
+          skippedCalls,
+          failedCalls,
+        };
   return { answer: { ...answer, ...about, conditions }, summary: { ...verdict, skippedCalls, failedCalls, ...spent } };
 }
 
@@ -589,7 +822,8 @@ const trialView = ({ id, cut, body, prompt, text }) => ({ id, cut, body, prompt,
 function warnings({ frame, trials }) {
   const reworded = trials.find(({ id }) => id === 'presentation');
   return reworded?.body === trials[0].body
-    ? ['presentation rewords the question alone, so its trial says nothing about the evidence'] : [];
+    ? ['presentation rewords the question alone, so its trial says nothing about the evidence']
+    : [];
 }
 
 function sendJson(response, status, value) {
@@ -605,35 +839,70 @@ export async function serveEvidence({ request, response, requestId, requestInfo,
   try {
     test = prepareTest({ requestId, headers: request.headers, rawBody, revision, requestInfo });
     if (test.mode === 'judge' && test.open.length > 0) {
-      refuse('evidence_open', `This frame can never be released, so no call was made. Open whatever the answers are: ${test.open.join('; ')}`, { open: test.open });
+      refuse(
+        'evidence_open',
+        `This frame can never be released, so no call was made. Open whatever the answers are: ${test.open.join('; ')}`,
+        { open: test.open },
+      );
     }
   } catch (error) {
     if (error instanceof FrameRefusal) sendJson(response, 400, { error: { code: error.code, message: error.message } });
     else if (error instanceof Refusal) sendJson(response, error.status, { error: error.error });
     else {
       logEvent('error', 'evidence.failed', { requestId, model: requestInfo.model, errorName: error.name });
-      sendJson(response, 500, { error: { code: 'evidence_failed', message: 'The router could not prepare this test' } });
+      sendJson(response, 500, {
+        error: { code: 'evidence_failed', message: 'The router could not prepare this test' },
+      });
     }
     return;
   }
   const { mode, trials, calls, inputBytes, open, about } = test;
   if (mode === 'check') {
-    sendJson(response, 200, { mode, releasable: open.length === 0, open, warnings: warnings(test), calls, inputBytes, trials: trials.map(trialView), ...about });
+    sendJson(response, 200, {
+      mode,
+      releasable: open.length === 0,
+      open,
+      warnings: warnings(test),
+      calls,
+      inputBytes,
+      trials: trials.map(trialView),
+      ...about,
+    });
     return;
   }
   const startedAt = Date.now();
-  const log = (level, event, fields) => logEvent(level, event, { requestId, model: test.frame.battery.model, provider: test.route.target.provider, ...fields });
+  const log = (level, event, fields) =>
+    logEvent(level, event, {
+      requestId,
+      model: test.frame.battery.model,
+      provider: test.route.target.provider,
+      ...fields,
+    });
   const writeLine = value => response.write(`${JSON.stringify(value)}\n`);
-  const run = runTest(test, { log, onRecord: record => { if (mode === 'records') writeLine(record); } });
+  const run = runTest(test, {
+    log,
+    onRecord: record => {
+      if (mode === 'records') writeLine(record);
+    },
+  });
   response.once('close', run.stop);
   response.writeHead(200, {
-    'content-type': mode === 'records' ? 'application/x-ndjson' : 'application/json', 'cache-control': 'no-store', 'x-codex-router-evidence-ahead': String(run.ahead),
+    'content-type': mode === 'records' ? 'application/x-ndjson' : 'application/json',
+    'cache-control': 'no-store',
+    'x-codex-router-evidence-ahead': String(run.ahead),
   });
   response.write('\n');
   const signs = setInterval(() => response.write('\n'), signOfLifeMs);
   const outcome = await run.done;
   clearInterval(signs);
-  const finished = (level, fields) => log(level, 'evidence.finished', { mode, frameSha256: about.hash, calls: outcome.calls, durationMs: Date.now() - startedAt, ...fields });
+  const finished = (level, fields) =>
+    log(level, 'evidence.finished', {
+      mode,
+      frameSha256: about.hash,
+      calls: outcome.calls,
+      durationMs: Date.now() - startedAt,
+      ...fields,
+    });
   if (outcome.records) {
     const { answer, summary } = (mode === 'point' ? concludePointing : conclude)(test, outcome);
     finished('info', summary);

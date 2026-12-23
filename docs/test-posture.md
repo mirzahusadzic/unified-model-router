@@ -52,7 +52,7 @@ node --test --experimental-test-coverage \
 
 ### Environment matrix
 
-[CI](../.github/workflows/ci.yml) runs on pushes, pull requests, and manual dispatch. JavaScript syntax, catalog JSON validation, and the shell checks ride along on every leg.
+[CI](../.github/workflows/ci.yml) runs on pushes, pull requests, and manual dispatch. JavaScript syntax, catalog JSON validation, and the shell checks ride along on every leg. The Ubuntu Node 24 leg also checks the code's formatting.
 
 | OS | Node 20 | Node 22 | Node 24 |
 | --- | --- | --- | --- |
@@ -95,7 +95,7 @@ The inventory below is the full `node --test` suite; keep it in step with the `t
 | `tests/verify-health.test.mjs` | The health verifier's capability, revision, redirect, and service-process checks. | All |
 | `tests/session-retention.test.mjs` | Session sides and Claude routes expiring 30 days after their last request while the router keeps running, `private` sides that never expire, and Ultra Spark worker pins across restarts. | All |
 | `tests/isolation-records.test.mjs` | A start beside unreadable isolation records: sessions without a record stay protected, and the loss is saved and shown in `/health`. | All |
-| `tests/caller-contract.test.mjs` | That the tests of the callers' instructions, as they stood at commit `3f57e3d`, were not edited. | All |
+| `tests/caller-contract.test.mjs` | That the tests of the callers' instructions, as they stood at commit `3f57e3d`, were not edited but for their formatting. | All |
 | `tests/evidence.test.mjs` | The evidence gate at its address: what it refuses, its calls and their queue, the calls it skips, limits, failed calls, hanging up, what `judge` holds back, what `point` names, and its log. | All |
 | `tests/evidence-frame.test.mjs`, `tests/evidence-rules.test.mjs` | The gate's format, trials and rules against the answer key in [`tests/evidence-key/`](../tests/evidence-key/README.md). | All |
 | `tests/openai-pricing.test.mjs` | OpenRouter's price list, the cost of a response at its rates, and the step that adds `usage.cost`. | All |

@@ -26,23 +26,35 @@ function managedBlock(text, name) {
   }
   return lines.slice(begins[0] + 1, ends[0]).filter(Boolean);
 }
-for (const [file, openrouterOnly] of [[configFile, false], [profileFile, true]]) {
+for (const [file, openrouterOnly] of [
+  [configFile, false],
+  [profileFile, true],
+]) {
   const config = readFileSync(file, 'utf8');
   const keys = managedBlock(config, 'managed keys');
-  if (!keys.includes('model_provider = "unified"')
-      || !keys.includes(`model_catalog_json = ${JSON.stringify(`${codexHome}/models.json`)}`)) {
+  if (
+    !keys.includes('model_provider = "unified"') ||
+    !keys.includes(`model_catalog_json = ${JSON.stringify(`${codexHome}/models.json`)}`)
+  ) {
     throw new Error('Managed provider or catalog path differs; rerun the installer');
   }
   // Codex can insert its own tables inside the block; check only the provider table.
   const providerBlock = managedBlock(config, 'provider');
   const providerStart = providerBlock.indexOf('[model_providers.unified]');
   const providerEnd = providerBlock.findIndex((line, index) => index > providerStart && line.startsWith('['));
-  const provider = providerStart < 0 ? [] : providerBlock.slice(providerStart, providerEnd < 0 ? undefined : providerEnd)
-    .filter(line => !line.startsWith('#'));
+  const provider =
+    providerStart < 0
+      ? []
+      : providerBlock
+          .slice(providerStart, providerEnd < 0 ? undefined : providerEnd)
+          .filter(line => !line.startsWith('#'));
   const expected = [
-    '[model_providers.unified]', 'name = "Unified Model Router"',
-    'base_url = "http://127.0.0.1:18766/v1"', 'wire_api = "responses"',
-    `requires_openai_auth = ${!openrouterOnly}`, 'supports_websockets = false',
+    '[model_providers.unified]',
+    'name = "Unified Model Router"',
+    'base_url = "http://127.0.0.1:18766/v1"',
+    'wire_api = "responses"',
+    `requires_openai_auth = ${!openrouterOnly}`,
+    'supports_websockets = false',
     openrouterOnly
       ? `http_headers = { "X-Codex-Router-Token" = "${token}", "X-Codex-Routing-Policy" = "preserve-model-v1" }`
       : `http_headers = { "X-Codex-Router-Token" = "${token}" }`,
@@ -50,30 +62,45 @@ for (const [file, openrouterOnly] of [[configFile, false], [profileFile, true]])
   if (JSON.stringify(provider) !== JSON.stringify(expected)) {
     throw new Error('Managed transport settings or local tokens differ; rerun the installer');
   }
-  if (!openrouterOnly && (process.env.CODEX_ROUTER_DISABLE_APPS ?? '1') === '1'
-      && (!managedBlock(config, 'features').includes('apps = false')
-        || logicalLines(config).filter(line => line.trim() === '[features]').length !== 1)) {
+  if (
+    !openrouterOnly &&
+    (process.env.CODEX_ROUTER_DISABLE_APPS ?? '1') === '1' &&
+    (!managedBlock(config, 'features').includes('apps = false') ||
+      logicalLines(config).filter(line => line.trim() === '[features]').length !== 1)
+  ) {
     throw new Error('Codex apps are not disabled by the managed configuration; rerun the installer');
   }
-  if (!openrouterOnly && (process.env.CODEX_ROUTER_DISABLE_GUARDIAN ?? '1') === '1'
-      && (!managedBlock(config, 'features').includes('guardian_approval = false')
-        || logicalLines(config).filter(line => line.trim() === '[features]').length !== 1)) {
+  if (
+    !openrouterOnly &&
+    (process.env.CODEX_ROUTER_DISABLE_GUARDIAN ?? '1') === '1' &&
+    (!managedBlock(config, 'features').includes('guardian_approval = false') ||
+      logicalLines(config).filter(line => line.trim() === '[features]').length !== 1)
+  ) {
     throw new Error('The Codex guardian is not disabled by the managed configuration; rerun the installer');
   }
-  if (!openrouterOnly && (process.env.CODEX_ROUTER_DISABLE_ANALYTICS ?? '1') === '1'
-      && (!managedBlock(config, 'analytics').includes('enabled = false')
-        || logicalLines(config).filter(line => line.trim() === '[analytics]').length !== 1)) {
+  if (
+    !openrouterOnly &&
+    (process.env.CODEX_ROUTER_DISABLE_ANALYTICS ?? '1') === '1' &&
+    (!managedBlock(config, 'analytics').includes('enabled = false') ||
+      logicalLines(config).filter(line => line.trim() === '[analytics]').length !== 1)
+  ) {
     throw new Error('Codex analytics are not disabled by the managed configuration; rerun the installer');
   }
   const agentThreads = process.env.CODEX_ROUTER_AGENT_THREADS ?? '10';
-  if (!openrouterOnly && agentThreads !== '0'
-      && (!managedBlock(config, 'agents').includes(`max_concurrent_threads_per_session = ${agentThreads}`)
-        || logicalLines(config).filter(line => line.trim() === '[agents]').length !== 1)) {
+  if (
+    !openrouterOnly &&
+    agentThreads !== '0' &&
+    (!managedBlock(config, 'agents').includes(`max_concurrent_threads_per_session = ${agentThreads}`) ||
+      logicalLines(config).filter(line => line.trim() === '[agents]').length !== 1)
+  ) {
     throw new Error('The managed agent thread limit differs; rerun the installer');
   }
-  if (!openrouterOnly && process.env.CODEX_ROUTER_SANDBOX_NETWORK === '1'
-      && (!managedBlock(config, 'sandbox_workspace_write').includes('network_access = true')
-        || logicalLines(config).filter(line => line.trim() === '[sandbox_workspace_write]').length !== 1)) {
+  if (
+    !openrouterOnly &&
+    process.env.CODEX_ROUTER_SANDBOX_NETWORK === '1' &&
+    (!managedBlock(config, 'sandbox_workspace_write').includes('network_access = true') ||
+      logicalLines(config).filter(line => line.trim() === '[sandbox_workspace_write]').length !== 1)
+  ) {
     throw new Error('Sandbox network access is not enabled by the managed configuration; rerun the installer');
   }
 }

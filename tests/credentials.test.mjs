@@ -17,8 +17,17 @@ function fixture(t) {
 function run(script, args, key = '', extraEnv = {}) {
   return spawnSync(process.execPath, [join(root, script), ...args], {
     encoding: 'utf8',
-    env: { ...process.env, OPENROUTER_API_KEY: key, CODEX_ROUTER_TOKEN: '', CODEX_ROUTER_DISABLE_APPS: '1', CODEX_ROUTER_DISABLE_ANALYTICS: '1', CODEX_ROUTER_AGENT_THREADS: '10',
-      CODEX_ROUTER_DISABLE_GUARDIAN: '0', CODEX_ROUTER_SANDBOX_NETWORK: '0', ...extraEnv },
+    env: {
+      ...process.env,
+      OPENROUTER_API_KEY: key,
+      CODEX_ROUTER_TOKEN: '',
+      CODEX_ROUTER_DISABLE_APPS: '1',
+      CODEX_ROUTER_DISABLE_ANALYTICS: '1',
+      CODEX_ROUTER_AGENT_THREADS: '10',
+      CODEX_ROUTER_DISABLE_GUARDIAN: '0',
+      CODEX_ROUTER_SANDBOX_NETWORK: '0',
+      ...extraEnv,
+    },
   });
 }
 const featureHeaders = text => text.split('\n').filter(line => line.trim() === '[features]').length;
@@ -59,26 +68,40 @@ test('upgrades an existing quoted key without requiring it in the environment', 
   const { envFile } = fixture(t);
   writeFileSync(envFile, "# existing install\nOPENROUTER_API_KEY='synthetic-stored-key'\n");
   succeeds(run('scripts/prepare-credentials.mjs', [envFile]));
-  assert.match(readFileSync(envFile, 'utf8'), /^OPENROUTER_API_KEY=synthetic-stored-key\nCODEX_ROUTER_TOKEN=[a-f0-9]{64}\n$/);
+  assert.match(
+    readFileSync(envFile, 'utf8'),
+    /^OPENROUTER_API_KEY=synthetic-stored-key\nCODEX_ROUTER_TOKEN=[a-f0-9]{64}\n$/,
+  );
 });
 
 test('reinstallation keeps router settings stored beside the credentials', t => {
   const { envFile } = fixture(t);
-  writeFileSync(envFile, 'OPENROUTER_API_KEY=synthetic-stored-key\nCODEX_ROUTER_LOG_LEVEL=info\n'
-    + 'CODEX_ROUTER_REJECTED_REQUEST_DIR=/private/captures\n');
+  writeFileSync(
+    envFile,
+    'OPENROUTER_API_KEY=synthetic-stored-key\nCODEX_ROUTER_LOG_LEVEL=info\n' +
+      'CODEX_ROUTER_REJECTED_REQUEST_DIR=/private/captures\n',
+  );
   succeeds(run('scripts/prepare-credentials.mjs', [envFile], 'synthetic-new-key'));
-  assert.match(readFileSync(envFile, 'utf8'), new RegExp('^OPENROUTER_API_KEY=synthetic-new-key\\n'
-    + 'CODEX_ROUTER_TOKEN=[a-f0-9]{64}\\nCODEX_ROUTER_LOG_LEVEL=info\\n'
-    + 'CODEX_ROUTER_REJECTED_REQUEST_DIR=/private/captures\\n$'));
+  assert.match(
+    readFileSync(envFile, 'utf8'),
+    new RegExp(
+      '^OPENROUTER_API_KEY=synthetic-new-key\\n' +
+        'CODEX_ROUTER_TOKEN=[a-f0-9]{64}\\nCODEX_ROUTER_LOG_LEVEL=info\\n' +
+        'CODEX_ROUTER_REJECTED_REQUEST_DIR=/private/captures\\n$',
+    ),
+  );
 });
 
 test('a key file or stdin supplies the key, ahead of the environment, without printing it', t => {
   const { home, envFile } = fixture(t);
   const keyFile = join(home, 'openrouter.key');
   writeFileSync(keyFile, 'synthetic-file-key\n', { mode: 0o600 });
-  const prepare = (args, input, key = '') => spawnSync(process.execPath,
-    [join(root, 'scripts/prepare-credentials.mjs'), envFile, ...args],
-    { encoding: 'utf8', input, env: { ...process.env, OPENROUTER_API_KEY: key, CODEX_ROUTER_TOKEN: '' } });
+  const prepare = (args, input, key = '') =>
+    spawnSync(process.execPath, [join(root, 'scripts/prepare-credentials.mjs'), envFile, ...args], {
+      encoding: 'utf8',
+      input,
+      env: { ...process.env, OPENROUTER_API_KEY: key, CODEX_ROUTER_TOKEN: '' },
+    });
 
   succeeds(prepare(['--api-key-file', keyFile], undefined, 'synthetic-environment-key'));
   assert.match(readFileSync(envFile, 'utf8'), /^OPENROUTER_API_KEY=synthetic-file-key$/m);
@@ -107,8 +130,14 @@ test('config upgrades preserve unrelated tables and synchronize the local token'
   const { home, envFile, config } = fixture(t);
   succeeds(run('scripts/prepare-credentials.mjs', [envFile], 'synthetic-key'));
   const unrelated = '[profiles.review] # keep this profile\nmodel = "review-model"\nmodel_provider = "other"';
-  writeFileSync(config, 'model = "old-model"\n[model_providers.unified] # old provider\nname = "old"\n'
-    + '[model_providers.unified.http_headers]\nOld-Token = "old"\n' + unrelated + '\n', { mode: 0o600 });
+  writeFileSync(
+    config,
+    'model = "old-model"\n[model_providers.unified] # old provider\nname = "old"\n' +
+      '[model_providers.unified.http_headers]\nOld-Token = "old"\n' +
+      unrelated +
+      '\n',
+    { mode: 0o600 },
+  );
   const profile = join(home, 'unified-openrouter.config.toml');
   succeeds(run('scripts/merge-config.mjs', [config, home, config, envFile, profile]));
   const first = readFileSync(config, 'utf8');
@@ -127,7 +156,9 @@ test('an Anthropic key in the router environment survives reinstallation, and a 
   writeFileSync(envFile, `${readFileSync(envFile, 'utf8')}ANTHROPIC_API_KEY=sk-ant-api03-synthetic\n`);
   succeeds(run('scripts/prepare-credentials.mjs', [envFile], 'synthetic-key'));
   assert.match(readFileSync(envFile, 'utf8'), /^ANTHROPIC_API_KEY=sk-ant-api03-synthetic$/m);
-  succeeds(run('scripts/merge-config.mjs', [config, home, config, envFile, join(home, 'unified-openrouter.config.toml')]));
+  succeeds(
+    run('scripts/merge-config.mjs', [config, home, config, envFile, join(home, 'unified-openrouter.config.toml')]),
+  );
   succeeds(run('scripts/verify-credentials.mjs', [home]));
   writeFileSync(envFile, readFileSync(envFile, 'utf8').replace('sk-ant-api03-synthetic', 'sk-ant-oat01-synthetic'));
   assert.match(run('scripts/verify-credentials.mjs', [home]).stderr, /Claude sign-in token/);
@@ -141,7 +172,10 @@ test('config merges disable Codex apps by default inside a single features table
 
   succeeds(run('scripts/merge-config.mjs', args));
   const created = readFileSync(config, 'utf8');
-  assert.match(created, /# BEGIN codex-unified-router features\n\[features\]\napps = false\n# END codex-unified-router features/);
+  assert.match(
+    created,
+    /# BEGIN codex-unified-router features\n\[features\]\napps = false\n# END codex-unified-router features/,
+  );
   assert.equal(featureHeaders(created), 1);
   assert.doesNotMatch(readFileSync(profile, 'utf8'), /features/);
   succeeds(run('scripts/verify-credentials.mjs', [home]));
@@ -149,7 +183,10 @@ test('config merges disable Codex apps by default inside a single features table
   writeFileSync(config, '[features]\napps = true\nshell_tool = false\n\n[profiles.review]\nmodel = "review-model"\n');
   succeeds(run('scripts/merge-config.mjs', args));
   const merged = readFileSync(config, 'utf8');
-  assert.match(merged, /\[features\]\n# BEGIN codex-unified-router features\napps = false\n# END codex-unified-router features\nshell_tool = false/);
+  assert.match(
+    merged,
+    /\[features\]\n# BEGIN codex-unified-router features\napps = false\n# END codex-unified-router features\nshell_tool = false/,
+  );
   assert.doesNotMatch(merged, /apps = true/);
   assert.equal(featureHeaders(merged), 1);
   assert.match(merged, /\[profiles\.review\]\nmodel = "review-model"/);
@@ -164,8 +201,13 @@ test('CODEX_ROUTER_DISABLE_APPS=0 leaves Codex apps to the user', t => {
   const args = [config, home, config, envFile, join(home, 'unified-openrouter.config.toml')];
   succeeds(run('scripts/merge-config.mjs', args));
   // A key added below the router-created header must keep its table.
-  writeFileSync(config, readFileSync(config, 'utf8')
-    .replace('# END codex-unified-router features\n', '# END codex-unified-router features\nshell_tool = false\n'));
+  writeFileSync(
+    config,
+    readFileSync(config, 'utf8').replace(
+      '# END codex-unified-router features\n',
+      '# END codex-unified-router features\nshell_tool = false\n',
+    ),
+  );
 
   const keep = { CODEX_ROUTER_DISABLE_APPS: '0' };
   succeeds(run('scripts/merge-config.mjs', args, '', keep));
@@ -177,7 +219,10 @@ test('CODEX_ROUTER_DISABLE_APPS=0 leaves Codex apps to the user', t => {
 
   succeeds(run('scripts/merge-config.mjs', args));
   const restored = readFileSync(config, 'utf8');
-  assert.match(restored, /\[features\]\n# BEGIN codex-unified-router features\napps = false\n# END codex-unified-router features\nshell_tool = false/);
+  assert.match(
+    restored,
+    /\[features\]\n# BEGIN codex-unified-router features\napps = false\n# END codex-unified-router features\nshell_tool = false/,
+  );
   assert.equal(featureHeaders(restored), 1);
 });
 
@@ -187,7 +232,10 @@ test('apps management refuses top-level feature keys and unknown settings withou
   const output = join(home, 'merged.toml');
   writeFileSync(config, 'features.apps = true\n');
   assert.notEqual(run('scripts/merge-config.mjs', [config, home, output, envFile]).status, 0);
-  assert.notEqual(run('scripts/merge-config.mjs', [config, home, output, envFile], '', { CODEX_ROUTER_DISABLE_APPS: 'yes' }).status, 0);
+  assert.notEqual(
+    run('scripts/merge-config.mjs', [config, home, output, envFile], '', { CODEX_ROUTER_DISABLE_APPS: 'yes' }).status,
+    0,
+  );
   assert.throws(() => statSync(output));
   succeeds(run('scripts/merge-config.mjs', [config, home, output, envFile], '', { CODEX_ROUTER_DISABLE_APPS: '0' }));
   assert.match(readFileSync(output, 'utf8'), /^features\.apps = true$/m);
@@ -196,10 +244,14 @@ test('apps management refuses top-level feature keys and unknown settings withou
 test('config merges never parse inside TOML multi-line strings', t => {
   const { home, envFile, config } = fixture(t);
   succeeds(run('scripts/prepare-credentials.mjs', [envFile], 'synthetic-key'));
-  const instructions = 'developer_instructions = """\nKeep this text intact:\n[model_providers.unified]\n'
-    + 'model = "not-a-key"\n# BEGIN codex-unified-router managed keys\n"""';
-  writeFileSync(config, `${instructions}\nmodel = '''\nold-multiline-model\n'''\n[profiles.review]\nmodel = "review-model"\n`,
-    { mode: 0o600 });
+  const instructions =
+    'developer_instructions = """\nKeep this text intact:\n[model_providers.unified]\n' +
+    'model = "not-a-key"\n# BEGIN codex-unified-router managed keys\n"""';
+  writeFileSync(
+    config,
+    `${instructions}\nmodel = '''\nold-multiline-model\n'''\n[profiles.review]\nmodel = "review-model"\n`,
+    { mode: 0o600 },
+  );
   const args = [config, home, config, envFile, join(home, 'unified-openrouter.config.toml')];
   succeeds(run('scripts/merge-config.mjs', args));
   const merged = readFileSync(config, 'utf8');
@@ -216,8 +268,14 @@ test('config merges ignore triple quotes inside comments and single-line strings
   const { home, envFile, config } = fixture(t);
   succeeds(run('scripts/prepare-credentials.mjs', [envFile], 'synthetic-key'));
   const unrelated = '[profiles.review]\nmodel = "review-model"';
-  writeFileSync(config, '# Documentation example: developer_instructions = """\n'
-    + 'note = "a \\"\\"\\" inside"\nmodel = "mine"\n' + unrelated + '\n', { mode: 0o600 });
+  writeFileSync(
+    config,
+    '# Documentation example: developer_instructions = """\n' +
+      'note = "a \\"\\"\\" inside"\nmodel = "mine"\n' +
+      unrelated +
+      '\n',
+    { mode: 0o600 },
+  );
   const args = [config, home, config, envFile, join(home, 'unified-openrouter.config.toml')];
   succeeds(run('scripts/merge-config.mjs', args));
   const merged = readFileSync(config, 'utf8');
@@ -236,7 +294,10 @@ test('config merges manage the spawned-agent limit inside an existing agents tab
   const args = [config, home, config, envFile, join(home, 'unified-openrouter.config.toml')];
   succeeds(run('scripts/merge-config.mjs', args));
   const merged = readFileSync(config, 'utf8');
-  assert.match(merged, /\[agents\]\n# BEGIN codex-unified-router agents\nmax_concurrent_threads_per_session = 10\n# END codex-unified-router agents\ninterrupt_message = false/);
+  assert.match(
+    merged,
+    /\[agents\]\n# BEGIN codex-unified-router agents\nmax_concurrent_threads_per_session = 10\n# END codex-unified-router agents\ninterrupt_message = false/,
+  );
   assert.doesNotMatch(merged, /max_threads/);
   assert.ok(merged.includes(role));
   assert.equal(merged.split('\n').filter(line => line === '[agents]').length, 1);
@@ -265,7 +326,10 @@ test('config merges turn off Codex analytics unless told to leave them alone', t
   const args = [config, home, config, envFile, join(home, 'unified-openrouter.config.toml')];
   succeeds(run('scripts/merge-config.mjs', args));
   const merged = readFileSync(config, 'utf8');
-  assert.match(merged, /\[analytics\]\n# BEGIN codex-unified-router analytics\nenabled = false\n# END codex-unified-router analytics/);
+  assert.match(
+    merged,
+    /\[analytics\]\n# BEGIN codex-unified-router analytics\nenabled = false\n# END codex-unified-router analytics/,
+  );
   assert.doesNotMatch(merged, /enabled = true/);
   succeeds(run('scripts/verify-credentials.mjs', [home]));
 
@@ -279,17 +343,25 @@ test('config merges turn off Codex analytics unless told to leave them alone', t
 test('config merges let sandboxed commands reach the network only when told to', t => {
   const { home, envFile, config } = fixture(t);
   succeeds(run('scripts/prepare-credentials.mjs', [envFile], 'synthetic-key'));
-  writeFileSync(config, '[sandbox_workspace_write]\nwritable_roots = ["/tmp/extra"]\nnetwork_access = false\n', { mode: 0o600 });
+  writeFileSync(config, '[sandbox_workspace_write]\nwritable_roots = ["/tmp/extra"]\nnetwork_access = false\n', {
+    mode: 0o600,
+  });
   const args = [config, home, config, envFile, join(home, 'unified-openrouter.config.toml')];
   succeeds(run('scripts/merge-config.mjs', args));
-  assert.match(readFileSync(config, 'utf8'), /\[sandbox_workspace_write\]\nwritable_roots = \["\/tmp\/extra"\]\nnetwork_access = false\n/);
+  assert.match(
+    readFileSync(config, 'utf8'),
+    /\[sandbox_workspace_write\]\nwritable_roots = \["\/tmp\/extra"\]\nnetwork_access = false\n/,
+  );
   assert.doesNotMatch(readFileSync(config, 'utf8'), /codex-unified-router sandbox_workspace_write/);
   const allow = { CODEX_ROUTER_SANDBOX_NETWORK: '1' };
   assert.notEqual(run('scripts/verify-credentials.mjs', [home], '', allow).status, 0);
 
   succeeds(run('scripts/merge-config.mjs', args, '', allow));
   const merged = readFileSync(config, 'utf8');
-  assert.match(merged, /\[sandbox_workspace_write\]\n# BEGIN codex-unified-router sandbox_workspace_write\nnetwork_access = true\n# END codex-unified-router sandbox_workspace_write\nwritable_roots = \["\/tmp\/extra"\]/);
+  assert.match(
+    merged,
+    /\[sandbox_workspace_write\]\n# BEGIN codex-unified-router sandbox_workspace_write\nnetwork_access = true\n# END codex-unified-router sandbox_workspace_write\nwritable_roots = \["\/tmp\/extra"\]/,
+  );
   assert.doesNotMatch(merged, /network_access = false/);
   succeeds(run('scripts/verify-credentials.mjs', [home], '', allow));
 
@@ -303,8 +375,14 @@ test('config merges let sandboxed commands reach the network only when told to',
 test('router refuses to start without a local authentication token', t => {
   const { envFile } = fixture(t);
   const result = spawnSync(process.execPath, [join(root, 'router/unified-router.mjs')], {
-    encoding: 'utf8', timeout: 3000,
-    env: { ...process.env, CODEX_ROUTER_ENV_FILE: envFile, CODEX_ROUTER_TOKEN: '', OPENROUTER_API_KEY: 'synthetic-key' },
+    encoding: 'utf8',
+    timeout: 3000,
+    env: {
+      ...process.env,
+      CODEX_ROUTER_ENV_FILE: envFile,
+      CODEX_ROUTER_TOKEN: '',
+      OPENROUTER_API_KEY: 'synthetic-key',
+    },
   });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /CODEX_ROUTER_TOKEN is required/);
@@ -315,9 +393,17 @@ test('router ignores an Anthropic subscription sign-in token', t => {
   writeFileSync(envFile, `CODEX_ROUTER_TOKEN=${'b'.repeat(64)}\nANTHROPIC_API_KEY=sk-ant-oat01-synthetic\n`);
   // The router keeps running, so the timeout ends it after its startup records.
   const result = spawnSync(process.execPath, [join(root, 'router/unified-router.mjs')], {
-    encoding: 'utf8', timeout: 2000,
-    env: { ...process.env, CODEX_ROUTER_ENV_FILE: envFile, CODEX_ROUTER_TOKEN: '', CODEX_ROUTER_PORT: '0',
-      CODEX_ROUTER_LOG_LEVEL: 'info', OPENROUTER_API_KEY: 'synthetic-key', ANTHROPIC_API_KEY: '' },
+    encoding: 'utf8',
+    timeout: 2000,
+    env: {
+      ...process.env,
+      CODEX_ROUTER_ENV_FILE: envFile,
+      CODEX_ROUTER_TOKEN: '',
+      CODEX_ROUTER_PORT: '0',
+      CODEX_ROUTER_LOG_LEVEL: 'info',
+      OPENROUTER_API_KEY: 'synthetic-key',
+      ANTHROPIC_API_KEY: '',
+    },
   });
   assert.match(result.stderr, /"event":"anthropic.sign_in_token_ignored"/);
   assert.match(result.stdout, /"event":"router.ready".*"anthropicConfigured":false/);
@@ -347,8 +433,9 @@ test('unmanaged profile collisions refuse both writes; explicit conversion prese
   succeeds(run('scripts/prepare-credentials.mjs', [envFile], 'synthetic-key'));
   const profile = join(home, 'unified-openrouter.config.toml');
   const main = 'developer_instructions = "keep main instructions"\n';
-  const unrelated = 'model = "deepseek/custom"\nmodel_reasoning_effort = "high"\n'
-    + 'developer_instructions = "keep profile instructions"\n[features]\nshell_tool = false\n';
+  const unrelated =
+    'model = "deepseek/custom"\nmodel_reasoning_effort = "high"\n' +
+    'developer_instructions = "keep profile instructions"\n[features]\nshell_tool = false\n';
   const original = 'model_provider = "old"\n' + unrelated + '[model_providers.unified]\nname = "old"\n';
   writeFileSync(config, main, { mode: 0o600 });
   writeFileSync(profile, original, { mode: 0o600 });
@@ -406,12 +493,18 @@ test('config merges keep keys and tables that Codex inserted inside managed bloc
   // Codex's TOML editor appends new keys and tables before a trailing comment,
   // which is how these landed between the router's markers in a real config.
   const inserted = managed
-    .replace('# END codex-unified-router managed keys', 'personality = "pragmatic"\n# END codex-unified-router managed keys')
+    .replace(
+      '# END codex-unified-router managed keys',
+      'personality = "pragmatic"\n# END codex-unified-router managed keys',
+    )
     .replace('apps = false\n', 'apps = false\nmulti_agent = true\n')
     .replace('enabled = false\n', 'enabled = false\nlog_user_prompts = false\n')
-    .replace('# END codex-unified-router provider', '\n[tui]\nstatus_line = ["model"]\n\n[tui.model_availability_nux]\n'
-      + '"gpt-6-astra" = 1\n\n[projects."/work/after the poem"]\ntrust_level = "trusted"\n\n[mcp_servers.after-the-poem]\n'
-      + 'command = "node"\nargs = ["server.mjs", "--stdio"]\n# END codex-unified-router provider');
+    .replace(
+      '# END codex-unified-router provider',
+      '\n[tui]\nstatus_line = ["model"]\n\n[tui.model_availability_nux]\n' +
+        '"gpt-6-astra" = 1\n\n[projects."/work/after the poem"]\ntrust_level = "trusted"\n\n[mcp_servers.after-the-poem]\n' +
+        'command = "node"\nargs = ["server.mjs", "--stdio"]\n# END codex-unified-router provider',
+    );
   writeFileSync(config, inserted, { mode: 0o600 });
   succeeds(run('scripts/verify-credentials.mjs', [home]));
 
@@ -441,7 +534,10 @@ test('config merges turn off the Codex guardian unless told to leave it alone', 
 
   succeeds(run('scripts/merge-config.mjs', args, '', guard));
   const managed = readFileSync(config, 'utf8');
-  assert.match(managed, /# BEGIN codex-unified-router features\napps = false\nguardian_approval = false\n# END codex-unified-router features/);
+  assert.match(
+    managed,
+    /# BEGIN codex-unified-router features\napps = false\nguardian_approval = false\n# END codex-unified-router features/,
+  );
   assert.doesNotMatch(managed, /guardian_approval = true/);
   assert.ok(settings(managed).includes('[features] shell_tool = false'));
   succeeds(run('scripts/verify-credentials.mjs', [home], '', guard));
@@ -476,9 +572,12 @@ test('reinstalls keep the model and effort Codex saved, and the first install se
   assert.doesNotMatch(installed, /gpt-6-astra|"low"/);
 
   // Codex rewrites these lines in place when the user picks a model with /model.
-  writeFileSync(config, installed
-    .replace('model = "deepseek/deepseek-v4.1-flash-1017"', 'model = "ultra-spark/deepseek-v4.1-flash-1017"')
-    .replace('model_reasoning_effort = "xhigh"', 'model_reasoning_effort = "max"'));
+  writeFileSync(
+    config,
+    installed
+      .replace('model = "deepseek/deepseek-v4.1-flash-1017"', 'model = "ultra-spark/deepseek-v4.1-flash-1017"')
+      .replace('model_reasoning_effort = "xhigh"', 'model_reasoning_effort = "max"'),
+  );
   succeeds(run('scripts/merge-config.mjs', args));
   const reinstalled = readFileSync(config, 'utf8');
   assert.match(reinstalled, /^model = "ultra-spark\/deepseek-v4\.1-flash-1017"$/m);
@@ -487,8 +586,12 @@ test('reinstalls keep the model and effort Codex saved, and the first install se
   succeeds(run('scripts/verify-credentials.mjs', [home]));
 
   // A removed default comes back, while the provider and catalog are always enforced.
-  writeFileSync(config, reinstalled.replace('model_reasoning_effort = "max"\n', '')
-    .replace('model_provider = "unified"', 'model_provider = "openai"'));
+  writeFileSync(
+    config,
+    reinstalled
+      .replace('model_reasoning_effort = "max"\n', '')
+      .replace('model_provider = "unified"', 'model_provider = "openai"'),
+  );
   succeeds(run('scripts/merge-config.mjs', args));
   const repaired = readFileSync(config, 'utf8');
   assert.match(repaired, /^model_reasoning_effort = "xhigh"$/m);

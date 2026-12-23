@@ -74,40 +74,43 @@ function fetchPrices() {
       resolve(value);
     };
     try {
-      request = https.request({
-        hostname: 'openrouter.ai',
-        path: '/api/v1/models',
-        method: 'GET',
-        headers: { accept: 'application/json' },
-        timeout: listTimeoutMs,
-      }, response => {
-        const chunks = [];
-        let bytes = 0;
-        response.on('data', chunk => {
-          const data = Buffer.from(chunk);
-          bytes += data.length;
-          if (bytes <= maxListBytes) {
-            chunks.push(data);
-            return;
-          }
-          request.destroy();
-          settle(null);
-        });
-        response.on('end', () => {
-          if (response.statusCode !== 200 || bytes > maxListBytes) {
+      request = https.request(
+        {
+          hostname: 'openrouter.ai',
+          path: '/api/v1/models',
+          method: 'GET',
+          headers: { accept: 'application/json' },
+          timeout: listTimeoutMs,
+        },
+        response => {
+          const chunks = [];
+          let bytes = 0;
+          response.on('data', chunk => {
+            const data = Buffer.from(chunk);
+            bytes += data.length;
+            if (bytes <= maxListBytes) {
+              chunks.push(data);
+              return;
+            }
+            request.destroy();
             settle(null);
-            return;
-          }
-          try {
-            const prices = parsePrices(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-            settle(prices.size > 0 ? prices : null);
-          } catch {
-            settle(null);
-          }
-        });
-        response.on('error', () => settle(null));
-        response.on('close', () => settle(null));
-      });
+          });
+          response.on('end', () => {
+            if (response.statusCode !== 200 || bytes > maxListBytes) {
+              settle(null);
+              return;
+            }
+            try {
+              const prices = parsePrices(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+              settle(prices.size > 0 ? prices : null);
+            } catch {
+              settle(null);
+            }
+          });
+          response.on('error', () => settle(null));
+          response.on('close', () => settle(null));
+        },
+      );
     } catch {
       settle(null);
       return;
@@ -138,7 +141,7 @@ export function openaiPrices() {
       return priced.prices;
     });
   }
-  return priced.prices ? Promise.resolve(priced.prices) : priced.loading ?? Promise.resolve(null);
+  return priced.prices ? Promise.resolve(priced.prices) : (priced.loading ?? Promise.resolve(null));
 }
 
 // The cost of a final response at the model's rates, or null when the
@@ -159,11 +162,12 @@ export function responseCost(model, response) {
   const rate = { ...model, ...model.overrides.findLast(override => input >= override.from)?.rates };
   const searches = output.filter(item => item?.type === 'web_search_call').length;
   if (searches > 0 && rate.web_search === undefined) return null;
-  const cost = (input - cached - written) * rate.prompt
-    + cached * (rate.input_cache_read ?? rate.prompt)
-    + written * (rate.input_cache_write ?? rate.prompt)
-    + outputTokens * rate.completion
-    + searches * (rate.web_search ?? 0);
+  const cost =
+    (input - cached - written) * rate.prompt +
+    cached * (rate.input_cache_read ?? rate.prompt) +
+    written * (rate.input_cache_write ?? rate.prompt) +
+    outputTokens * rate.completion +
+    searches * (rate.web_search ?? 0);
   return Math.round(cost * 1e12) / 1e12;
 }
 

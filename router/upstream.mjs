@@ -142,22 +142,38 @@ export function upstreamHeaders(requestHeaders, provider, bodyLength, keys = nul
   if (provider === 'openai') {
     // Codex 0.163 sends hyphenated session headers; earlier versions used
     // session_id and conversation_id.
-    allowed.push('authorization', 'chatgpt-account-id', 'openai-beta', 'originator',
-      'version', 'session-id', 'thread-id', 'session_id', 'conversation_id', 'x-request-id',
-      'x-client-request-id', 'x-codex-window-id', 'x-codex-turn-metadata', 'x-codex-turn-state',
-      'x-codex-beta-features', 'x-openai-internal-codex-responses-lite',
+    allowed.push(
+      'authorization',
+      'chatgpt-account-id',
+      'openai-beta',
+      'originator',
+      'version',
+      'session-id',
+      'thread-id',
+      'session_id',
+      'conversation_id',
+      'x-request-id',
+      'x-client-request-id',
+      'x-codex-window-id',
+      'x-codex-turn-metadata',
+      'x-codex-turn-state',
+      'x-codex-beta-features',
+      'x-openai-internal-codex-responses-lite',
       // Codex 0.174 asks OpenAI to leave fields out of its streams that the router does not read.
-      'x-codex-exclude', 'x-codex-exclude-stream-fields');
+      'x-codex-exclude',
+      'x-codex-exclude-stream-fields',
+    );
   }
-  const headers = Object.fromEntries(allowed
-    .filter(name => requestHeaders[name] !== undefined)
-    .map(name => [name, requestHeaders[name]]));
+  const headers = Object.fromEntries(
+    allowed.filter(name => requestHeaders[name] !== undefined).map(name => [name, requestHeaders[name]]),
+  );
   headers['content-length'] = String(bodyLength);
   headers['accept-encoding'] = 'identity';
   headers['content-type'] = 'application/json';
 
   if (provider === 'openrouter' || provider === 'openai-api') {
-    const [key, name] = provider === 'openrouter' ? [openrouterKey, 'OPENROUTER_API_KEY'] : [openaiKey, 'OPENAI_API_KEY'];
+    const [key, name] =
+      provider === 'openrouter' ? [openrouterKey, 'OPENROUTER_API_KEY'] : [openaiKey, 'OPENAI_API_KEY'];
     if (!key) {
       const error = new Error(`${name} is not configured for the Unified Model Router`);
       error.statusCode = 503;
@@ -178,26 +194,44 @@ export const openrouterTarget = routeFor('openrouter/');
 // Every request the router sends upstream starts here: the same options,
 // timeout, and error handling, and the body is sent at once. Callers track the
 // returned request so a client disconnect can cancel it.
-export function openUpstream({
-  target, headers, body, timeoutMs = upstreamTimeoutMs, onError, log = () => {}, promptCache = null, thinkingBudget = null,
-}, onResponse) {
+export function openUpstream(
+  {
+    target,
+    headers,
+    body,
+    timeoutMs = upstreamTimeoutMs,
+    onError,
+    log = () => {},
+    promptCache = null,
+    thinkingBudget = null,
+  },
+  onResponse,
+) {
   let sent = body;
   let respond = onResponse;
   if (target.provider === 'anthropic') {
     const translated = messagesRequest(JSON.parse(body.toString('utf8')), { promptCache, thinkingBudget });
     sent = Buffer.from(JSON.stringify(translated.body));
-    headers = { ...headers, 'content-length': String(sent.length),
-      ...(translated.betas.length > 0 ? { 'anthropic-beta': [headers['anthropic-beta'], ...translated.betas].join(',') } : {}) };
-    respond = upstreamResponse => onResponse(anthropicResponse(upstreamResponse, translated.declared, log),
-      { thinking: translated.thinking });
+    headers = {
+      ...headers,
+      'content-length': String(sent.length),
+      ...(translated.betas.length > 0
+        ? { 'anthropic-beta': [headers['anthropic-beta'], ...translated.betas].join(',') }
+        : {}),
+    };
+    respond = upstreamResponse =>
+      onResponse(anthropicResponse(upstreamResponse, translated.declared, log), { thinking: translated.thinking });
   }
-  const upstream = target.protocol.request({
-    hostname: target.hostname,
-    path: target.path,
-    method: 'POST',
-    headers,
-    timeout: timeoutMs,
-  }, respond);
+  const upstream = target.protocol.request(
+    {
+      hostname: target.hostname,
+      path: target.path,
+      method: 'POST',
+      headers,
+      timeout: timeoutMs,
+    },
+    respond,
+  );
   upstream.on('timeout', () => upstream.destroy(new Error('Upstream request timed out')));
   upstream.on('error', onError);
   upstream.end(sent);
@@ -207,15 +241,15 @@ export function openUpstream({
 export function parseUpstreamError(body) {
   try {
     const parsed = JSON.parse(body.toString('utf8'));
-    const messages = [parsed?.error?.message, parsed?.error?.metadata?.raw]
-      .filter(value => typeof value === 'string');
+    const messages = [parsed?.error?.message, parsed?.error?.metadata?.raw].filter(value => typeof value === 'string');
     const errorType = parsed?.error_type ?? parsed?.error?.type ?? null;
     return {
       errorCode: parsed?.error?.code ?? null,
       errorType,
       // OpenRouter's Responses API can report the overflow only in error_type.
-      contextOverflow: [parsed?.error?.code, errorType].includes('context_length_exceeded')
-        || messages.some(message => contextOverflowPattern.test(message)),
+      contextOverflow:
+        [parsed?.error?.code, errorType].includes('context_length_exceeded') ||
+        messages.some(message => contextOverflowPattern.test(message)),
     };
   } catch {
     return { errorCode: null, errorType: null, contextOverflow: false };
@@ -276,8 +310,9 @@ function tokenCounts(usage) {
   for (const [name, value] of Object.entries(usage)) {
     if (typeof value === 'number' && Number.isFinite(value)) counts[name] = value;
     else if (isObject(value)) {
-      const nested = Object.fromEntries(Object.entries(value)
-        .filter(([, item]) => typeof item === 'number' && Number.isFinite(item)));
+      const nested = Object.fromEntries(
+        Object.entries(value).filter(([, item]) => typeof item === 'number' && Number.isFinite(item)),
+      );
       if (Object.keys(nested).length > 0) counts[name] = nested;
     }
   }

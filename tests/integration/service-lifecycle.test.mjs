@@ -28,8 +28,9 @@ import {
 
 const helper = fileURLToPath(new URL('../../platform/unix/service-pids.sh', import.meta.url));
 const unixSkip = process.platform === 'win32' ? 'the Unix service helper needs bash' : false;
-const codexWorks = spawnSync('codex', ['--version'],
-  { encoding: 'utf8', shell: process.platform === 'win32', timeout: 30000 }).status === 0;
+const codexWorks =
+  spawnSync('codex', ['--version'], { encoding: 'utf8', shell: process.platform === 'win32', timeout: 30000 })
+    .status === 0;
 const lifecycleSkip = unixSkip || (codexWorks ? false : 'the Codex CLI is not installed');
 
 function scratchHome(t) {
@@ -42,11 +43,14 @@ test('fake supervisors resolve service PIDs without touching real services', { s
   const root = mkdtempSync(join(tmpdir(), 'router-fake-supervisor-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const bin = fakeSupervisorBin(root);
-  const run = script => spawnSync('bash', ['-c', `source "${helper}"; ${script}`], {
-    encoding: 'utf8',
-    env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}` },
-  });
-  const launchd = run('LAUNCHCTL_OUTPUT=\'\\tstate = running\\n\\tpid = 4242\\n\' PGREP_CHILDREN=\'4242:4243\' service_pids Darwin label unit');
+  const run = script =>
+    spawnSync('bash', ['-c', `source "${helper}"; ${script}`], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}` },
+    });
+  const launchd = run(
+    "LAUNCHCTL_OUTPUT='\\tstate = running\\n\\tpid = 4242\\n' PGREP_CHILDREN='4242:4243' service_pids Darwin label unit",
+  );
   assert.equal(launchd.status, 0, launchd.stderr);
   assert.equal(launchd.stdout, '4242,4243');
   const stopped = run('SYSTEMD_PID=0 service_pids Linux label unit');
@@ -61,31 +65,35 @@ test('the scratch guard refuses live configuration and the production port', () 
   assert.doesNotThrow(() => assertScratch(home, 18080));
 });
 
-test('no-service install, verify, and ephemeral health form one scratch lifecycle', { skip: lifecycleSkip }, async t => {
-  const codexHome = scratchHome(t);
-  mkdirSync(codexHome, { recursive: true });
+test(
+  'no-service install, verify, and ephemeral health form one scratch lifecycle',
+  { skip: lifecycleSkip },
+  async t => {
+    const codexHome = scratchHome(t);
+    mkdirSync(codexHome, { recursive: true });
 
-  const installed = installNoService(codexHome);
-  assert.equal(installed.status, 0, `install --no-service failed:\n${installed.stderr.slice(-3000)}`);
-  for (const file of installedFiles(codexHome)) {
-    assert.ok(existsSync(join(codexHome, file)), `missing installed file: ${file}`);
-  }
-  const verified = verifyNoService(codexHome);
-  assert.equal(verified.status, 0, `verify --no-service failed:\n${verified.stderr.slice(-3000)}`);
-  const router = verifyInstalledRouter(codexHome);
-  assert.equal(router.status, 0, `installed router differs:\n${router.stderr.slice(-2000)}`);
+    const installed = installNoService(codexHome);
+    assert.equal(installed.status, 0, `install --no-service failed:\n${installed.stderr.slice(-3000)}`);
+    for (const file of installedFiles(codexHome)) {
+      assert.ok(existsSync(join(codexHome, file)), `missing installed file: ${file}`);
+    }
+    const verified = verifyNoService(codexHome);
+    assert.equal(verified.status, 0, `verify --no-service failed:\n${verified.stderr.slice(-3000)}`);
+    const router = verifyInstalledRouter(codexHome);
+    assert.equal(router.status, 0, `installed router differs:\n${router.stderr.slice(-2000)}`);
 
-  const port = await freePort();
-  assert.notEqual(port, liveRouterPort);
-  const child = await startEphemeralRouter(codexHome, port);
-  try {
-    const health = checkOwnRouterHealth(codexHome, port, child);
-    assert.equal(health.status, 0, `ephemeral health check failed:\n${health.stderr.slice(-2000)}`);
-  } finally {
-    await stopRouter(child);
-  }
-  assert.ok(child.exitCode !== null, 'the ephemeral router must stop without touching real services');
-});
+    const port = await freePort();
+    assert.notEqual(port, liveRouterPort);
+    const child = await startEphemeralRouter(codexHome, port);
+    try {
+      const health = checkOwnRouterHealth(codexHome, port, child);
+      assert.equal(health.status, 0, `ephemeral health check failed:\n${health.stderr.slice(-2000)}`);
+    } finally {
+      await stopRouter(child);
+    }
+    assert.ok(child.exitCode !== null, 'the ephemeral router must stop without touching real services');
+  },
+);
 
 test('real service smoke stays a printed checklist', () => {
   const instructions = realSmokeInstructions();

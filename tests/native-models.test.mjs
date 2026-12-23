@@ -7,17 +7,23 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const run = (script, args) => spawnSync(process.execPath, [join(root, 'scripts', script), ...args], { encoding: 'utf8' });
+const run = (script, args) =>
+  spawnSync(process.execPath, [join(root, 'scripts', script), ...args], { encoding: 'utf8' });
 // A synthetic login: only the claims matter, the signature is never checked.
-const idToken = claims => ['{"alg":"none"}', JSON.stringify(claims), 'signature']
-  .map(part => Buffer.from(part).toString('base64url')).join('.');
-const planClaims = until => ({ 'https://api.openai.com/auth': { chatgpt_plan_type: 'plus', chatgpt_subscription_active_until: until } });
+const idToken = claims =>
+  ['{"alg":"none"}', JSON.stringify(claims), 'signature']
+    .map(part => Buffer.from(part).toString('base64url'))
+    .join('.');
+const planClaims = until => ({
+  'https://api.openai.com/auth': { chatgpt_plan_type: 'plus', chatgpt_subscription_active_until: until },
+});
 
 test('ChatGPT plan detection reads the login claims without printing tokens', t => {
   const home = mkdtempSync(join(tmpdir(), 'router-plan-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const status = auth => {
-    if (auth !== undefined) writeFileSync(join(home, 'auth.json'), typeof auth === 'string' ? auth : JSON.stringify(auth));
+    if (auth !== undefined)
+      writeFileSync(join(home, 'auth.json'), typeof auth === 'string' ? auth : JSON.stringify(auth));
     const result = run('chatgpt-plan.mjs', [home]);
     assert.equal(result.status, 0, result.stderr);
     assert.doesNotMatch(result.stdout, /signature|eyJ/);
@@ -36,14 +42,32 @@ test('ChatGPT plan detection reads the login claims without printing tokens', t 
 test('catalog builds can hide native models from the picker and keep catalog entries listed', t => {
   const directory = mkdtempSync(join(tmpdir(), 'router-native-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
-  writeFileSync(join(directory, 'bundled.json'), JSON.stringify({ models: [
-    { slug: 'gpt-6-astra', visibility: 'list' }, { slug: 'codex-auto-review', visibility: 'hide' },
-  ] }));
-  const build = mode => run('build-catalog.mjs', ['--bundled', join(directory, 'bundled.json'),
-    '--catalog-dir', join(root, 'catalog'), ...(mode ? ['--native-models', mode] : []),
-    '--output', join(directory, 'models.json')]);
-  const visibility = () => Object.fromEntries(JSON.parse(readFileSync(join(directory, 'models.json'), 'utf8')).models
-    .map(model => [model.slug, model.visibility]));
+  writeFileSync(
+    join(directory, 'bundled.json'),
+    JSON.stringify({
+      models: [
+        { slug: 'gpt-6-astra', visibility: 'list' },
+        { slug: 'codex-auto-review', visibility: 'hide' },
+      ],
+    }),
+  );
+  const build = mode =>
+    run('build-catalog.mjs', [
+      '--bundled',
+      join(directory, 'bundled.json'),
+      '--catalog-dir',
+      join(root, 'catalog'),
+      ...(mode ? ['--native-models', mode] : []),
+      '--output',
+      join(directory, 'models.json'),
+    ]);
+  const visibility = () =>
+    Object.fromEntries(
+      JSON.parse(readFileSync(join(directory, 'models.json'), 'utf8')).models.map(model => [
+        model.slug,
+        model.visibility,
+      ]),
+    );
 
   assert.equal(build('hide').status, 0);
   const hidden = visibility();

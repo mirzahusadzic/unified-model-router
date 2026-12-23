@@ -34,7 +34,8 @@ export const anthropicMaxTokensLimit = 128000;
 const anthropicThinkingPrefix = 'codex-router-anthropic-thinking:v1:';
 const claudeEfforts = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
 // Claude has no `none` or `minimal`; they become `low`.
-export const claudeEffort = effort => (claudeEfforts.has(effort) ? effort : ['none', 'minimal'].includes(effort) ? 'low' : null);
+export const claudeEffort = effort =>
+  claudeEfforts.has(effort) ? effort : ['none', 'minimal'].includes(effort) ? 'low' : null;
 // The Claude models whose `none` turns thinking off, with thinking
 // `between_tools`. Anthropic's API takes it only from them, at effort `high`
 // or below, with no other thinking field and no per-message effort. Sonnet
@@ -44,8 +45,11 @@ export const thinkingOffModels = new Set(['claude-sonnet-5-5']);
 export const turnsThinkingOff = (model, effort) => effort === 'none' && thinkingOffModels.has(model);
 
 export function isAnthropicThinking(item) {
-  return item?.type === 'reasoning' && typeof item.encrypted_content === 'string'
-    && item.encrypted_content.startsWith(anthropicThinkingPrefix);
+  return (
+    item?.type === 'reasoning' &&
+    typeof item.encrypted_content === 'string' &&
+    item.encrypted_content.startsWith(anthropicThinkingPrefix)
+  );
 }
 
 function encodeAnthropicThinking(block) {
@@ -54,12 +58,14 @@ function encodeAnthropicThinking(block) {
 
 function decodeAnthropicThinking(item) {
   try {
-    const block = JSON.parse(Buffer.from(item.encrypted_content.slice(anthropicThinkingPrefix.length), 'base64url')
-      .toString('utf8'));
+    const block = JSON.parse(
+      Buffer.from(item.encrypted_content.slice(anthropicThinkingPrefix.length), 'base64url').toString('utf8'),
+    );
     if (block?.type === 'thinking' && typeof block.thinking === 'string' && typeof block.signature === 'string') {
       return { type: 'thinking', thinking: block.thinking, signature: block.signature };
     }
-    if (block?.type === 'redacted_thinking' && typeof block.data === 'string') return { type: 'redacted_thinking', data: block.data };
+    if (block?.type === 'redacted_thinking' && typeof block.data === 'string')
+      return { type: 'redacted_thinking', data: block.data };
   } catch {
     // An unreadable block is left out.
   }
@@ -75,14 +81,19 @@ function decodeAnthropicThinking(item) {
 // namespace as none.
 const toolNamespace = namespace => (namespace && namespace !== 'functions' ? namespace : undefined);
 
-const topLevelToolNames = tools => new Set((Array.isArray(tools) ? tools : [])
-  .filter(tool => tool?.type !== 'namespace' && typeof tool?.name === 'string').map(tool => tool.name));
+const topLevelToolNames = tools =>
+  new Set(
+    (Array.isArray(tools) ? tools : [])
+      .filter(tool => tool?.type !== 'namespace' && typeof tool?.name === 'string')
+      .map(tool => tool.name),
+  );
 
 function claudeToolName(name, namespace, topLevel) {
   const grouped = Boolean(toolNamespace(namespace));
   const joined = grouped ? `${namespace}__${name}` : String(name);
   const safe = joined.replace(/[^a-zA-Z0-9_-]/g, '_');
-  return safe === joined && safe.length <= 64 && !(grouped && topLevel.has(joined)) ? safe
+  return safe === joined && safe.length <= 64 && !(grouped && topLevel.has(joined))
+    ? safe
     : `${safe.slice(0, 55)}_${createHash('sha256').update(joined).digest('hex').slice(0, 8)}`;
 }
 
@@ -100,7 +111,8 @@ function claudeImage(part) {
   const url = typeof part.image_url === 'string' ? part.image_url : part.image_url?.url;
   if (typeof url !== 'string') return null;
   const data = url.match(/^data:([^;,]+);base64,(.*)$/s);
-  if (data && !claudeImageTypes.has(data[1])) return { type: 'text', text: `[image omitted: Claude does not read ${data[1]}]` };
+  if (data && !claudeImageTypes.has(data[1]))
+    return { type: 'text', text: `[image omitted: Claude does not read ${data[1]}]` };
   if (data) return { type: 'image', source: { type: 'base64', media_type: data[1], data: data[2] } };
   return /^https?:\/\//.test(url) ? { type: 'image', source: { type: 'url', url } } : null;
 }
@@ -122,7 +134,11 @@ function claudeContent(content) {
 function claudeToolResult(callId, output) {
   const value = isObject(output) && typeof output.content === 'string' ? output.content : output;
   const content = typeof value === 'string' ? value : claudeContent(value);
-  return { type: 'tool_result', tool_use_id: claudeCallId(callId), content: content.length > 0 ? content : '(no output)' };
+  return {
+    type: 'tool_result',
+    tool_use_id: claudeCallId(callId),
+    content: content.length > 0 ? content : '(no output)',
+  };
 }
 
 function claudeCallInput(text) {
@@ -144,19 +160,28 @@ function claudeTools(tools) {
     if (declared.has(name)) return;
     const custom = tool.type === 'custom';
     declared.set(name, { name: tool.name, namespace, custom });
-    const grammar = custom && typeof tool.format?.definition === 'string'
-      ? `\n\nThe input follows this ${tool.format.syntax ?? ''} grammar:\n${tool.format.definition}` : '';
+    const grammar =
+      custom && typeof tool.format?.definition === 'string'
+        ? `\n\nThe input follows this ${tool.format.syntax ?? ''} grammar:\n${tool.format.definition}`
+        : '';
     const description = `${tool.description ?? ''}${grammar}`;
     definitions.push({
       name,
       ...(description ? { description } : {}),
       input_schema: custom
-        ? { type: 'object', properties: { input: { type: 'string', description: 'The complete input.' } }, required: ['input'] }
-        : isObject(tool.parameters) ? tool.parameters : { type: 'object', properties: {} },
+        ? {
+            type: 'object',
+            properties: { input: { type: 'string', description: 'The complete input.' } },
+            required: ['input'],
+          }
+        : isObject(tool.parameters)
+          ? tool.parameters
+          : { type: 'object', properties: {} },
     });
   };
   for (const tool of Array.isArray(tools) ? tools : []) {
-    if (tool?.type === 'namespace' && Array.isArray(tool.tools)) for (const member of tool.tools) declare(member, toolNamespace(tool.name));
+    if (tool?.type === 'namespace' && Array.isArray(tool.tools))
+      for (const member of tool.tools) declare(member, toolNamespace(tool.name));
     else declare(tool);
   }
   return { declared, definitions };
@@ -171,16 +196,25 @@ function claudeTools(tools) {
 // turn, and its results follow in the next user turn. A call Codex never
 // answered is left out, as is an output without its call.
 function claudeMessages(request) {
-  const system = typeof request.instructions === 'string' && request.instructions
-    ? [{ type: 'text', text: request.instructions }] : [];
-  const input = typeof request.input === 'string' ? [{ role: 'user', content: request.input }]
-    : Array.isArray(request.input) ? request.input : [];
+  const system =
+    typeof request.instructions === 'string' && request.instructions
+      ? [{ type: 'text', text: request.instructions }]
+      : [];
+  const input =
+    typeof request.input === 'string'
+      ? [{ role: 'user', content: request.input }]
+      : Array.isArray(request.input)
+        ? request.input
+        : [];
   const topLevel = topLevelToolNames(request.tools);
   // The first output for a call stands: a later duplicate would rewrite a turn Claude already saw.
   const outputs = new Map();
   for (const item of input) {
-    if (['function_call_output', 'custom_tool_call_output'].includes(item?.type) && typeof item.call_id === 'string'
-        && !outputs.has(item.call_id)) {
+    if (
+      ['function_call_output', 'custom_tool_call_output'].includes(item?.type) &&
+      typeof item.call_id === 'string' &&
+      !outputs.has(item.call_id)
+    ) {
       outputs.set(item.call_id, item.output);
     }
   }
@@ -205,12 +239,16 @@ function claudeMessages(request) {
     if (!turn) return;
     const answered = [...turn.calls].filter(callId => outputs.has(callId));
     const answeredIds = new Set(answered);
-    const content = turn.content.filter(block => block.type !== 'tool_use' || answeredIds.has(block.callId))
+    const content = turn.content
+      .filter(block => block.type !== 'tool_use' || answeredIds.has(block.callId))
       .map(({ callId, ...block }) => block);
     // A turn of thinking alone has nothing to reply to.
     if (content.some(block => !['thinking', 'redacted_thinking'].includes(block.type))) {
       append('assistant', content);
-      append('user', answered.map(callId => claudeToolResult(callId, outputs.get(callId))));
+      append(
+        'user',
+        answered.map(callId => claudeToolResult(callId, outputs.get(callId))),
+      );
     }
     turn = null;
   };
@@ -252,8 +290,12 @@ function claudeMessages(request) {
         openTurn();
         turn.content.push(block);
       }
-    } else if (['function_call', 'custom_tool_call'].includes(type) && typeof item.call_id === 'string' && item.call_id
-        && !calls.has(item.call_id)) {
+    } else if (
+      ['function_call', 'custom_tool_call'].includes(type) &&
+      typeof item.call_id === 'string' &&
+      item.call_id &&
+      !calls.has(item.call_id)
+    ) {
       calls.add(item.call_id);
       openTurn();
       turn.calls.add(item.call_id);
@@ -269,8 +311,10 @@ function claudeMessages(request) {
   closeTurn();
   flushDeveloper();
   // The conversation must open with a user turn, and these models reject one that ends with Claude's.
-  if (messages[0]?.role !== 'user') messages.unshift({ role: 'user', content: [{ type: 'text', text: '(The conversation continues.)' }] });
-  if (messages.at(-1)?.role === 'assistant') messages.push({ role: 'user', content: [{ type: 'text', text: '(Continue.)' }] });
+  if (messages[0]?.role !== 'user')
+    messages.unshift({ role: 'user', content: [{ type: 'text', text: '(The conversation continues.)' }] });
+  if (messages.at(-1)?.role === 'assistant')
+    messages.push({ role: 'user', content: [{ type: 'text', text: '(Continue.)' }] });
   return { system, messages };
 }
 
@@ -290,7 +334,8 @@ export function hasSystemPrompt(request) {
 // limit, or the default.
 export function messagesMaxTokens(request) {
   return Number.isInteger(request.max_output_tokens) && request.max_output_tokens > 0
-    ? Math.min(request.max_output_tokens, anthropicMaxTokensLimit) : anthropicMaxTokens;
+    ? Math.min(request.max_output_tokens, anthropicMaxTokensLimit)
+    : anthropicMaxTokens;
 }
 
 // promptCache is the caller's X-Codex-Router-Prompt-Cache: "instructions" puts
@@ -307,12 +352,17 @@ export function messagesRequest(request, { promptCache = null, thinkingBudget = 
     system[system.length - 1] = { ...system.at(-1), cache_control: { type: 'ephemeral' } };
   }
   // How Claude thinks: within the caller's budget, not at all, or adaptively.
-  const thinking = thinkingBudget ? 'budget' : turnsThinkingOff(request.model, request.reasoning?.effort) ? 'off' : 'adaptive';
+  const thinking = thinkingBudget
+    ? 'budget'
+    : turnsThinkingOff(request.model, request.reasoning?.effort)
+      ? 'off'
+      : 'adaptive';
   const effort = thinkingBudget ? null : claudeEffort(request.reasoning?.effort);
   const outputConfig = {
     ...(effort ? { effort } : {}),
     ...(request.text?.format?.type === 'json_schema' && isObject(request.text.format.schema)
-      ? { format: { type: 'json_schema', schema: request.text.format.schema } } : {}),
+      ? { format: { type: 'json_schema', schema: request.text.format.schema } }
+      : {}),
   };
   return {
     declared,
@@ -324,18 +374,29 @@ export function messagesRequest(request, { promptCache = null, thinkingBudget = 
       stream: true,
       ...(system.length > 0 ? { system } : {}),
       messages,
-      ...(definitions.length > 0 ? {
-        tools: definitions,
-        // Claude models from 5.5 reject a forced tool choice, so `required` asks without forcing.
-        tool_choice: request.tool_choice === 'none' ? { type: 'none' }
-          : { type: 'auto', ...(request.parallel_tool_calls === false ? { disable_parallel_tool_use: true } : {}) },
-      } : {}),
-      thinking: thinking === 'budget' ? { type: 'enabled', budget_tokens: thinkingBudget }
-        : thinking === 'off' ? { type: 'between_tools' } : {
-        type: 'adaptive',
-        display: request.reasoning?.summary === 'none' ? 'omitted' : 'summarized',
-        block_binding: { prefix_mismatch_behavior: 'drop_block' },
-      },
+      ...(definitions.length > 0
+        ? {
+            tools: definitions,
+            // Claude models from 5.5 reject a forced tool choice, so `required` asks without forcing.
+            tool_choice:
+              request.tool_choice === 'none'
+                ? { type: 'none' }
+                : {
+                    type: 'auto',
+                    ...(request.parallel_tool_calls === false ? { disable_parallel_tool_use: true } : {}),
+                  },
+          }
+        : {}),
+      thinking:
+        thinking === 'budget'
+          ? { type: 'enabled', budget_tokens: thinkingBudget }
+          : thinking === 'off'
+            ? { type: 'between_tools' }
+            : {
+                type: 'adaptive',
+                display: request.reasoning?.summary === 'none' ? 'omitted' : 'summarized',
+                block_binding: { prefix_mismatch_behavior: 'drop_block' },
+              },
       ...(Object.keys(outputConfig).length > 0 ? { output_config: outputConfig } : {}),
       // Codex resends the whole thread each step; the breakpoint moves with it.
       ...(promptCache ? {} : { cache_control: { type: 'ephemeral' } }),
@@ -357,7 +418,8 @@ function responsesUsage(usage) {
     input_tokens_details: { cached_tokens: cached, cache_write_tokens: written },
     output_tokens: output,
     ...(typeof usage.thinking_tokens === 'number' && Number.isFinite(usage.thinking_tokens)
-      ? { output_tokens_details: { reasoning_tokens: usage.thinking_tokens } } : {}),
+      ? { output_tokens_details: { reasoning_tokens: usage.thinking_tokens } }
+      : {}),
     total_tokens: input + output,
   };
 }
@@ -400,36 +462,59 @@ function anthropicResponseStream({ declared, log }) {
     if (!isObject(value)) return;
     for (const [name, count] of Object.entries(value)) if (typeof count === 'number') usage[name] = count;
     // Only the final message_delta reports them.
-    if (typeof value.output_tokens_details?.thinking_tokens === 'number') usage.thinking_tokens = value.output_tokens_details.thinking_tokens;
+    if (typeof value.output_tokens_details?.thinking_tokens === 'number')
+      usage.thinking_tokens = value.output_tokens_details.thinking_tokens;
   };
 
   const start = (index, block) => {
     const itemId = kind => `${kind}_${response.id.slice('resp_'.length)}_${index}`;
     const state = { outputIndex: output.length + blocks.size, text: '', json: '', signature: '' };
     if (block?.type === 'text') {
-      Object.assign(state, { kind: 'text', item: { type: 'message', id: itemId('msg'), role: 'assistant', status: 'in_progress', content: [] } });
+      Object.assign(state, {
+        kind: 'text',
+        item: { type: 'message', id: itemId('msg'), role: 'assistant', status: 'in_progress', content: [] },
+      });
     } else if (block?.type === 'thinking' || block?.type === 'redacted_thinking') {
-      Object.assign(state, { kind: 'thinking', item: { type: 'reasoning', id: itemId('rs'), summary: [] }, data: block.data,
-        signature: block.signature ?? '' });
+      Object.assign(state, {
+        kind: 'thinking',
+        item: { type: 'reasoning', id: itemId('rs'), summary: [] },
+        data: block.data,
+        signature: block.signature ?? '',
+      });
     } else if (block?.type === 'tool_use') {
       const tool = declared.get(block.name) ?? { name: block.name };
       state.kind = tool.custom ? 'custom' : 'call';
       // The input normally streams as JSON deltas; a start block that already carries it is kept.
-      state.startInput = isObject(block.input) && Object.keys(block.input).length > 0 ? JSON.stringify(block.input) : '';
+      state.startInput =
+        isObject(block.input) && Object.keys(block.input).length > 0 ? JSON.stringify(block.input) : '';
       // Codex dispatches a grouped tool by its namespace and name.
       const namespace = tool.namespace ? { namespace: tool.namespace } : {};
       state.item = tool.custom
         ? { type: 'custom_tool_call', id: itemId('ctc'), call_id: block.id, name: tool.name, ...namespace, input: '' }
-        : { type: 'function_call', id: itemId('fc'), call_id: block.id, name: tool.name, ...namespace, arguments: '', status: 'in_progress' };
+        : {
+            type: 'function_call',
+            id: itemId('fc'),
+            call_id: block.id,
+            name: tool.name,
+            ...namespace,
+            arguments: '',
+            status: 'in_progress',
+          };
     } else return;
     blocks.set(index, state);
     emit({ type: 'response.output_item.added', output_index: state.outputIndex, item: state.item });
     if (state.kind === 'text') {
-      emit({ type: 'response.content_part.added', item_id: state.item.id, output_index: state.outputIndex, content_index: 0,
-        part: { type: 'output_text', text: '', annotations: [] } });
+      emit({
+        type: 'response.content_part.added',
+        item_id: state.item.id,
+        output_index: state.outputIndex,
+        content_index: 0,
+        part: { type: 'output_text', text: '', annotations: [] },
+      });
     }
     if (typeof block.text === 'string' && block.text) delta(index, { type: 'text_delta', text: block.text });
-    if (typeof block.thinking === 'string' && block.thinking) delta(index, { type: 'thinking_delta', thinking: block.thinking });
+    if (typeof block.thinking === 'string' && block.thinking)
+      delta(index, { type: 'thinking_delta', thinking: block.thinking });
   };
 
   const delta = (index, change) => {
@@ -441,15 +526,26 @@ function anthropicResponseStream({ declared, log }) {
       emit({ type: 'response.output_text.delta', ...ids, content_index: 0, delta: change.text });
     } else if (change?.type === 'thinking_delta' && state.kind === 'thinking' && typeof change.thinking === 'string') {
       if (!state.text && change.thinking) {
-        emit({ type: 'response.reasoning_summary_part.added', ...ids, summary_index: 0, part: { type: 'summary_text', text: '' } });
+        emit({
+          type: 'response.reasoning_summary_part.added',
+          ...ids,
+          summary_index: 0,
+          part: { type: 'summary_text', text: '' },
+        });
       }
       state.text += change.thinking;
-      if (change.thinking) emit({ type: 'response.reasoning_summary_text.delta', ...ids, summary_index: 0, delta: change.thinking });
-    } else if (change?.type === 'signature_delta' && state.kind === 'thinking' && typeof change.signature === 'string') {
+      if (change.thinking)
+        emit({ type: 'response.reasoning_summary_text.delta', ...ids, summary_index: 0, delta: change.thinking });
+    } else if (
+      change?.type === 'signature_delta' &&
+      state.kind === 'thinking' &&
+      typeof change.signature === 'string'
+    ) {
       state.signature += change.signature;
     } else if (change?.type === 'input_json_delta' && typeof change.partial_json === 'string') {
       state.json += change.partial_json;
-      if (state.kind === 'call' && change.partial_json) emit({ type: 'response.function_call_arguments.delta', ...ids, delta: change.partial_json });
+      if (state.kind === 'call' && change.partial_json)
+        emit({ type: 'response.function_call_arguments.delta', ...ids, delta: change.partial_json });
     }
   };
 
@@ -467,13 +563,25 @@ function anthropicResponseStream({ declared, log }) {
     } else if (state.kind === 'thinking') {
       if (state.text) {
         emit({ type: 'response.reasoning_summary_text.done', ...ids, summary_index: 0, text: state.text });
-        emit({ type: 'response.reasoning_summary_part.done', ...ids, summary_index: 0, part: { type: 'summary_text', text: state.text } });
+        emit({
+          type: 'response.reasoning_summary_part.done',
+          ...ids,
+          summary_index: 0,
+          part: { type: 'summary_text', text: state.text },
+        });
       }
       // A block without its signature could not be sent back, so it is not kept.
-      const block = state.data !== undefined ? { type: 'redacted_thinking', data: state.data }
-        : state.signature ? { type: 'thinking', thinking: state.text, signature: state.signature } : null;
-      item = { ...state.item, summary: state.text ? [{ type: 'summary_text', text: state.text }] : [],
-        ...(block ? { encrypted_content: encodeAnthropicThinking(block) } : {}) };
+      const block =
+        state.data !== undefined
+          ? { type: 'redacted_thinking', data: state.data }
+          : state.signature
+            ? { type: 'thinking', thinking: state.text, signature: state.signature }
+            : null;
+      item = {
+        ...state.item,
+        summary: state.text ? [{ type: 'summary_text', text: state.text }] : [],
+        ...(block ? { encrypted_content: encodeAnthropicThinking(block) } : {}),
+      };
     } else if (state.kind === 'call') {
       const text = state.json || state.startInput || '{}';
       emit({ type: 'response.function_call_arguments.done', ...ids, arguments: text });
@@ -492,23 +600,55 @@ function anthropicResponseStream({ declared, log }) {
     const final = { ...response, output: items, usage: responsesUsage(usage) };
     if (stopReason === 'refusal') {
       const category = typeof stopDetails?.category === 'string' ? ` (${stopDetails.category})` : '';
-      const message = { type: 'message', id: `msg_${response.id.slice('resp_'.length)}_refusal`, role: 'assistant', status: 'completed',
-        content: [{ type: 'output_text', annotations: [], text: `[router note] Claude declined to continue this request${category}.` }] };
+      const message = {
+        type: 'message',
+        id: `msg_${response.id.slice('resp_'.length)}_refusal`,
+        role: 'assistant',
+        status: 'completed',
+        content: [
+          {
+            type: 'output_text',
+            annotations: [],
+            text: `[router note] Claude declined to continue this request${category}.`,
+          },
+        ],
+      };
       emit({ type: 'response.output_item.added', output_index: items.length, item: message });
       emit({ type: 'response.output_item.done', output_index: items.length, item: message });
       items.push(message);
     }
-    log('info', 'anthropic.stop', { stopReason, ...(stopReason === 'refusal' ? { category: stopDetails?.category ?? null } : {}) });
+    log('info', 'anthropic.stop', {
+      stopReason,
+      ...(stopReason === 'refusal' ? { category: stopDetails?.category ?? null } : {}),
+    });
     if (stopReason === 'model_context_window_exceeded') {
-      emit({ type: 'response.failed', response: { ...final, status: 'failed',
-        error: { code: 'context_length_exceeded', message: 'The conversation exceeds the model context window.' } } });
+      emit({
+        type: 'response.failed',
+        response: {
+          ...final,
+          status: 'failed',
+          error: { code: 'context_length_exceeded', message: 'The conversation exceeds the model context window.' },
+        },
+      });
     } else if (stopReason === 'schema_enforcement_failed') {
       // Claude 5.6 ends this way when its output never matched the caller's schema: what arrived may be cut
       // short, so the response fails, and the same request sent again can succeed.
-      emit({ type: 'response.failed', response: { ...final, status: 'failed',
-        error: { code: 'schema_enforcement_failed', message: 'Claude\'s output did not match the requested schema. Discard it, and send the request again.' } } });
+      emit({
+        type: 'response.failed',
+        response: {
+          ...final,
+          status: 'failed',
+          error: {
+            code: 'schema_enforcement_failed',
+            message: "Claude's output did not match the requested schema. Discard it, and send the request again.",
+          },
+        },
+      });
     } else if (stopReason === 'max_tokens') {
-      emit({ type: 'response.incomplete', response: { ...final, status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } } });
+      emit({
+        type: 'response.incomplete',
+        response: { ...final, status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } },
+      });
     } else {
       emit({ type: 'response.completed', response: { ...final, status: 'completed' } });
     }
@@ -520,18 +660,32 @@ function anthropicResponseStream({ declared, log }) {
     if (!response) begin(null);
     const code = responsesErrorCode(error);
     log('error', 'anthropic.stream_error', { errorType: typeof error?.type === 'string' ? error.type : null, code });
-    emit({ type: 'response.failed', response: { ...response, status: 'failed', output: output.filter(Boolean),
-      usage: responsesUsage(usage), error: { code, message: typeof error?.message === 'string' ? error.message : 'Claude stopped with an error.' } } });
+    emit({
+      type: 'response.failed',
+      response: {
+        ...response,
+        status: 'failed',
+        output: output.filter(Boolean),
+        usage: responsesUsage(usage),
+        error: { code, message: typeof error?.message === 'string' ? error.message : 'Claude stopped with an error.' },
+      },
+    });
   };
 
   const handle = event => {
     if (event?.type === 'message_start') {
       begin(event.message);
       addUsage(event.message?.usage);
-      const transformations = Array.isArray(event.message?.input_transformations) ? event.message.input_transformations : [];
+      const transformations = Array.isArray(event.message?.input_transformations)
+        ? event.message.input_transformations
+        : [];
       if (transformations.length > 0) {
-        log('info', 'anthropic.thinking_dropped', { blocks: transformations.length,
-          reasons: [...new Set(transformations.map(entry => entry?.reason).filter(reason => typeof reason === 'string'))] });
+        log('info', 'anthropic.thinking_dropped', {
+          blocks: transformations.length,
+          reasons: [
+            ...new Set(transformations.map(entry => entry?.reason).filter(reason => typeof reason === 'string')),
+          ],
+        });
       }
       emit({ type: 'response.created', response: { ...response, status: 'in_progress', output: [] } });
     } else if (event?.type === 'error') fail(event.error);
@@ -556,7 +710,11 @@ function anthropicResponseStream({ declared, log }) {
       return;
     }
     for (const block of events) {
-      const data = block.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
+      const data = block
+        .split(/\r?\n/)
+        .filter(line => line.startsWith('data:'))
+        .map(line => line.slice(5).trimStart())
+        .join('\n');
       if (!data) continue;
       try {
         handle(JSON.parse(data));
@@ -581,7 +739,10 @@ function anthropicResponseStream({ declared, log }) {
 
 // A successful Claude stream is translated; anything else, such as an error, passes through as sent.
 export function anthropicResponse(upstreamResponse, declared, log) {
-  if (upstreamResponse.statusCode !== 200 || !/^text\/event-stream/i.test(upstreamResponse.headers?.['content-type'] || '')) {
+  if (
+    upstreamResponse.statusCode !== 200 ||
+    !/^text\/event-stream/i.test(upstreamResponse.headers?.['content-type'] || '')
+  ) {
     return upstreamResponse;
   }
   const events = anthropicResponseStream({ declared, log });
@@ -602,7 +763,8 @@ export function anthropicRefusal(status, body) {
   }
   const type = typeof error?.type === 'string' && error.type !== '' ? error.type : null;
   if ([401, 402, 403, 404].includes(status)) return type ?? `http_${status}`;
-  if (status === 429 && error?.details?.error_code === 'enforced_spend_limit_reached') return 'enforced_spend_limit_reached';
+  if (status === 429 && error?.details?.error_code === 'enforced_spend_limit_reached')
+    return 'enforced_spend_limit_reached';
   if (status === 400 && /credit balance|usage limits/i.test(String(error?.message ?? ''))) return 'billing';
   return null;
 }

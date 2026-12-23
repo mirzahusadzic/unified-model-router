@@ -7,46 +7,90 @@ import { fileURLToPath } from 'node:url';
 import { thinkingOffModels } from './anthropic.mjs';
 import { isObject, routerRevision as sourceRevision } from './common.mjs';
 import { envFile, host, logEvent, modelCatalogFile, port, rejectedRequestDir, routerToken } from './config.mjs';
-import { holdAnthropicRoute, holdOpenaiRoute, isolationRecords, recordClaudeRoute, recordOpenaiRoute, trainingDeclaration, trainingDeclarations } from './sessions.mjs';
+import {
+  holdAnthropicRoute,
+  holdOpenaiRoute,
+  isolationRecords,
+  recordClaudeRoute,
+  recordOpenaiRoute,
+  trainingDeclaration,
+  trainingDeclarations,
+} from './sessions.mjs';
 import { evidenceModes, maxEvidenceBytes, serveEvidence } from './evidence.mjs';
 import { costStream } from './openai-pricing.mjs';
 import { judgeRefusal, judgesStatus, refusesModelAlone, streamedRefusal } from './refusals.mjs';
 import { callerInstructions, chooseRoute, dataPolicies, fallbackPolicies, promptCacheModes } from './routing.mjs';
 import { generationReport, reportValues, servedByStream } from './served-by.mjs';
-import { contextOverflowMessage, effectiveAnthropicKey, effectiveOpenaiKey, effectiveOpenrouterKey, openUpstream, openrouterTarget, parseUpstreamError, readUpstreamBody, routeFor, upstreamHeaders, upstreamModelFor, upstreamTrace, usageLogging, usageTap } from './upstream.mjs';
+import {
+  contextOverflowMessage,
+  effectiveAnthropicKey,
+  effectiveOpenaiKey,
+  effectiveOpenrouterKey,
+  openUpstream,
+  openrouterTarget,
+  parseUpstreamError,
+  readUpstreamBody,
+  routeFor,
+  upstreamHeaders,
+  upstreamModelFor,
+  upstreamTrace,
+  usageLogging,
+  usageTap,
+} from './upstream.mjs';
 import { openRouterStream, runWebSearch, webSearchEffort } from './web-search.mjs';
 import { adaptForUpstream, prepareOpenRouterRecovery } from './adapt.mjs';
 
 const maxBodyBytes = 64 * 1024 * 1024;
 const routerRevision = sourceRevision(fileURLToPath(import.meta.url));
 
-const openrouterRejectedDiagnostic = '[router diagnostic] OpenRouter rejected this step. The thread is intact; retry or start a new thread.';
-const anthropicRejectedDiagnostic = '[router diagnostic] Anthropic rejected this step. The thread is intact; retry or start a new thread.';
+const openrouterRejectedDiagnostic =
+  '[router diagnostic] OpenRouter rejected this step. The thread is intact; retry or start a new thread.';
+const anthropicRejectedDiagnostic =
+  '[router diagnostic] Anthropic rejected this step. The thread is intact; retry or start a new thread.';
 
 function isAuthenticated(headers) {
   const supplied = headers['x-codex-router-token'];
-  return typeof supplied === 'string'
-    && Buffer.byteLength(supplied) === Buffer.byteLength(routerToken)
-    && timingSafeEqual(Buffer.from(supplied), Buffer.from(routerToken));
+  return (
+    typeof supplied === 'string' &&
+    Buffer.byteLength(supplied) === Buffer.byteLength(routerToken) &&
+    timingSafeEqual(Buffer.from(supplied), Buffer.from(routerToken))
+  );
 }
 
 function validRequest(body) {
-  return isObject(body)
+  return (
+    isObject(body) &&
     // Model names are short slugs; the bound keeps session records small.
-    && typeof body.model === 'string' && body.model.trim().length > 0 && body.model.length <= 256
-    && (body.input == null || typeof body.input === 'string' || Array.isArray(body.input))
-    && (body.reasoning == null || (isObject(body.reasoning)
-      && (body.reasoning.effort == null || typeof body.reasoning.effort === 'string')))
+    typeof body.model === 'string' &&
+    body.model.trim().length > 0 &&
+    body.model.length <= 256 &&
+    (body.input == null || typeof body.input === 'string' || Array.isArray(body.input)) &&
+    (body.reasoning == null ||
+      (isObject(body.reasoning) && (body.reasoning.effort == null || typeof body.reasoning.effort === 'string'))) &&
     // OpenRouter's `provider` settings, when sent, are an object.
-    && (body.provider === undefined || isObject(body.provider))
-    && (body.text == null || (isObject(body.text)
-      && (body.text.format == null || (isObject(body.text.format)
-        && (body.text.format.type == null || typeof body.text.format.type === 'string')))));
+    (body.provider === undefined || isObject(body.provider)) &&
+    (body.text == null ||
+      (isObject(body.text) &&
+        (body.text.format == null ||
+          (isObject(body.text.format) &&
+            (body.text.format.type == null || typeof body.text.format.type === 'string')))))
+  );
 }
 
 function responseHeaders(headers) {
   const result = { ...headers };
-  for (const name of ['connection', 'transfer-encoding', 'content-length', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'upgrade', 'set-cookie']) {
+  for (const name of [
+    'connection',
+    'transfer-encoding',
+    'content-length',
+    'keep-alive',
+    'proxy-authenticate',
+    'proxy-authorization',
+    'te',
+    'trailer',
+    'upgrade',
+    'set-cookie',
+  ]) {
     delete result[name];
   }
   return result;
@@ -73,16 +117,16 @@ export function captureDirectoryAllowed(directory, routerDirectory, platform = p
   return resolve(directory).toLowerCase() === resolve(routerDirectory).toLowerCase();
 }
 
-export function captureRejectedRequest({
-  requestId, attempt, requestBody, responseBody,
-}, overrides = {}) {
+export function captureRejectedRequest({ requestId, attempt, requestBody, responseBody }, overrides = {}) {
   const directory = overrides.directory ?? rejectedRequestDir;
   const routerDirectory = overrides.routerDirectory ?? dirname(envFile);
   const platform = overrides.platform ?? process.platform;
   if (!directory) return null;
   if (!captureDirectoryAllowed(directory, routerDirectory, platform)) {
     logEvent('error', 'openrouter.rejection_capture_refused', {
-      requestId, attempt, reason: 'not_private_router_directory',
+      requestId,
+      attempt,
+      reason: 'not_private_router_directory',
     });
     return null;
   }
@@ -128,7 +172,12 @@ function sendSyntheticResponse(response, requestId, diagnostic, finalEvents) {
   response.end();
 }
 
-function sendResponsesDiagnostic(response, requestId, text = openrouterRejectedDiagnostic, diagnostic = 'openrouter-request-rejected') {
+function sendResponsesDiagnostic(
+  response,
+  requestId,
+  text = openrouterRejectedDiagnostic,
+  diagnostic = 'openrouter-request-rejected',
+) {
   // Omit usage so Codex keeps its last real token accounting.
   sendSyntheticResponse(response, requestId, diagnostic, responseId => [
     {
@@ -187,8 +236,11 @@ function modelList() {
       object: 'list',
       data: (catalog.models || []).map(model => {
         const { provider } = routeFor(model.slug);
-        return { id: model.slug, object: 'model',
-          training: trainingDeclaration(model.slug, provider, upstreamModelFor(model.slug, provider)) };
+        return {
+          id: model.slug,
+          object: 'model',
+          training: trainingDeclaration(model.slug, provider, upstreamModelFor(model.slug, provider)),
+        };
       }),
     };
   } catch {
@@ -208,7 +260,8 @@ const server = http.createServer((request, response) => {
   };
   // Codex 0.163 sends `session-id`; earlier versions sent `session_id`.
   const suppliedSessionId = request.headers['session-id'] ?? request.headers.session_id;
-  if (typeof suppliedSessionId === 'string' && suppliedSessionId.length <= 256) requestInfo.sessionId = suppliedSessionId;
+  if (typeof suppliedSessionId === 'string' && suppliedSessionId.length <= 256)
+    requestInfo.sessionId = suppliedSessionId;
   // Codex 0.163 sends `thread-id`; earlier versions sent `conversation_id`.
   const suppliedThreadId = request.headers['thread-id'] ?? request.headers.conversation_id;
   const threadId = typeof suppliedThreadId === 'string' && suppliedThreadId.length <= 256 ? suppliedThreadId : null;
@@ -235,9 +288,11 @@ const server = http.createServer((request, response) => {
   });
   request.on('error', () => response.destroy());
   const localPort = request.socket?.localPort || port;
-  if (![`127.0.0.1:${localPort}`, `localhost:${localPort}`].includes(request.headers.host)
-      || request.headers.origin !== undefined
-      || (request.headers['sec-fetch-site'] !== undefined && request.headers['sec-fetch-site'] !== 'none')) {
+  if (
+    ![`127.0.0.1:${localPort}`, `localhost:${localPort}`].includes(request.headers.host) ||
+    request.headers.origin !== undefined ||
+    (request.headers['sec-fetch-site'] !== undefined && request.headers['sec-fetch-site'] !== 'none')
+  ) {
     sendJson(response, 403, { error: { message: 'Only local CLI requests are supported' } });
     return;
   }
@@ -280,18 +335,27 @@ const server = http.createServer((request, response) => {
   }
 
   if (!isAuthenticated(request.headers)) {
-    sendJson(response, 401, { error: { message: 'Invalid or missing router token; rerun the installer and restart Codex' } });
+    sendJson(response, 401, {
+      error: { message: 'Invalid or missing router token; rerun the installer and restart Codex' },
+    });
     return;
   }
 
   const expectedRevision = request.headers['x-codex-router-revision'];
   if (expectedRevision !== undefined) {
     if (typeof expectedRevision !== 'string' || !/^[a-f0-9]{64}$/.test(expectedRevision)) {
-      sendJson(response, 400, { error: { code: 'invalid_router_revision', message: 'Expected a lowercase SHA-256 router revision' } });
+      sendJson(response, 400, {
+        error: { code: 'invalid_router_revision', message: 'Expected a lowercase SHA-256 router revision' },
+      });
       return;
     }
     if (expectedRevision !== routerRevision) {
-      sendJson(response, 409, { error: { code: 'router_revision_mismatch', message: 'The running router revision differs from the requested revision' } });
+      sendJson(response, 409, {
+        error: {
+          code: 'router_revision_mismatch',
+          message: 'The running router revision differs from the requested revision',
+        },
+      });
       return;
     }
   }
@@ -312,10 +376,16 @@ const server = http.createServer((request, response) => {
       sendJson(response, 400, { error: { message: 'Malformed generation ID' } });
       return;
     }
-    generationReport(id).then(report => {
-      if (report) sendJson(response, 200, report);
-      else sendJson(response, 404, { error: { message: 'This router served no such generation with the provider report in the last day' } });
-    }, () => sendJson(response, 502, { error: { message: 'The generation lookup failed' } }));
+    generationReport(id).then(
+      report => {
+        if (report) sendJson(response, 200, report);
+        else
+          sendJson(response, 404, {
+            error: { message: 'This router served no such generation with the provider report in the last day' },
+          });
+      },
+      () => sendJson(response, 502, { error: { message: 'The generation lookup failed' } }),
+    );
     return;
   }
 
@@ -341,12 +411,18 @@ const server = http.createServer((request, response) => {
       rejected = true;
       response.once('finish', () => request.destroy());
       if (evidence) {
-        sendJson(response, 413, { error: { code: 'evidence_request', message: 'The evidence gate takes a body of up to 4 MiB' } });
+        sendJson(response, 413, {
+          error: { code: 'evidence_request', message: 'The evidence gate takes a body of up to 4 MiB' },
+        });
         return;
       }
       // Codex would retry a 413 with the same bytes; compaction makes the thread smaller.
-      sendContextOverflow(response, requestId, 'router-request-too-large',
-        'The request exceeds the Unified Model Router\'s 64 MiB limit.');
+      sendContextOverflow(
+        response,
+        requestId,
+        'router-request-too-large',
+        "The request exceeds the Unified Model Router's 64 MiB limit.",
+      );
       return;
     }
     chunks.push(chunk);
@@ -369,7 +445,9 @@ const server = http.createServer((request, response) => {
     }
 
     if (!validRequest(parsed)) {
-      sendJson(response, 400, { error: { message: 'Expected a JSON object with a model string and valid input, reasoning, and text fields' } });
+      sendJson(response, 400, {
+        error: { message: 'Expected a JSON object with a model string and valid input, reasoning, and text fields' },
+      });
       return;
     }
 
@@ -380,15 +458,31 @@ const server = http.createServer((request, response) => {
       sendJson(response, 400, { error: instructions.error });
       return;
     }
-    const { routingPolicy, promptCache, dataPolicy: requestDataPolicy, report, endpoints, thinkingBudget, directFallback } = instructions;
+    const {
+      routingPolicy,
+      promptCache,
+      dataPolicy: requestDataPolicy,
+      report,
+      endpoints,
+      thinkingBudget,
+      directFallback,
+    } = instructions;
     const model = requestedModel;
     const route = chooseRoute({
-      requestId, sessionId: requestInfo.sessionId, threadId, headers: request.headers, body: parsed, instructions,
+      requestId,
+      sessionId: requestInfo.sessionId,
+      threadId,
+      headers: request.headers,
+      body: parsed,
+      instructions,
     });
     if (route.retired) {
-      sendResponsesDiagnostic(response, requestId,
+      sendResponsesDiagnostic(
+        response,
+        requestId,
         `[router diagnostic] ${requestedModel} was retired by its provider, and requests to it fail. Use ${route.retired}.`,
-        'model-retired');
+        'model-retired',
+      );
       return;
     }
     if (route.error) {
@@ -398,10 +492,20 @@ const server = http.createServer((request, response) => {
     let { target, upstreamModel } = route;
     const { sessionProtected } = route;
     let {
-      stateReset, providerOrder, toolHistoryRepairs, structuredOutputInstruction, promptCachingAdded, webSearch, effortUpdates,
+      stateReset,
+      providerOrder,
+      toolHistoryRepairs,
+      structuredOutputInstruction,
+      promptCachingAdded,
+      webSearch,
+      effortUpdates,
       untrustedContext,
     } = adaptForUpstream(parsed, target.provider, upstreamModel, requestInfo.sessionId, {
-      protectedSession: sessionProtected, promptCache, endpoints, thread: effortThread, thinkingBudget,
+      protectedSession: sessionProtected,
+      promptCache,
+      endpoints,
+      thread: effortThread,
+      thinkingBudget,
     });
     let structuredOutputAdapted = Boolean(structuredOutputInstruction);
     parsed.model = upstreamModel;
@@ -415,7 +519,10 @@ const server = http.createServer((request, response) => {
 
     if (toolHistoryRepairs?.changed) {
       logEvent('info', 'history.repaired', {
-        requestId, sessionId: requestInfo.sessionId, model: upstreamModel, ...toolHistoryRepairs,
+        requestId,
+        sessionId: requestInfo.sessionId,
+        model: upstreamModel,
+        ...toolHistoryRepairs,
       });
     }
 
@@ -431,19 +538,33 @@ const server = http.createServer((request, response) => {
       recordRoute(requestInfo.sessionId, target.provider);
       parsed = JSON.parse(rawBody.toString('utf8'));
       ({
-        stateReset, providerOrder, toolHistoryRepairs, structuredOutputInstruction, promptCachingAdded, webSearch, effortUpdates,
+        stateReset,
+        providerOrder,
+        toolHistoryRepairs,
+        structuredOutputInstruction,
+        promptCachingAdded,
+        webSearch,
+        effortUpdates,
         untrustedContext,
       } = adaptForUpstream(parsed, target.provider, upstreamModel, requestInfo.sessionId, {
-        protectedSession: sessionProtected, promptCache, endpoints, thread: effortThread, thinkingBudget,
+        protectedSession: sessionProtected,
+        promptCache,
+        endpoints,
+        thread: effortThread,
+        thinkingBudget,
       }));
       structuredOutputAdapted = Boolean(structuredOutputInstruction);
       parsed.model = upstreamModel;
       body = Buffer.from(JSON.stringify(parsed));
       recoveryAttempted = false;
     };
-    const anthropicLog = (level, event, fields) => logEvent(level, event, {
-      requestId, sessionId: requestInfo.sessionId, model, ...fields,
-    });
+    const anthropicLog = (level, event, fields) =>
+      logEvent(level, event, {
+        requestId,
+        sessionId: requestInfo.sessionId,
+        model,
+        ...fields,
+      });
     const upstreamError = error => {
       if (clientClosed || response.writableFinished || upstreamErrorLogged) return;
       upstreamFailed = true;
@@ -485,10 +606,16 @@ const server = http.createServer((request, response) => {
       if (!response.writableFinished) for (const [auxiliary, settle] of auxiliaryRequests) cancel(auxiliary, settle);
     });
 
-    const judge = (status, body, request, { searched = false } = {}) => judgeRefusal({
-      provider: target.provider, status, body, searched, stay: !directFallback, openrouterKey: Boolean(effectiveOpenrouterKey()),
-      denied: request.provider?.data_collection === 'deny',
-    });
+    const judge = (status, body, request, { searched = false } = {}) =>
+      judgeRefusal({
+        provider: target.provider,
+        status,
+        body,
+        searched,
+        stay: !directFallback,
+        openrouterKey: Boolean(effectiveOpenrouterKey()),
+        denied: request.provider?.data_collection === 'deny',
+      });
     // A refusal no retry fixes keeps new sessions off that API for an hour,
     // with this model alone when it is the model that was refused.
     const holdRefusedRoute = ({ reason, verdict }, status, fields) => {
@@ -497,8 +624,14 @@ const server = http.createServer((request, response) => {
       if (openai) holdOpenaiRoute(held);
       else holdAnthropicRoute(held);
       logEvent('error', openai ? 'openai.refused' : 'anthropic.refused', {
-        requestId, sessionId: requestInfo.sessionId, model, status, reason, fallback: verdict === 'fallback',
-        held: held ? 'model' : 'account', ...fields,
+        requestId,
+        sessionId: requestInfo.sessionId,
+        model,
+        status,
+        reason,
+        fallback: verdict === 'fallback',
+        held: held ? 'model' : 'account',
+        ...fields,
       });
     };
     // A refused continuation ends the response Codex is already reading.
@@ -512,44 +645,63 @@ const server = http.createServer((request, response) => {
     // Continues a response after the router's own searches. Resolves with
     // { stream } for the continuation's events, what ends the answer when the
     // upstream refuses it (streamedRefusal), or null when it never answers.
-    const continueAfterSearch = continuationBody => new Promise(resolve => {
-      if (clientGone()) {
-        resolve(null);
-        return;
-      }
-      const continuationRequestBody = Buffer.from(JSON.stringify(continuationBody));
-      let headers;
-      try {
-        headers = upstreamHeaders(request.headers, target.provider, continuationRequestBody.length);
-      } catch {
-        resolve(null);
-        return;
-      }
-      const continuation = openUpstream({
-        target, headers, body: continuationRequestBody, onError: () => resolve(null), log: anthropicLog, promptCache, thinkingBudget,
-      }, continuationResponse => {
-        const status = continuationResponse.statusCode || null;
-        logEvent(status >= 200 && status < 300 ? 'info' : 'error', 'web_search.continuation', {
-          requestId, sessionId: requestInfo.sessionId, model, status, bytes: continuationRequestBody.length,
-          ...upstreamTrace(continuationResponse.headers),
-        });
-        if (status >= 200 && status < 300 && /^text\/event-stream/i.test(continuationResponse.headers?.['content-type'] || '')) {
-          resolve({ stream: continuationResponse });
+    const continueAfterSearch = continuationBody =>
+      new Promise(resolve => {
+        if (clientGone()) {
+          resolve(null);
           return;
         }
-        // The refusal is read up to a bound, then the connection ends.
-        readUpstreamBody(continuationResponse).then(({ body: refusal }) => {
-          resolve(continuationRefusal(status, refusal, continuationBody));
-        }, () => resolve(null)).finally(() => continuation.destroy());
+        const continuationRequestBody = Buffer.from(JSON.stringify(continuationBody));
+        let headers;
+        try {
+          headers = upstreamHeaders(request.headers, target.provider, continuationRequestBody.length);
+        } catch {
+          resolve(null);
+          return;
+        }
+        const continuation = openUpstream(
+          {
+            target,
+            headers,
+            body: continuationRequestBody,
+            onError: () => resolve(null),
+            log: anthropicLog,
+            promptCache,
+            thinkingBudget,
+          },
+          continuationResponse => {
+            const status = continuationResponse.statusCode || null;
+            logEvent(status >= 200 && status < 300 ? 'info' : 'error', 'web_search.continuation', {
+              requestId,
+              sessionId: requestInfo.sessionId,
+              model,
+              status,
+              bytes: continuationRequestBody.length,
+              ...upstreamTrace(continuationResponse.headers),
+            });
+            if (
+              status >= 200 &&
+              status < 300 &&
+              /^text\/event-stream/i.test(continuationResponse.headers?.['content-type'] || '')
+            ) {
+              resolve({ stream: continuationResponse });
+              return;
+            }
+            // The refusal is read up to a bound, then the connection ends.
+            readUpstreamBody(continuationResponse)
+              .then(
+                ({ body: refusal }) => {
+                  resolve(continuationRefusal(status, refusal, continuationBody));
+                },
+                () => resolve(null),
+              )
+              .finally(() => continuation.destroy());
+          },
+        );
+        track(continuation, () => resolve(null));
       });
-      track(continuation, () => resolve(null));
-    });
 
-    const sendUpstream = ({
-      requestBody,
-      attempt,
-      recovery = null,
-    }) => {
+    const sendUpstream = ({ requestBody, attempt, recovery = null }) => {
       let headers;
       try {
         headers = upstreamHeaders(request.headers, target.provider, requestBody.length);
@@ -576,7 +728,10 @@ const server = http.createServer((request, response) => {
         requestDataPolicy: requestDataPolicy || 'default',
         fallback: directFallback ? 'default' : 'none',
         thinkingBudget,
-        webSearchOverride: webSearch.offered || webSearch.restored > 0 ? { offered: webSearch.offered, restored: webSearch.restored } : null,
+        webSearchOverride:
+          webSearch.offered || webSearch.restored > 0
+            ? { offered: webSearch.offered, restored: webSearch.restored }
+            : null,
         providerOrder,
         dataCollection: parsed.provider?.data_collection ?? null,
         stateReset,
@@ -589,45 +744,265 @@ const server = http.createServer((request, response) => {
         droppedItems: recovery?.droppedItems || 0,
         droppedReasoningItems: recovery?.droppedReasoningItems || 0,
         historyRepairs: recovery
-          ? (recovery.historyRepairs?.changed ? recovery.historyRepairs : null)
-          : (toolHistoryRepairs?.changed ? toolHistoryRepairs : null),
+          ? recovery.historyRepairs?.changed
+            ? recovery.historyRepairs
+            : null
+          : toolHistoryRepairs?.changed
+            ? toolHistoryRepairs
+            : null,
       });
 
       let upstream;
       try {
-        upstream = openUpstream({
-          target, headers, body: requestBody, onError: upstreamError, log: anthropicLog, promptCache, thinkingBudget,
-        }, (upstreamResponse, translation = {}) => {
-          if (response.destroyed) {
-            upstreamResponse.destroy();
-            return;
-          }
-          const status = upstreamResponse.statusCode || null;
-          const trace = upstreamTrace(upstreamResponse.headers);
-          upstreamResponse.once('error', () => {
-            if (!clientClosed) upstreamFailed = true;
-          });
-          upstreamResponse.once('close', () => {
-            if (!clientClosed && !upstreamResponse.readableEnded) upstreamFailed = true;
-          });
+        upstream = openUpstream(
+          {
+            target,
+            headers,
+            body: requestBody,
+            onError: upstreamError,
+            log: anthropicLog,
+            promptCache,
+            thinkingBudget,
+          },
+          (upstreamResponse, translation = {}) => {
+            if (response.destroyed) {
+              upstreamResponse.destroy();
+              return;
+            }
+            const status = upstreamResponse.statusCode || null;
+            const trace = upstreamTrace(upstreamResponse.headers);
+            upstreamResponse.once('error', () => {
+              if (!clientClosed) upstreamFailed = true;
+            });
+            upstreamResponse.once('close', () => {
+              if (!clientClosed && !upstreamResponse.readableEnded) upstreamFailed = true;
+            });
 
-          logEvent(status !== null && status >= 400 ? 'error' : 'info', 'upstream.response_started', {
-            requestId,
-            sessionId: requestInfo.sessionId,
-            provider: target.provider,
-            model,
-            status,
-            timeToHeadersMs: Date.now() - startedAt,
-            attempt,
-            payloadSha256: requestHash,
-            ...trace,
-          });
+            logEvent(status !== null && status >= 400 ? 'error' : 'info', 'upstream.response_started', {
+              requestId,
+              sessionId: requestInfo.sessionId,
+              provider: target.provider,
+              model,
+              status,
+              timeToHeadersMs: Date.now() - startedAt,
+              attempt,
+              payloadSha256: requestHash,
+              ...trace,
+            });
 
-          // Refusals are read before the caller sees them.
-          if (judgesStatus(target.provider, status)) {
-            void (async () => {
-              const upstreamBody = await readUpstreamBody(upstreamResponse);
-              logEvent('error', 'upstream.response_finished', {
+            // Refusals are read before the caller sees them.
+            if (judgesStatus(target.provider, status)) {
+              void (async () => {
+                const upstreamBody = await readUpstreamBody(upstreamResponse);
+                logEvent('error', 'upstream.response_finished', {
+                  requestId,
+                  sessionId: requestInfo.sessionId,
+                  provider: target.provider,
+                  model,
+                  status,
+                  durationMs: Date.now() - startedAt,
+                  attempt,
+                  payloadSha256: requestHash,
+                  ...trace,
+                });
+
+                const judged = judge(status, upstreamBody.body, parsed);
+                if (judged.reason) holdRefusedRoute(judged, status, { attempt, ...trace });
+                if (!['overflow', 'rejected'].includes(judged.verdict)) {
+                  if (target.provider === 'openrouter') {
+                    logEvent('error', 'openrouter.refused', {
+                      requestId,
+                      sessionId: requestInfo.sessionId,
+                      model,
+                      status,
+                      dataPolicy: judged.dataPolicy,
+                      modelBlocked: judged.modelBlocked,
+                      attempt,
+                      ...trace,
+                    });
+                  }
+                  if (clientClosed || response.destroyed) return;
+                  if (judged.verdict === 'fallback') {
+                    fallBackToOpenRouter();
+                    sendUpstream({ requestBody: body, attempt: attempt + 1 });
+                  } else {
+                    sendRefusal(response, requestId, judged, target.provider, {
+                      status,
+                      headers: upstreamResponse.headers,
+                      body: upstreamBody.body,
+                    });
+                  }
+                  return;
+                }
+
+                const capture = captureRejectedRequest({
+                  requestId,
+                  attempt,
+                  requestBody,
+                  responseBody: upstreamBody.body,
+                });
+                const upstreamErrorDetails = parseUpstreamError(upstreamBody.body);
+                logEvent('error', 'openrouter.request_rejected', {
+                  requestId,
+                  sessionId: requestInfo.sessionId,
+                  provider: target.provider,
+                  model,
+                  upstreamModel,
+                  status,
+                  attempt,
+                  payloadSha256: requestHash,
+                  bytes: requestBody.length,
+                  inputItems: recovery?.inputItems ?? upstreamInputItems,
+                  recoveryStrategy: recovery?.compactionStrategy || null,
+                  droppedItems: recovery?.droppedItems || 0,
+                  upstreamErrorCode: upstreamErrorDetails.errorCode,
+                  upstreamErrorType: upstreamErrorDetails.errorType,
+                  upstreamErrorSha256: payloadHash(upstreamBody.body),
+                  upstreamErrorBytes: upstreamBody.bytes,
+                  upstreamErrorTruncated: upstreamBody.truncated,
+                  contextOverflow: judged.verdict === 'overflow',
+                  capture,
+                  ...trace,
+                });
+
+                if (clientClosed || response.destroyed) return;
+                if (judged.verdict === 'overflow') {
+                  // Let Codex compact the thread itself instead of silently
+                  // retrying with history the router chose to discard.
+                  sendRefusal(response, requestId, judged, target.provider);
+                  return;
+                }
+                if (!recoveryAttempted) {
+                  const recovery = prepareOpenRouterRecovery(parsed, body, structuredOutputInstruction);
+                  if (recovery.changed) {
+                    recoveryAttempted = true;
+                    logEvent('info', 'openrouter.recovery_attempt', {
+                      requestId,
+                      sessionId: requestInfo.sessionId,
+                      model,
+                      upstreamModel,
+                      attempt: attempt + 1,
+                      previousPayloadSha256: requestHash,
+                      payloadSha256: payloadHash(recovery.body),
+                      bytes: recovery.body.length,
+                      inputItems: recovery.inputItems,
+                      compactionStrategy: recovery.compactionStrategy,
+                      droppedItems: recovery.droppedItems,
+                      droppedReasoningItems: recovery.droppedReasoningItems,
+                      omissionNotice: recovery.omissionNotice,
+                      untrustedContext: recovery.untrustedContext,
+                      historyRepairs: recovery.historyRepairs?.changed ? recovery.historyRepairs : null,
+                    });
+                    sendUpstream({ requestBody: recovery.body, attempt: attempt + 1, recovery });
+                    return;
+                  }
+                }
+
+                if (clientClosed || response.destroyed) return;
+                logEvent('error', 'openrouter.fallback_completion', {
+                  requestId,
+                  sessionId: requestInfo.sessionId,
+                  model,
+                  upstreamModel,
+                  attempt,
+                  payloadSha256: requestHash,
+                  ...trace,
+                });
+                if (target.provider === 'anthropic')
+                  sendResponsesDiagnostic(
+                    response,
+                    requestId,
+                    anthropicRejectedDiagnostic,
+                    'anthropic-request-rejected',
+                  );
+                else sendResponsesDiagnostic(response, requestId);
+              })().catch(error => upstreamError(error));
+              return;
+            }
+
+            response.writeHead(status || 502, responseHeaders(upstreamResponse.headers));
+            const streams = [upstreamResponse, response];
+            const eventStream =
+              status >= 200 &&
+              status < 300 &&
+              /^text\/event-stream/i.test(upstreamResponse.headers?.['content-type'] || '');
+            // What the search step learns about the final event, for the served-by report.
+            const servedSource = {};
+            if (eventStream && !['openai', 'openai-api'].includes(target.provider)) {
+              const effort = webSearch.offered ? webSearchEffort(requestedModel) : null;
+              streams.splice(
+                1,
+                0,
+                openRouterStream({
+                  interceptSearches: webSearch.offered,
+                  requestBody: JSON.parse(requestBody.toString('utf8')),
+                  sendContinuation: continueAfterSearch,
+                  log: (level, event, fields) =>
+                    logEvent(level, event, { requestId, sessionId: requestInfo.sessionId, model, ...fields }),
+                  closed: clientGone,
+                  scope: requestInfo.sessionId,
+                  source: servedSource,
+                  search: query =>
+                    runWebSearch({
+                      // Searches run through OpenRouter, on its copy of a Claude model.
+                      query,
+                      upstreamModel: upstreamModelFor(model, 'openrouter'),
+                      effort,
+                      register: track,
+                      dataCollection: sessionProtected ? 'deny' : undefined,
+                      endpoints,
+                      log: (level, event, fields) =>
+                        logEvent(level, event, { requestId, sessionId: requestInfo.sessionId, model, ...fields }),
+                    }),
+                }),
+              );
+            }
+            // OpenAI's API names no cost, so the router adds OpenAI's price, as OpenRouter's responses carry.
+            if (eventStream && target.provider === 'openai-api') streams.splice(1, 0, costStream(upstreamModel));
+            if (usageLogging && eventStream) {
+              streams.splice(
+                streams.length - 1,
+                0,
+                usageTap(({ responseStatus, usage }) =>
+                  logEvent('info', 'upstream.usage', {
+                    requestId,
+                    sessionId: requestInfo.sessionId,
+                    provider: target.provider,
+                    model,
+                    upstreamModel,
+                    attempt,
+                    responseStatus,
+                    usage,
+                    ...trace,
+                  }),
+                ),
+              );
+            }
+            // The served-by step comes last, so it marks the final event as the client reads it.
+            if (report === 'provider' && eventStream) {
+              streams.splice(
+                streams.length - 1,
+                0,
+                servedByStream({
+                  provider:
+                    { anthropic: 'Anthropic', openai: 'OpenAI', 'openai-api': 'OpenAI' }[target.provider] ?? null,
+                  route: target.provider,
+                  thinking: translation.thinking ?? null,
+                  // One pinned endpoint with no fallbacks is the one that served.
+                  endpoint: target.provider === 'openrouter' && endpoints?.length === 1 ? endpoints[0] : null,
+                  source: servedSource,
+                }),
+              );
+            }
+            pipeline(...streams, error => {
+              if (error) {
+                upstream.destroy();
+                upstreamError(error);
+              }
+            });
+            upstreamResponse.on('end', () => {
+              if (clientClosed || upstreamFailed) return;
+              logEvent(status !== null && status >= 400 ? 'error' : 'info', 'upstream.response_finished', {
                 requestId,
                 sessionId: requestInfo.sessionId,
                 provider: target.provider,
@@ -638,174 +1013,9 @@ const server = http.createServer((request, response) => {
                 payloadSha256: requestHash,
                 ...trace,
               });
-
-              const judged = judge(status, upstreamBody.body, parsed);
-              if (judged.reason) holdRefusedRoute(judged, status, { attempt, ...trace });
-              if (!['overflow', 'rejected'].includes(judged.verdict)) {
-                if (target.provider === 'openrouter') {
-                  logEvent('error', 'openrouter.refused', { requestId, sessionId: requestInfo.sessionId, model, status, dataPolicy: judged.dataPolicy, modelBlocked: judged.modelBlocked, attempt, ...trace });
-                }
-                if (clientClosed || response.destroyed) return;
-                if (judged.verdict === 'fallback') {
-                  fallBackToOpenRouter();
-                  sendUpstream({ requestBody: body, attempt: attempt + 1 });
-                } else {
-                  sendRefusal(response, requestId, judged, target.provider, { status, headers: upstreamResponse.headers, body: upstreamBody.body });
-                }
-                return;
-              }
-
-              const capture = captureRejectedRequest({
-                requestId,
-                attempt,
-                requestBody,
-                responseBody: upstreamBody.body,
-              });
-              const upstreamErrorDetails = parseUpstreamError(upstreamBody.body);
-              logEvent('error', 'openrouter.request_rejected', {
-                requestId,
-                sessionId: requestInfo.sessionId,
-                provider: target.provider,
-                model,
-                upstreamModel,
-                status,
-                attempt,
-                payloadSha256: requestHash,
-                bytes: requestBody.length,
-                inputItems: recovery?.inputItems ?? upstreamInputItems,
-                recoveryStrategy: recovery?.compactionStrategy || null,
-                droppedItems: recovery?.droppedItems || 0,
-                upstreamErrorCode: upstreamErrorDetails.errorCode,
-                upstreamErrorType: upstreamErrorDetails.errorType,
-                upstreamErrorSha256: payloadHash(upstreamBody.body),
-                upstreamErrorBytes: upstreamBody.bytes,
-                upstreamErrorTruncated: upstreamBody.truncated,
-                contextOverflow: judged.verdict === 'overflow',
-                capture,
-                ...trace,
-              });
-
-              if (clientClosed || response.destroyed) return;
-              if (judged.verdict === 'overflow') {
-                // Let Codex compact the thread itself instead of silently
-                // retrying with history the router chose to discard.
-                sendRefusal(response, requestId, judged, target.provider);
-                return;
-              }
-              if (!recoveryAttempted) {
-                const recovery = prepareOpenRouterRecovery(parsed, body, structuredOutputInstruction);
-                if (recovery.changed) {
-                  recoveryAttempted = true;
-                  logEvent('info', 'openrouter.recovery_attempt', {
-                    requestId,
-                    sessionId: requestInfo.sessionId,
-                    model,
-                    upstreamModel,
-                    attempt: attempt + 1,
-                    previousPayloadSha256: requestHash,
-                    payloadSha256: payloadHash(recovery.body),
-                    bytes: recovery.body.length,
-                    inputItems: recovery.inputItems,
-                    compactionStrategy: recovery.compactionStrategy,
-                    droppedItems: recovery.droppedItems,
-                    droppedReasoningItems: recovery.droppedReasoningItems,
-                    omissionNotice: recovery.omissionNotice,
-                    untrustedContext: recovery.untrustedContext,
-                    historyRepairs: recovery.historyRepairs?.changed ? recovery.historyRepairs : null,
-                  });
-                  sendUpstream({ requestBody: recovery.body, attempt: attempt + 1, recovery });
-                  return;
-                }
-              }
-
-              if (clientClosed || response.destroyed) return;
-              logEvent('error', 'openrouter.fallback_completion', {
-                requestId,
-                sessionId: requestInfo.sessionId,
-                model,
-                upstreamModel,
-                attempt,
-                payloadSha256: requestHash,
-                ...trace,
-              });
-              if (target.provider === 'anthropic') sendResponsesDiagnostic(response, requestId, anthropicRejectedDiagnostic, 'anthropic-request-rejected');
-              else sendResponsesDiagnostic(response, requestId);
-            })().catch(error => upstreamError(error));
-            return;
-          }
-
-          response.writeHead(status || 502, responseHeaders(upstreamResponse.headers));
-          const streams = [upstreamResponse, response];
-          const eventStream = status >= 200 && status < 300
-            && /^text\/event-stream/i.test(upstreamResponse.headers?.['content-type'] || '');
-          // What the search step learns about the final event, for the served-by report.
-          const servedSource = {};
-          if (eventStream && !['openai', 'openai-api'].includes(target.provider)) {
-            const effort = webSearch.offered ? webSearchEffort(requestedModel) : null;
-            streams.splice(1, 0, openRouterStream({
-              interceptSearches: webSearch.offered,
-              requestBody: JSON.parse(requestBody.toString('utf8')),
-              sendContinuation: continueAfterSearch,
-              log: (level, event, fields) => logEvent(level, event, { requestId, sessionId: requestInfo.sessionId, model, ...fields }),
-              closed: clientGone,
-              scope: requestInfo.sessionId,
-              source: servedSource,
-              search: query => runWebSearch({
-                // Searches run through OpenRouter, on its copy of a Claude model.
-                query, upstreamModel: upstreamModelFor(model, 'openrouter'), effort, register: track,
-                dataCollection: sessionProtected ? 'deny' : undefined,
-                endpoints,
-                log: (level, event, fields) => logEvent(level, event, { requestId, sessionId: requestInfo.sessionId, model, ...fields }),
-              }),
-            }));
-          }
-          // OpenAI's API names no cost, so the router adds OpenAI's price, as OpenRouter's responses carry.
-          if (eventStream && target.provider === 'openai-api') streams.splice(1, 0, costStream(upstreamModel));
-          if (usageLogging && eventStream) {
-            streams.splice(streams.length - 1, 0, usageTap(({ responseStatus, usage }) => logEvent('info', 'upstream.usage', {
-              requestId,
-              sessionId: requestInfo.sessionId,
-              provider: target.provider,
-              model,
-              upstreamModel,
-              attempt,
-              responseStatus,
-              usage,
-              ...trace,
-            })));
-          }
-          // The served-by step comes last, so it marks the final event as the client reads it.
-          if (report === 'provider' && eventStream) {
-            streams.splice(streams.length - 1, 0, servedByStream({
-              provider: { anthropic: 'Anthropic', openai: 'OpenAI', 'openai-api': 'OpenAI' }[target.provider] ?? null,
-              route: target.provider,
-              thinking: translation.thinking ?? null,
-              // One pinned endpoint with no fallbacks is the one that served.
-              endpoint: target.provider === 'openrouter' && endpoints?.length === 1 ? endpoints[0] : null,
-              source: servedSource,
-            }));
-          }
-          pipeline(...streams, error => {
-            if (error) {
-              upstream.destroy();
-              upstreamError(error);
-            }
-          });
-          upstreamResponse.on('end', () => {
-            if (clientClosed || upstreamFailed) return;
-            logEvent(status !== null && status >= 400 ? 'error' : 'info', 'upstream.response_finished', {
-              requestId,
-              sessionId: requestInfo.sessionId,
-              provider: target.provider,
-              model,
-              status,
-              durationMs: Date.now() - startedAt,
-              attempt,
-              payloadSha256: requestHash,
-              ...trace,
             });
-          });
-        });
+          },
+        );
 
         currentUpstream = upstream;
       } catch (error) {

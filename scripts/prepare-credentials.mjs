@@ -2,9 +2,10 @@ import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 
 const [file, ...options] = process.argv.slice(2);
-const validOptions = options.length === 0
-  || (options[0] === '--api-key-file' && options.length === 2 && options[1])
-  || (options[0] === '--api-key-stdin' && options.length === 1);
+const validOptions =
+  options.length === 0 ||
+  (options[0] === '--api-key-file' && options.length === 2 && options[1]) ||
+  (options[0] === '--api-key-stdin' && options.length === 1);
 if (!file || !validOptions) {
   throw new Error('Usage: prepare-credentials.mjs <router-env-file> [--api-key-file <path> | --api-key-stdin]');
 }
@@ -41,6 +42,7 @@ if (existsSync(file)) {
 const key = suppliedKey() || process.env.OPENROUTER_API_KEY || values.OPENROUTER_API_KEY;
 if (!key || /[\r\n]/.test(key)) throw new Error('A nonempty, single-line OpenRouter API key is required');
 const token = /^[a-f0-9]{64}$/.test(values.CODEX_ROUTER_TOKEN || '')
-  ? values.CODEX_ROUTER_TOKEN : randomBytes(32).toString('hex');
+  ? values.CODEX_ROUTER_TOKEN
+  : randomBytes(32).toString('hex');
 const lines = [`OPENROUTER_API_KEY=${key}`, `CODEX_ROUTER_TOKEN=${token}`, ...preserved];
 writeFileSync(file, `${lines.join('\n')}\n`, { mode: 0o600 });

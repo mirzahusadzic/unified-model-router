@@ -14,7 +14,8 @@ const openrouterRecoveryCompactItems = 80;
 // context just before the compaction summary. A compacted retry keeps that
 // block, from the first developer message, up to this many items.
 const openrouterRecoveryContextItems = 16;
-const openrouterRecoveryOmissionNotice = '[router note] The provider rejected this thread\'s full history, so this retry omits earlier conversation items. The thread\'s context and instructions, the latest user message, and the most recent items are kept. Treat anything else from earlier in the thread as unknown: re-read files and re-check state before relying on it, and ask the user if an earlier decision matters.';
+const openrouterRecoveryOmissionNotice =
+  "[router note] The provider rejected this thread's full history, so this retry omits earlier conversation items. The thread's context and instructions, the latest user message, and the most recent items are kept. Treat anything else from earlier in the thread as unknown: re-read files and re-check state before relying on it, and ask the user if an earlier decision matters.";
 
 // DeepSeek's endpoint offers JSON mode but rejects JSON schemas. Request JSON
 // mode and append the schema as the final instruction, which keeps the cached
@@ -28,11 +29,14 @@ function adaptStructuredOutputForDeepSeek(request, model) {
   const instruction = {
     type: 'message',
     role: 'developer',
-    content: [{
-      type: 'input_text',
-      text: 'Respond with only a JSON object that conforms to this JSON schema, '
-        + `at the top level, not wrapped in another key:\n${JSON.stringify(format.schema ?? {})}`,
-    }],
+    content: [
+      {
+        type: 'input_text',
+        text:
+          'Respond with only a JSON object that conforms to this JSON schema, ' +
+          `at the top level, not wrapped in another key:\n${JSON.stringify(format.schema ?? {})}`,
+      },
+    ],
   };
   if (Array.isArray(request.input)) request.input = [...request.input, instruction];
   else if (typeof request.input === 'string') request.input = [{ role: 'user', content: request.input }, instruction];
@@ -63,8 +67,18 @@ function normalizeReasoningForOpenRouter(value, model) {
 // each route: Anthropic's per-message effort, and OpenRouter's
 // configuration_update item, which OpenRouter lists for fewer models.
 const effortUpdateModels = {
-  anthropic: new Set(['claude-fable-5-2', 'claude-fable-5-1', 'claude-mythos-5-2', 'claude-mythos-5-1',
-    'claude-opus-5-6', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-haiku-5-5']),
+  anthropic: new Set([
+    'claude-fable-5-2',
+    'claude-fable-5-1',
+    'claude-mythos-5-2',
+    'claude-mythos-5-1',
+    'claude-opus-5-6',
+    'claude-opus-5-5',
+    'claude-opus-5',
+    'claude-sonnet-5-6',
+    'claude-sonnet-5-5',
+    'claude-haiku-5-5',
+  ]),
   openrouter: new Set(['anthropic/claude-fable-5.2', 'anthropic/claude-fable-5.1', 'anthropic/claude-opus-5']),
 };
 
@@ -84,14 +98,23 @@ function addEffortUpdates(request, provider, upstreamModel, thread, { thinkingBu
   const fingerprints = [];
   for (const item of request.input) {
     if (!isUser(item)) continue;
-    fingerprints.push(createHash('sha256').update(fingerprints.at(-1) ?? '').update(JSON.stringify(item)).digest('hex'));
+    fingerprints.push(
+      createHash('sha256')
+        .update(fingerprints.at(-1) ?? '')
+        .update(JSON.stringify(item))
+        .digest('hex'),
+    );
   }
   // On Anthropic's API, the effort Claude runs: `none` and `minimal` are its `low`,
   // so moving between them is no change, and an effort Claude lacks keeps today's request.
   // A model whose `none` turns thinking off keeps `none` apart.
   const requested = request.reasoning?.effort;
-  const effort = provider !== 'anthropic' ? requested
-    : turnsThinkingOff(upstreamModel, requested) ? requested : claudeEffort(requested);
+  const effort =
+    provider !== 'anthropic'
+      ? requested
+      : turnsThinkingOff(upstreamModel, requested)
+        ? requested
+        : claudeEffort(requested);
   const efforts = claudeEffortChanges(thread, fingerprints, effort);
   // A single triple is the request's own effort, so it goes out as sent.
   if (!efforts || efforts.length < 2) return 0;
@@ -120,7 +143,10 @@ function withoutEffortUpdates(request) {
   if (!Array.isArray(request.input)) return request;
   const updates = request.input.filter(item => item?.type === 'configuration_update');
   if (updates.length === 0) return request;
-  const effort = updates.map(item => item.reasoning?.effort).filter(value => typeof value === 'string' && value).at(-1);
+  const effort = updates
+    .map(item => item.reasoning?.effort)
+    .filter(value => typeof value === 'string' && value)
+    .at(-1);
   return {
     ...request,
     ...(effort ? { reasoning: { ...request.reasoning, effort } } : {}),
@@ -147,11 +173,12 @@ const openaiCacheWriter = /^(?:openai\/)?gpt-(?:5\.(?:[6-9]|\d{2,})|(?:[6-9]|\d{
 // a breakpoint for OpenAI's models. A caller's own marks and settings go.
 function turnOffOpenAICaching(request, model) {
   if (!openaiCacheWriter.test(model)) return;
-  const unmarked = blocks => blocks.map(block => {
-    if (block?.prompt_cache_breakpoint === undefined && block?.cache_control === undefined) return block;
-    const { prompt_cache_breakpoint, cache_control, ...rest } = block;
-    return rest;
-  });
+  const unmarked = blocks =>
+    blocks.map(block => {
+      if (block?.prompt_cache_breakpoint === undefined && block?.cache_control === undefined) return block;
+      const { prompt_cache_breakpoint, cache_control, ...rest } = block;
+      return rest;
+    });
   delete request.cache_control;
   request.prompt_cache_options = { mode: 'explicit' };
   if (!Array.isArray(request.input)) return;
@@ -184,8 +211,11 @@ function untrustedContextAsMessages(input) {
   if (!Array.isArray(input)) return input;
   const converted = input.map(item => {
     if (!isUntrustedContextOutput(item)) return item;
-    const message = { type: 'message', role: 'user', content: [
-      { type: 'input_text', text: `<external_${item.name}>${item.output}</external_${item.name}>` }] };
+    const message = {
+      type: 'message',
+      role: 'user',
+      content: [{ type: 'input_text', text: `<external_${item.name}>${item.output}</external_${item.name}>` }],
+    };
     routerWrittenContext.add(message);
     return message;
   });
@@ -198,8 +228,13 @@ function countRouterWrittenContext(input) {
 
 // Exactly Codex's form: no call ID at all, a name, and text, empty included.
 function isUntrustedContextOutput(item) {
-  return item?.type === 'function_call_output' && !Object.hasOwn(item, 'call_id')
-    && typeof item.name === 'string' && item.name.length > 0 && typeof item.output === 'string';
+  return (
+    item?.type === 'function_call_output' &&
+    !Object.hasOwn(item, 'call_id') &&
+    typeof item.name === 'string' &&
+    item.name.length > 0 &&
+    typeof item.output === 'string'
+  );
 }
 
 // The key of Codex's message form of untrusted context, whether Codex or the
@@ -241,7 +276,11 @@ function normalizeToolHistoryForOpenRouter(input) {
         continue;
       }
       let ahead = index;
-      while (ahead < input.length && (input[ahead]?.type === 'reasoning' || isMessageForRole(input[ahead], 'assistant'))) ahead += 1;
+      while (
+        ahead < input.length &&
+        (input[ahead]?.type === 'reasoning' || isMessageForRole(input[ahead], 'assistant'))
+      )
+        ahead += 1;
       if (ahead === index || input[ahead]?.type !== 'function_call') break;
       index = ahead;
     }
@@ -314,8 +353,7 @@ function normalizeToolHistoryForOpenRouter(input) {
     index += 1;
   }
 
-  repairs.changed = normalized.length !== input.length
-    || normalized.some((item, index) => item !== input[index]);
+  repairs.changed = normalized.length !== input.length || normalized.some((item, index) => item !== input[index]);
   return { input: normalized, repairs };
 }
 
@@ -323,12 +361,22 @@ function normalizeToolHistoryForOpenRouter(input) {
 // forwarding log. OpenAI requests only lose other providers' reasoning, and on
 // OpenAI's API are stored only when the caller asks. Claude's requests are
 // translated to Messages at the wire (openUpstream).
-export function adaptForUpstream(request, provider, upstreamModel, scope, {
-  protectedSession = false, promptCache = null, endpoints = null, thread = null, thinkingBudget = null,
-} = {}) {
+export function adaptForUpstream(
+  request,
+  provider,
+  upstreamModel,
+  scope,
+  { protectedSession = false, promptCache = null, endpoints = null, thread = null, thinkingBudget = null } = {},
+) {
   const adaptation = {
-    stateReset: false, providerOrder: null, toolHistoryRepairs: null, structuredOutputInstruction: null,
-    promptCachingAdded: false, webSearch: { offered: false, restored: 0 }, effortUpdates: 0, untrustedContext: 0,
+    stateReset: false,
+    providerOrder: null,
+    toolHistoryRepairs: null,
+    structuredOutputInstruction: null,
+    promptCachingAdded: false,
+    webSearch: { offered: false, restored: 0 },
+    effortUpdates: 0,
+    untrustedContext: 0,
   };
   if (provider === 'openai' || provider === 'openai-api') {
     request.input = normalizeInputForOpenAI(request.input);
@@ -412,8 +460,7 @@ function completeToolPairs(input, retainedIndexes) {
   const calls = new Map();
   const outputs = new Map();
   for (const [index, item] of input.entries()) {
-    const target = item?.type === 'function_call' ? calls
-      : item?.type === 'function_call_output' ? outputs : null;
+    const target = item?.type === 'function_call' ? calls : item?.type === 'function_call_output' ? outputs : null;
     if (!target || typeof item.call_id !== 'string' || item.call_id.length === 0) continue;
     if (!target.has(item.call_id)) target.set(item.call_id, []);
     target.get(item.call_id).push(index);
@@ -441,7 +488,10 @@ function completeToolPairs(input, retainedIndexes) {
 
 function codexContextIndexes(input) {
   const indexes = [];
-  const first = Math.max(input.findIndex(item => isMessageForRole(item, 'developer')), 0);
+  const first = Math.max(
+    input.findIndex(item => isMessageForRole(item, 'developer')),
+    0,
+  );
   for (let index = first; index < input.length; index += 1) {
     if (indexes.length >= openrouterRecoveryContextItems) break;
     if (!['developer', 'system', 'user'].some(role => isMessageForRole(input[index], role))) break;
@@ -459,9 +509,10 @@ export function omissionNotice() {
 }
 
 function compactOpenRouterHistory(input, requestBytes) {
-  if (!Array.isArray(input)
-      || (requestBytes <= openrouterRecoveryCompactBytes
-        && input.length <= openrouterRecoveryCompactItems)) {
+  if (
+    !Array.isArray(input) ||
+    (requestBytes <= openrouterRecoveryCompactBytes && input.length <= openrouterRecoveryCompactItems)
+  ) {
     return { input, changed: false, droppedItems: 0, strategy: null, omissionNotice: false };
   }
 
@@ -472,21 +523,26 @@ function compactOpenRouterHistory(input, requestBytes) {
     const key = untrustedContextKey(item);
     if (key !== null) untrusted.set(key, index);
   }
-  const lastUserIndex = input.findLastIndex(item => isMessageForRole(item, 'user') && untrustedContextKey(item) === null);
+  const lastUserIndex = input.findLastIndex(
+    item => isMessageForRole(item, 'user') && untrustedContextKey(item) === null,
+  );
   const lastDeveloperIndex = input.findLastIndex(item => isMessageForRole(item, 'developer'));
   const context = codexContextIndexes(input);
   // Codex's context, the current developer context and the task statement
   // always survive, even when the rest of the latest turn has to be cut to a
   // recent tail. Dropping Codex's context would remove the rules the thread
   // runs under (AGENTS.md among them) and any compaction summary for this step.
-  const pinned = new Set([...context, lastDeveloperIndex, lastUserIndex, ...untrusted.values()]
-    .filter(index => index >= 0));
+  const pinned = new Set(
+    [...context, lastDeveloperIndex, lastUserIndex, ...untrusted.values()].filter(index => index >= 0),
+  );
   const itemBytes = index => Buffer.byteLength(JSON.stringify(input[index]) ?? '');
   const notice = omissionNotice();
   // Reserve room for the omission notice so the retry stays within both limits.
   let itemBudget = openrouterRecoveryCompactItems - pinned.size - 1;
-  let byteBudget = [...pinned].reduce((budget, index) => budget - itemBytes(index),
-    openrouterRecoveryCompactBytes - Buffer.byteLength(JSON.stringify(notice)));
+  let byteBudget = [...pinned].reduce(
+    (budget, index) => budget - itemBytes(index),
+    openrouterRecoveryCompactBytes - Buffer.byteLength(JSON.stringify(notice)),
+  );
 
   let start = input.length;
   let taken = 0;
@@ -538,14 +594,14 @@ export function prepareOpenRouterRecovery(primary, primaryBody, structuredOutput
     schemaInstruction = input.at(-1);
     input = input.slice(0, -1);
   }
-  input = Array.isArray(input)
-    ? input.filter(item => !(item?.type === 'reasoning' && item.encrypted_content))
-    : input;
-  const droppedReasoningItems = Array.isArray(input) ? parsed.input.length - input.length - (schemaInstruction ? 1 : 0) : 0;
+  input = Array.isArray(input) ? input.filter(item => !(item?.type === 'reasoning' && item.encrypted_content)) : input;
+  const droppedReasoningItems = Array.isArray(input)
+    ? parsed.input.length - input.length - (schemaInstruction ? 1 : 0)
+    : 0;
   const compacted = compactOpenRouterHistory(input, primaryBody.length);
   const repaired = normalizeToolHistoryForOpenRouter(compacted.input);
-  const recoveryInput = Array.isArray(repaired.input) && schemaInstruction
-    ? [...repaired.input, schemaInstruction] : repaired.input;
+  const recoveryInput =
+    Array.isArray(repaired.input) && schemaInstruction ? [...repaired.input, schemaInstruction] : repaired.input;
   const body = Buffer.from(JSON.stringify({ ...parsed, input: recoveryInput }));
   return {
     body,

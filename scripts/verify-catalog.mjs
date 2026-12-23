@@ -31,18 +31,34 @@ if (!Array.isArray(installed)) fail(`The model catalog ${catalogFile} has no mod
 if (report) {
   const native = installed.filter(model => !usesOpenRouterPrompts(model.slug) && model.visibility !== 'hide').length;
   const router = installed.filter(model => usesOpenRouterPrompts(model.slug));
-  console.log(`Router models: ${router.filter(model => model.visibility !== 'hide').map(model => model.slug).join(', ')}`);
+  console.log(
+    `Router models: ${router
+      .filter(model => model.visibility !== 'hide')
+      .map(model => model.slug)
+      .join(', ')}`,
+  );
   const byName = router.filter(model => model.visibility === 'hide').map(model => model.slug);
   if (byName.length > 0) console.log(`Router models usable by name: ${byName.join(', ')}`);
-  console.log(native ? `Native OpenAI models: ${native} in /model (require a ChatGPT plan)` : 'Native OpenAI models: hidden from /model');
+  console.log(
+    native
+      ? `Native OpenAI models: ${native} in /model (require a ChatGPT plan)`
+      : 'Native OpenAI models: hidden from /model',
+  );
   process.exit(0);
 }
 
 const root = repositoryRoot();
-const prompts = readPrompts(join(root, 'prompts', 'openrouter-instructions.md'),
-  join(root, 'prompts', 'openrouter-persistent.md'));
+const prompts = readPrompts(
+  join(root, 'prompts', 'openrouter-instructions.md'),
+  join(root, 'prompts', 'openrouter-persistent.md'),
+);
 const bySlug = new Map(installed.map(model => [model.slug, model]));
-const limitFields = ['context_window', 'max_context_window', 'effective_context_window_percent', 'auto_compact_token_limit'];
+const limitFields = [
+  'context_window',
+  'max_context_window',
+  'effective_context_window_percent',
+  'auto_compact_token_limit',
+];
 
 let checked = 0;
 const repositorySlugs = new Set();
@@ -59,15 +75,18 @@ for (const name of catalogFiles(join(root, 'catalog'))) {
       }
     }
     const expected = applyOpenRouterPrompts(entry, prompts);
-    if (model.base_instructions !== expected.base_instructions
-        || model.model_messages?.instructions_template !== expected.model_messages.instructions_template
-        || model.model_messages?.persistent_instructions !== expected.model_messages.persistent_instructions) {
+    if (
+      model.base_instructions !== expected.base_instructions ||
+      model.model_messages?.instructions_template !== expected.model_messages.instructions_template ||
+      model.model_messages?.persistent_instructions !== expected.model_messages.persistent_instructions
+    ) {
       fail(`The prompts for ${entry.slug} differ from the repository`);
     }
     const { [suffixField]: _suffix, ...expectedModel } = expected;
     if (!isDeepStrictEqual(model, expectedModel)) {
-      const fields = [...new Set([...Object.keys(model), ...Object.keys(expectedModel)])]
-        .filter(field => !isDeepStrictEqual(model[field], expectedModel[field]));
+      const fields = [...new Set([...Object.keys(model), ...Object.keys(expectedModel)])].filter(
+        field => !isDeepStrictEqual(model[field], expectedModel[field]),
+      );
       fail(`${entry.slug} differs from the repository${fields.length ? ` in ${fields.join(', ')}` : ''}`);
     }
     checked += 1;

@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -36,7 +47,10 @@ function run(script, args = [], opts = {}) {
   const childEnv = baseEnv(env);
   for (const name of unset) delete childEnv[name];
   return spawnSync(process.execPath, [join(root, script), ...args], {
-    encoding: 'utf8', input, timeout, env: childEnv,
+    encoding: 'utf8',
+    input,
+    timeout,
+    env: childEnv,
   });
 }
 function writeWin32Preload(directory) {
@@ -50,7 +64,10 @@ function runWin32(script, args = [], opts = {}) {
   try {
     const { env = {}, input, timeout = 30000 } = opts;
     return spawnSync(process.execPath, ['--require', preload, join(root, script), ...args], {
-      encoding: 'utf8', input, timeout, env: baseEnv(env),
+      encoding: 'utf8',
+      input,
+      timeout,
+      env: baseEnv(env),
     });
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -63,7 +80,10 @@ function runWithPreload(script, args = [], preloadBody, opts = {}) {
   try {
     const { env = {}, input, timeout = 30000 } = opts;
     return spawnSync(process.execPath, ['--require', preload, join(root, script), ...args], {
-      encoding: 'utf8', input, timeout, env: baseEnv(env),
+      encoding: 'utf8',
+      input,
+      timeout,
+      env: baseEnv(env),
     });
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -87,16 +107,24 @@ test('renderer renders single and array entries in a temp root without touching 
   writeFileSync(join(repo, 'prompts', 'openrouter-instructions.md'), 'synthetic instructions');
   writeFileSync(join(repo, 'prompts', 'openrouter-persistent.md'), 'synthetic persistent');
   writeFileSync(join(repo, 'prompts', 'extra.md'), 'synthetic suffix');
-  writeFileSync(join(repo, 'catalog', 'vendor-a', 'single.json'),
-    JSON.stringify({ slug: 'openrouter/vendor-a/model', display_name: 'A' }));
-  writeFileSync(join(repo, 'catalog', 'vendor-b', 'array.json'), JSON.stringify([
-    { slug: 'openrouter/vendor-b/model', display_name: 'B', router_instructions_suffix: 'extra.md' },
-    { slug: 'native-model', display_name: 'Native stays plain' },
-  ]));
-  writeFileSync(join(repo, 'catalog', 'vendor-b', 'plain.json'),
-    JSON.stringify({ slug: 'custom/plain', display_name: 'Plain' }));
+  writeFileSync(
+    join(repo, 'catalog', 'vendor-a', 'single.json'),
+    JSON.stringify({ slug: 'openrouter/vendor-a/model', display_name: 'A' }),
+  );
+  writeFileSync(
+    join(repo, 'catalog', 'vendor-b', 'array.json'),
+    JSON.stringify([
+      { slug: 'openrouter/vendor-b/model', display_name: 'B', router_instructions_suffix: 'extra.md' },
+      { slug: 'native-model', display_name: 'Native stays plain' },
+    ]),
+  );
+  writeFileSync(
+    join(repo, 'catalog', 'vendor-b', 'plain.json'),
+    JSON.stringify({ slug: 'custom/plain', display_name: 'Plain' }),
+  );
   const result = spawnSync(process.execPath, [join(root, 'scripts', 'render-openrouter-entries.mjs')], {
-    encoding: 'utf8', env: { ...process.env, CODEX_ROUTER_REPO_ROOT: repo },
+    encoding: 'utf8',
+    env: { ...process.env, CODEX_ROUTER_REPO_ROOT: repo },
   });
   succeeds(result);
   assert.equal(result.stdout, '');
@@ -115,11 +143,17 @@ test('renderer renders single and array entries in a temp root without touching 
   // The copied script resolves its default root to the temporary repository,
   // never the checkout other test files are reading concurrently.
   mkdirSync(join(repo, 'scripts'), { recursive: true });
-  for (const file of ['render-openrouter-entries.mjs', 'catalog-files.mjs', 'openrouter-prompts.mjs', 'repository-root.mjs']) {
+  for (const file of [
+    'render-openrouter-entries.mjs',
+    'catalog-files.mjs',
+    'openrouter-prompts.mjs',
+    'repository-root.mjs',
+  ]) {
     copyFileSync(join(root, 'scripts', file), join(repo, 'scripts', file));
   }
   const def = spawnSync(process.execPath, [join(repo, 'scripts', 'render-openrouter-entries.mjs')], {
-    encoding: 'utf8', env: baseEnv(),
+    encoding: 'utf8',
+    env: baseEnv(),
   });
   succeeds(def);
 });
@@ -153,8 +187,13 @@ test('merge-config usage failures and missing router token', t => {
   writeFileSync(existing, '');
   writeFileSync(envFile, 'OPENROUTER_API_KEY=synthetic-key\n');
   const merge = (...args) => run('scripts/merge-config.mjs', args);
-  for (const args of [[], [existing], [existing, home], [existing, home, output],
-    [existing, home, output, envFile, '', '--unknown']]) {
+  for (const args of [
+    [],
+    [existing],
+    [existing, home],
+    [existing, home, output],
+    [existing, home, output, envFile, '', '--unknown'],
+  ]) {
     const result = merge(...args);
     assert.equal(result.status, 2, args.join(' '));
     assert.match(result.stderr, /Usage: merge-config\.mjs/);
@@ -166,8 +205,13 @@ test('merge-config usage failures and missing router token', t => {
 
   writeFileSync(envFile, `CODEX_ROUTER_TOKEN=${'a'.repeat(64)}\n`);
   const defaults = run('scripts/merge-config.mjs', [existing, home, output, envFile], {
-    unset: ['CODEX_ROUTER_DISABLE_APPS', 'CODEX_ROUTER_DISABLE_GUARDIAN', 'CODEX_ROUTER_DISABLE_ANALYTICS',
-      'CODEX_ROUTER_AGENT_THREADS', 'CODEX_ROUTER_SANDBOX_NETWORK'],
+    unset: [
+      'CODEX_ROUTER_DISABLE_APPS',
+      'CODEX_ROUTER_DISABLE_GUARDIAN',
+      'CODEX_ROUTER_DISABLE_ANALYTICS',
+      'CODEX_ROUTER_AGENT_THREADS',
+      'CODEX_ROUTER_SANDBOX_NETWORK',
+    ],
   });
   succeeds(defaults);
   const merged = readFileSync(output, 'utf8');
@@ -189,7 +233,10 @@ test('config-managed usage and marker states', t => {
   writeFileSync(plain, 'model = "x"\n');
   assert.equal(run('scripts/config-managed.mjs', [plain]).status, 1);
   const managed = join(directory, 'managed.toml');
-  writeFileSync(managed, '# BEGIN codex-unified-router managed keys\nmodel = "x"\n# END codex-unified-router managed keys\n');
+  writeFileSync(
+    managed,
+    '# BEGIN codex-unified-router managed keys\nmodel = "x"\n# END codex-unified-router managed keys\n',
+  );
   assert.equal(run('scripts/config-managed.mjs', [managed]).status, 0);
   const indented = join(directory, 'indented.toml');
   writeFileSync(indented, '  # BEGIN codex-unified-router managed keys  \nmodel = "x"\n');
@@ -215,7 +262,8 @@ test('chatgpt-plan usage, malformed tokens, and unknown plans', t => {
   assert.match(usage.stderr, /Usage: chatgpt-plan\.mjs/);
   const home = mkdtempSync(join(tmpdir(), 'router-plan-edge-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const idToken = claims => ['{"alg":"none"}', Buffer.from(JSON.stringify(claims)).toString('base64url'), 'signature'].join('.');
+  const idToken = claims =>
+    ['{"alg":"none"}', Buffer.from(JSON.stringify(claims)).toString('base64url'), 'signature'].join('.');
   const status = (auth, extraEnv) => {
     if (auth === undefined) rmSync(join(home, 'auth.json'), { force: true });
     else writeFileSync(join(home, 'auth.json'), typeof auth === 'string' ? auth : JSON.stringify(auth));
@@ -250,7 +298,9 @@ function fakeDaemonCodex(directory) {
   const bin = join(directory, 'bin');
   mkdirSync(bin, { recursive: true });
   const log = join(directory, 'calls.log');
-  writeFileSync(join(bin, 'fake-codex.mjs'), `import { appendFileSync } from 'node:fs';
+  writeFileSync(
+    join(bin, 'fake-codex.mjs'),
+    `import { appendFileSync } from 'node:fs';
 const args = process.argv.slice(2).join(' ');
 try { appendFileSync(process.env.FAKE_CODEX_LOG ?? ${JSON.stringify(log)}, args + '\\n'); } catch {}
 if (args === 'app-server daemon version') {
@@ -262,23 +312,36 @@ if (args === 'app-server daemon version') {
 } else if (args === 'app-server daemon restart') {
   process.exit(Number(process.env.FAKE_RESTART_STATUS || 0));
 } else { process.exit(1); }
-`);
+`,
+  );
   const isWin = process.platform === 'win32';
-  writeFileSync(join(bin, isWin ? 'codex.cmd' : 'codex'), isWin
-    ? '@node "%~dp0fake-codex.mjs" %*\r\n'
-    : '#!/bin/sh\nexec node "$(dirname "$0")/fake-codex.mjs" "$@"\n', { mode: 0o700 });
+  writeFileSync(
+    join(bin, isWin ? 'codex.cmd' : 'codex'),
+    isWin ? '@node "%~dp0fake-codex.mjs" %*\r\n' : '#!/bin/sh\nexec node "$(dirname "$0")/fake-codex.mjs" "$@"\n',
+    { mode: 0o700 },
+  );
   return { bin, log };
 }
 
 test('codex-daemon usage and setting validation', () => {
-  for (const args of [[], ['--verify'], ['--verify', 'home', '--codex-runs-installer'], ['home', '--unknown'], ['a', 'b', 'c']]) {
+  for (const args of [
+    [],
+    ['--verify'],
+    ['--verify', 'home', '--codex-runs-installer'],
+    ['home', '--unknown'],
+    ['a', 'b', 'c'],
+  ]) {
     const result = run('scripts/codex-daemon.mjs', args);
     assert.equal(result.status, 2, args.join(' '));
     assert.match(result.stderr, /Usage: codex-daemon\.mjs/);
   }
   const home = mkdtempSync(join(tmpdir(), 'router-daemon-usage-'));
   try {
-    for (const env of [{ CODEX_ROUTER_PIN_DAEMON: 'yes' }, { CODEX_ROUTER_RESTART_DAEMON: 'maybe' }, { CODEX_ROUTER_PIN_DAEMON: '2' }]) {
+    for (const env of [
+      { CODEX_ROUTER_PIN_DAEMON: 'yes' },
+      { CODEX_ROUTER_RESTART_DAEMON: 'maybe' },
+      { CODEX_ROUTER_PIN_DAEMON: '2' },
+    ]) {
       const result = run('scripts/codex-daemon.mjs', [home], { env });
       assert.equal(result.status, 2, JSON.stringify(env));
       assert.match(result.stderr, /must be 0 or 1/);
@@ -293,9 +356,10 @@ test('codex-daemon verify branches', t => {
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const { bin, log } = fakeDaemonCodex(directory);
   const pathEnv = bin + (windowsHost ? ';' : ':') + process.env.PATH;
-  const check = (home, env = {}) => run('scripts/codex-daemon.mjs', ['--verify', home], {
-    env: { PATH: pathEnv, FAKE_CODEX_LOG: log, FAKE_DAEMON: '', CODEX_ROUTER_PIN_DAEMON: '', ...env },
-  });
+  const check = (home, env = {}) =>
+    run('scripts/codex-daemon.mjs', ['--verify', home], {
+      env: { PATH: pathEnv, FAKE_CODEX_LOG: log, FAKE_DAEMON: '', CODEX_ROUTER_PIN_DAEMON: '', ...env },
+    });
   const home = join(directory, 'home');
   mkdirSync(home, { recursive: true });
   assert.equal(check(home, { CODEX_ROUTER_PIN_DAEMON: '0' }).status, 0);
@@ -325,9 +389,17 @@ test('codex-daemon restart and pin branches, including failures', t => {
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const { bin, log } = fakeDaemonCodex(directory);
   const pathEnv = bin + (windowsHost ? ';' : ':') + process.env.PATH;
-  const daemon = (home, flags = [], env = {}) => run('scripts/codex-daemon.mjs', [home, ...flags], {
-    env: { PATH: pathEnv, FAKE_CODEX_LOG: log, FAKE_DAEMON: '', CODEX_ROUTER_PIN_DAEMON: '', CODEX_ROUTER_RESTART_DAEMON: '', ...env },
-  });
+  const daemon = (home, flags = [], env = {}) =>
+    run('scripts/codex-daemon.mjs', [home, ...flags], {
+      env: {
+        PATH: pathEnv,
+        FAKE_CODEX_LOG: log,
+        FAKE_DAEMON: '',
+        CODEX_ROUTER_PIN_DAEMON: '',
+        CODEX_ROUTER_RESTART_DAEMON: '',
+        ...env,
+      },
+    });
   const freshHome = name => {
     const home = join(directory, name);
     mkdirSync(home, { recursive: true });
@@ -447,11 +519,21 @@ test('verify-catalog report with no hidden router models and prompt edge mismatc
   const bundled = join(directory, 'bundled.json');
   const catalogFile = join(directory, 'models.json');
   writeFileSync(bundled, JSON.stringify({ models: [{ slug: 'gpt-6-astra', visibility: 'list' }] }));
-  const build = () => succeeds(run('scripts/build-catalog.mjs', ['--bundled', bundled,
-    '--catalog-dir', join(root, 'catalog'),
-    '--instructions', join(root, 'prompts', 'openrouter-instructions.md'),
-    '--persistent', join(root, 'prompts', 'openrouter-persistent.md'),
-    '--output', catalogFile]));
+  const build = () =>
+    succeeds(
+      run('scripts/build-catalog.mjs', [
+        '--bundled',
+        bundled,
+        '--catalog-dir',
+        join(root, 'catalog'),
+        '--instructions',
+        join(root, 'prompts', 'openrouter-instructions.md'),
+        '--persistent',
+        join(root, 'prompts', 'openrouter-persistent.md'),
+        '--output',
+        catalogFile,
+      ]),
+    );
   const verify = (...args) => run('scripts/verify-catalog.mjs', [...args]);
   build();
   let catalog = JSON.parse(readFileSync(catalogFile, 'utf8'));
@@ -482,17 +564,23 @@ test('verify-catalog report with no hidden router models and prompt edge mismatc
     change(new Map(data.models.map(model => [model?.slug, model])), data);
     writeFileSync(catalogFile, JSON.stringify(data));
   };
-  edit(models => { models.get('deepseek/deepseek-v4.1-flash-1017').base_instructions += 'x'; });
+  edit(models => {
+    models.get('deepseek/deepseek-v4.1-flash-1017').base_instructions += 'x';
+  });
   let result = verify(catalogFile);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /^The prompts for deepseek\/deepseek-v4\.1-flash-1017 differ/);
   build();
-  edit(models => { models.get('deepseek/deepseek-v4.1-flash-1017').model_messages.instructions_template += 'x'; });
+  edit(models => {
+    models.get('deepseek/deepseek-v4.1-flash-1017').model_messages.instructions_template += 'x';
+  });
   result = verify(catalogFile);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /^The prompts for deepseek\/deepseek-v4\.1-flash-1017 differ/);
   build();
-  edit(models => { models.get('deepseek/deepseek-v4.1-flash-1017').auto_compact_token_limit = 123; });
+  edit(models => {
+    models.get('deepseek/deepseek-v4.1-flash-1017').auto_compact_token_limit = 123;
+  });
   result = verify(catalogFile);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /has auto_compact_token_limit 123, but the repository sets null/);
@@ -549,13 +637,26 @@ test('verify-credentials managed block and provider mismatches', t => {
   const { home, config, profile, runWith } = validHome(t);
   const original = readFileSync(config, 'utf8');
   const originalProfile = readFileSync(profile, 'utf8');
-  writeFileSync(config, original.replace('# BEGIN codex-unified-router managed keys', '# BEGIN codex-unified-router managed keys\n# BEGIN codex-unified-router managed keys'));
+  writeFileSync(
+    config,
+    original.replace(
+      '# BEGIN codex-unified-router managed keys',
+      '# BEGIN codex-unified-router managed keys\n# BEGIN codex-unified-router managed keys',
+    ),
+  );
   assert.match(runWith('scripts/verify-credentials.mjs', [home]).stderr, /Missing or duplicate managed/);
   writeFileSync(config, original.replace('# END codex-unified-router managed keys', ''));
   assert.match(runWith('scripts/verify-credentials.mjs', [home]).stderr, /Unterminated or duplicate/);
-  writeFileSync(config, original.replace('# END codex-unified-router managed keys', '# END codex-unified-router managed keys\n# END codex-unified-router managed keys'));
+  writeFileSync(
+    config,
+    original.replace(
+      '# END codex-unified-router managed keys',
+      '# END codex-unified-router managed keys\n# END codex-unified-router managed keys',
+    ),
+  );
   assert.match(runWith('scripts/verify-credentials.mjs', [home]).stderr, /Unterminated or duplicate/);
-  const swapped = original.replace('# BEGIN codex-unified-router managed keys', '# TEMP')
+  const swapped = original
+    .replace('# BEGIN codex-unified-router managed keys', '# TEMP')
     .replace('# END codex-unified-router managed keys', '# BEGIN codex-unified-router managed keys')
     .replace('# TEMP', '# END codex-unified-router managed keys');
   writeFileSync(config, swapped);
@@ -597,9 +698,15 @@ test('verify-credentials feature, analytics, agent, and sandbox gates', t => {
   const guardOriginal = readFileSync(join(guardHome, 'config.toml'), 'utf8');
   assert.match(guardOriginal, /guardian_approval = false/);
   succeeds(guardRun('scripts/verify-credentials.mjs', [guardHome]));
-  writeFileSync(join(guardHome, 'config.toml'), guardOriginal.replace('guardian_approval = false', 'guardian_approval = true'));
+  writeFileSync(
+    join(guardHome, 'config.toml'),
+    guardOriginal.replace('guardian_approval = false', 'guardian_approval = true'),
+  );
   assert.match(guardRun('scripts/verify-credentials.mjs', [guardHome]).stderr, /guardian is not disabled/);
-  assert.equal(guardRun('scripts/verify-credentials.mjs', [guardHome], { CODEX_ROUTER_DISABLE_GUARDIAN: '0' }).status, 0);
+  assert.equal(
+    guardRun('scripts/verify-credentials.mjs', [guardHome], { CODEX_ROUTER_DISABLE_GUARDIAN: '0' }).status,
+    0,
+  );
   void config;
   // Analytics: wrong value and duplicate table fail.
   writeFileSync(join(home, 'config.toml'), original.replace('enabled = false', 'enabled = true'));
@@ -609,7 +716,10 @@ test('verify-credentials feature, analytics, agent, and sandbox gates', t => {
   assert.match(runWith('scripts/verify-credentials.mjs', [home]).stderr, /analytics are not disabled/);
   writeFileSync(join(home, 'config.toml'), original);
   // Agents: drifted limit fails, opting out passes.
-  writeFileSync(join(home, 'config.toml'), original.replace('max_concurrent_threads_per_session = 10', 'max_concurrent_threads_per_session = 5'));
+  writeFileSync(
+    join(home, 'config.toml'),
+    original.replace('max_concurrent_threads_per_session = 10', 'max_concurrent_threads_per_session = 5'),
+  );
   fails(runWith('scripts/verify-credentials.mjs', [home]));
   succeeds(runWith('scripts/verify-credentials.mjs', [home], { CODEX_ROUTER_AGENT_THREADS: '5' }));
   succeeds(runWith('scripts/verify-credentials.mjs', [home], { CODEX_ROUTER_AGENT_THREADS: '0' }));
@@ -644,8 +754,11 @@ test('verify-credentials sandbox enabled and private-path branches', t => {
   const loose = runWin32('scripts/verify-credentials.mjs', [home]);
   assert.equal(loose.status, 0, loose.stderr);
   // A faked owner mismatch also fails the private-path check.
-  const uidResult = runWithPreload('scripts/verify-credentials.mjs', [home],
-    'const original = process.getuid?.bind(process); if (original) process.getuid = () => original() + 100000;\n');
+  const uidResult = runWithPreload(
+    'scripts/verify-credentials.mjs',
+    [home],
+    'const original = process.getuid?.bind(process); if (original) process.getuid = () => original() + 100000;\n',
+  );
   if (typeof process.getuid === 'function') {
     assert.notEqual(uidResult.status, 0);
     assert.match(uidResult.stderr, /private, current-user-owned/);
@@ -666,7 +779,9 @@ test('verify-router usage, missing modules, and drifted sources', t => {
   const installedDir = join(home, 'unified-router');
   mkdirSync(installedDir, { recursive: true });
   const sourceDir = join(root, 'router');
-  for (const name of readdirSync(sourceDir).filter(file => file.endsWith('.mjs') && file !== 'unified-router.mjs').sort()) {
+  for (const name of readdirSync(sourceDir)
+    .filter(file => file.endsWith('.mjs') && file !== 'unified-router.mjs')
+    .sort()) {
     copyFileSync(join(sourceDir, name), join(installedDir, name));
   }
   result = run('scripts/verify-router.mjs', [home]);
@@ -674,13 +789,22 @@ test('verify-router usage, missing modules, and drifted sources', t => {
   copyFileSync(join(sourceDir, 'unified-router.mjs'), join(installedDir, 'router.mjs'));
   result = run('scripts/verify-router.mjs', [home]);
   assert.equal(result.status, 0, result.stderr);
-  writeFileSync(join(installedDir, 'router.mjs'), `${readFileSync(join(installedDir, 'router.mjs'), 'utf8')}\n// drift\n`);
+  writeFileSync(
+    join(installedDir, 'router.mjs'),
+    `${readFileSync(join(installedDir, 'router.mjs'), 'utf8')}\n// drift\n`,
+  );
   result = run('scripts/verify-router.mjs', [home]);
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /installed router differs/);
   copyFileSync(join(sourceDir, 'unified-router.mjs'), join(installedDir, 'router.mjs'));
   assert.equal(run('scripts/verify-router.mjs', [home]).status, 0);
-  rmSync(join(installedDir, readdirSync(installedDir).find(name => name !== 'router.mjs')), { force: true });
+  rmSync(
+    join(
+      installedDir,
+      readdirSync(installedDir).find(name => name !== 'router.mjs'),
+    ),
+    { force: true },
+  );
   result = run('scripts/verify-router.mjs', [home]);
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Missing router module/);
@@ -705,13 +829,27 @@ test('build-catalog argument, bundled, and entry edge cases', t => {
   fails(build(['--bundled', join(directory, 'bundled.json')]));
   assert.match(build(['--bundled', join(directory, 'bundled.json')]).stderr, /Missing --/);
   fails(build(['--bundled', join(directory, 'bundled.json'), '--catalog-dir', catalogDir]));
-  assert.match(build(['--bundled', join(directory, 'bundled.json'), '--catalog-dir', catalogDir]).stderr, /Missing --output/);
+  assert.match(
+    build(['--bundled', join(directory, 'bundled.json'), '--catalog-dir', catalogDir]).stderr,
+    /Missing --output/,
+  );
   writeFileSync(join(directory, 'bad-bundled.json'), JSON.stringify({}));
   fails(build(['--bundled', join(directory, 'bad-bundled.json'), '--catalog-dir', catalogDir, '--output', output]));
-  assert.match(build(['--bundled', join(directory, 'bad-bundled.json'), '--catalog-dir', catalogDir, '--output', output]).stderr, /no models array/);
+  assert.match(
+    build(['--bundled', join(directory, 'bad-bundled.json'), '--catalog-dir', catalogDir, '--output', output]).stderr,
+    /no models array/,
+  );
   writeFileSync(join(directory, 'bad-bundled.json'), JSON.stringify({ models: 'x' }));
-  assert.match(build(['--bundled', join(directory, 'bad-bundled.json'), '--catalog-dir', catalogDir, '--output', output]).stderr, /no models array/);
-  for (const [name, entry] of [['missing.json', {}], ['empty.json', { slug: '' }], ['number.json', { slug: 123 }], ['null.json', null]]) {
+  assert.match(
+    build(['--bundled', join(directory, 'bad-bundled.json'), '--catalog-dir', catalogDir, '--output', output]).stderr,
+    /no models array/,
+  );
+  for (const [name, entry] of [
+    ['missing.json', {}],
+    ['empty.json', { slug: '' }],
+    ['number.json', { slug: 123 }],
+    ['null.json', null],
+  ]) {
     const dir = mkdtempSync(join(directory, `cat-${name}-`));
     writeFileSync(join(dir, name), JSON.stringify(entry));
     const r = build(['--bundled', join(directory, 'bundled.json'), '--catalog-dir', dir, '--output', output]);
@@ -719,15 +857,29 @@ test('build-catalog argument, bundled, and entry edge cases', t => {
     assert.match(r.stderr, /without a slug/, name);
   }
   const arrayDir = mkdtempSync(join(directory, 'array-'));
-  writeFileSync(join(arrayDir, 'models.json'), JSON.stringify([
-    { slug: 'openrouter/vendor/a' }, { slug: 'openrouter/vendor/b' },
-  ]));
+  writeFileSync(
+    join(arrayDir, 'models.json'),
+    JSON.stringify([{ slug: 'openrouter/vendor/a' }, { slug: 'openrouter/vendor/b' }]),
+  );
   succeeds(build(['--bundled', join(directory, 'bundled.json'), '--catalog-dir', arrayDir, '--output', output]));
   const models = JSON.parse(readFileSync(output, 'utf8')).models;
-  assert.deepEqual(models.map(model => model.slug), ['openrouter/vendor/a', 'openrouter/vendor/b']);
-  assert.match(build(['--bundled', join(directory, 'bundled.json'), '--catalog-dir', catalogDir,
-    '--instructions', join(root, 'prompts', 'openrouter-instructions.md'), '--output', output]).stderr,
-    /Pass both --instructions and --persistent/);
+  assert.deepEqual(
+    models.map(model => model.slug),
+    ['openrouter/vendor/a', 'openrouter/vendor/b'],
+  );
+  assert.match(
+    build([
+      '--bundled',
+      join(directory, 'bundled.json'),
+      '--catalog-dir',
+      catalogDir,
+      '--instructions',
+      join(root, 'prompts', 'openrouter-instructions.md'),
+      '--output',
+      output,
+    ]).stderr,
+    /Pass both --instructions and --persistent/,
+  );
 });
 
 // ---------- toml-lines ----------
@@ -755,10 +907,10 @@ test('toml-lines multi-line strings, escapes, comments, and markers', () => {
   assert.deepEqual(logicalLines('a = 1 # """\nb = 2'), ['a = 1 # """', 'b = 2']);
   // Quotes inside single-line strings never open multi-line strings.
   assert.deepEqual(logicalLines('note = "a \\"\\"\\" inside"\na = 1'), ['note = "a \\"\\"\\" inside"', 'a = 1']);
-  assert.deepEqual(logicalLines("note = 'a \"\"\" inside'\na = 1"), ["note = 'a \"\"\" inside'", 'a = 1']);
+  assert.deepEqual(logicalLines('note = \'a """ inside\'\na = 1'), ['note = \'a """ inside\'', 'a = 1']);
   // Escaped quotes inside double-quoted single-line strings are skipped.
   assert.deepEqual(logicalLines('a = "x \\"y\\" z"\nb = 1'), ['a = "x \\"y\\" z"', 'b = 1']);
-  assert.deepEqual(logicalLines("a = 'x \"y\" z'\nb = 1"), ["a = 'x \"y\" z'", 'b = 1']);
+  assert.deepEqual(logicalLines('a = \'x "y" z\'\nb = 1'), ['a = \'x "y" z\'', 'b = 1']);
   assert.equal(hasManagedKeysMarker('# BEGIN codex-unified-router managed keys'), true);
   assert.equal(hasManagedKeysMarker('  # BEGIN codex-unified-router managed keys  '), true);
   assert.equal(hasManagedKeysMarker('x = "# BEGIN codex-unified-router managed keys"'), false);
@@ -803,7 +955,9 @@ test('prepare-credentials usage, quoting, and platform branches', t => {
   const winEnv = join(directory, 'win.env');
   writeFileSync(winEnv, 'OPENROUTER_API_KEY=synthetic-key\n');
   if (!windowsHost) chmodSync(winEnv, 0o644);
-  const winResult = runWin32('scripts/prepare-credentials.mjs', [winEnv], { env: { OPENROUTER_API_KEY: 'synthetic-key' } });
+  const winResult = runWin32('scripts/prepare-credentials.mjs', [winEnv], {
+    env: { OPENROUTER_API_KEY: 'synthetic-key' },
+  });
   assert.equal(winResult.status, 0, winResult.stderr);
   if (!windowsHost) assert.equal(statSync(winEnv).mode & 0o777, 0o644);
 });
@@ -815,27 +969,47 @@ test('verify-catalog covers array entries, non-router skips, and empty repos via
   mkdirSync(join(repo, 'catalog', 'vendor'), { recursive: true });
   writeFileSync(join(repo, 'prompts', 'openrouter-instructions.md'), 'synthetic instructions');
   writeFileSync(join(repo, 'prompts', 'openrouter-persistent.md'), 'synthetic persistent');
-  writeFileSync(join(repo, 'catalog', 'vendor', 'array.json'), JSON.stringify([
-    { slug: 'openrouter/vendor/a', display_name: 'A' },
-    { slug: 'openrouter/vendor/b', display_name: 'B' },
-  ]));
-  writeFileSync(join(repo, 'catalog', 'vendor', 'single.json'),
-    JSON.stringify({ slug: 'openrouter/vendor/c', display_name: 'C' }));
+  writeFileSync(
+    join(repo, 'catalog', 'vendor', 'array.json'),
+    JSON.stringify([
+      { slug: 'openrouter/vendor/a', display_name: 'A' },
+      { slug: 'openrouter/vendor/b', display_name: 'B' },
+    ]),
+  );
+  writeFileSync(
+    join(repo, 'catalog', 'vendor', 'single.json'),
+    JSON.stringify({ slug: 'openrouter/vendor/c', display_name: 'C' }),
+  );
   const directory = mkdtempSync(join(tmpdir(), 'router-verify-temp-out-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   writeFileSync(join(directory, 'bundled.json'), JSON.stringify({ models: [] }));
   const catalogFile = join(directory, 'models.json');
-  const build = spawnSync(process.execPath, [join(root, 'scripts', 'build-catalog.mjs'),
-    '--bundled', join(directory, 'bundled.json'), '--catalog-dir', join(repo, 'catalog'),
-    '--instructions', join(repo, 'prompts', 'openrouter-instructions.md'),
-    '--persistent', join(repo, 'prompts', 'openrouter-persistent.md'),
-    '--output', catalogFile], { encoding: 'utf8' });
+  const build = spawnSync(
+    process.execPath,
+    [
+      join(root, 'scripts', 'build-catalog.mjs'),
+      '--bundled',
+      join(directory, 'bundled.json'),
+      '--catalog-dir',
+      join(repo, 'catalog'),
+      '--instructions',
+      join(repo, 'prompts', 'openrouter-instructions.md'),
+      '--persistent',
+      join(repo, 'prompts', 'openrouter-persistent.md'),
+      '--output',
+      catalogFile,
+    ],
+    { encoding: 'utf8' },
+  );
   succeeds(build, build.stderr);
   // A non-router entry is skipped by the verifier (builds reject it).
-  writeFileSync(join(repo, 'catalog', 'vendor', 'plain.json'),
-    JSON.stringify({ slug: 'custom/plain', display_name: 'Plain' }));
+  writeFileSync(
+    join(repo, 'catalog', 'vendor', 'plain.json'),
+    JSON.stringify({ slug: 'custom/plain', display_name: 'Plain' }),
+  );
   const verify = spawnSync(process.execPath, [join(root, 'scripts', 'verify-catalog.mjs'), catalogFile], {
-    encoding: 'utf8', env: { ...process.env, CODEX_ROUTER_REPO_ROOT: repo },
+    encoding: 'utf8',
+    env: { ...process.env, CODEX_ROUTER_REPO_ROOT: repo },
   });
   succeeds(verify, verify.stderr);
   const empty = mkdtempSync(join(tmpdir(), 'router-verify-empty-'));
@@ -844,12 +1018,15 @@ test('verify-catalog covers array entries, non-router skips, and empty repos via
   mkdirSync(join(empty, 'catalog', 'vendor'), { recursive: true });
   writeFileSync(join(empty, 'prompts', 'openrouter-instructions.md'), 'synthetic instructions');
   writeFileSync(join(empty, 'prompts', 'openrouter-persistent.md'), 'synthetic persistent');
-  writeFileSync(join(empty, 'catalog', 'vendor', 'plain.json'),
-    JSON.stringify({ slug: 'custom/plain', display_name: 'Plain' }));
+  writeFileSync(
+    join(empty, 'catalog', 'vendor', 'plain.json'),
+    JSON.stringify({ slug: 'custom/plain', display_name: 'Plain' }),
+  );
   const emptyCatalog = join(directory, 'empty.json');
   writeFileSync(emptyCatalog, JSON.stringify({ models: [] }));
   const result = spawnSync(process.execPath, [join(root, 'scripts', 'verify-catalog.mjs'), emptyCatalog], {
-    encoding: 'utf8', env: { ...process.env, CODEX_ROUTER_REPO_ROOT: empty },
+    encoding: 'utf8',
+    env: { ...process.env, CODEX_ROUTER_REPO_ROOT: empty },
   });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /No router catalog entries were checked/);

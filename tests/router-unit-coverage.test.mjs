@@ -38,14 +38,22 @@ const sessions = await import('../router/sessions.mjs');
 const webSearch = await import('../router/web-search.mjs');
 
 function sseBlocks(raw) {
-  return String(raw).split(/\r?\n\r?\n/).filter(block => block.trim()).map(block => {
-    const data = block.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
-    try {
-      return JSON.parse(data);
-    } catch {
-      return null;
-    }
-  }).filter(Boolean);
+  return String(raw)
+    .split(/\r?\n\r?\n/)
+    .filter(block => block.trim())
+    .map(block => {
+      const data = block
+        .split(/\r?\n/)
+        .filter(line => line.startsWith('data:'))
+        .map(line => line.slice(5).trimStart())
+        .join('\n');
+      try {
+        return JSON.parse(data);
+      } catch {
+        return null;
+      }
+    })
+    .filter(Boolean);
 }
 
 function collectStream(stream, writes) {
@@ -94,7 +102,10 @@ function uniqueId(prefix) {
 
 test('adapt shapes DeepSeek structured output for array, string, and missing inputs', () => {
   const schema = { type: 'object', properties: { a: { type: 'string' } } };
-  const arrayRequest = { text: { format: { type: 'json_schema', name: 'answer', schema } }, input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'hi' }] }] };
+  const arrayRequest = {
+    text: { format: { type: 'json_schema', name: 'answer', schema } },
+    input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'hi' }] }],
+  };
   const adaptation = adapt.adaptForUpstream(arrayRequest, 'openrouter', 'deepseek/deepseek-chat', 'scope-adapt-1');
   assert.ok(adaptation.structuredOutputInstruction);
   assert.equal(arrayRequest.text.format.type, 'json_object');
@@ -142,7 +153,11 @@ test('adapt remaps only DeepSeek reasoning efforts', () => {
 
 test('adapt normalizes OpenAI inputs by dropping signed thinking and plaintext reasoning', () => {
   const thinkingPrefix = 'codex-router-anthropic-thinking:v1:';
-  const signed = { type: 'reasoning', encrypted_content: `${thinkingPrefix}abc`, content: [{ type: 'text', text: 'x' }] };
+  const signed = {
+    type: 'reasoning',
+    encrypted_content: `${thinkingPrefix}abc`,
+    content: [{ type: 'text', text: 'x' }],
+  };
   const plain = { type: 'reasoning', content: [{ type: 'text', text: 'plain' }] };
   const kept = { type: 'reasoning', encrypted_content: 'opaque', content: [] };
   const keptWithContent = { type: 'reasoning', encrypted_content: 'opaque', content: [{ type: 'text', text: 'y' }] };
@@ -200,8 +215,14 @@ test('adapt keeps a step run together across reasoning and assistant text', () =
     ],
   };
   adapt.adaptForUpstream(request, 'openrouter', 'openai/gpt-4', 's');
-  const callIndexes = request.input.map((item, index) => [item, index]).filter(([item]) => item?.type === 'function_call').map(([, index]) => index);
-  const outputIndexes = request.input.map((item, index) => [item, index]).filter(([item]) => item?.type === 'function_call_output').map(([, index]) => index);
+  const callIndexes = request.input
+    .map((item, index) => [item, index])
+    .filter(([item]) => item?.type === 'function_call')
+    .map(([, index]) => index);
+  const outputIndexes = request.input
+    .map((item, index) => [item, index])
+    .filter(([item]) => item?.type === 'function_call_output')
+    .map(([, index]) => index);
   assert.ok(Math.max(...callIndexes) < Math.min(...outputIndexes));
 });
 
@@ -214,7 +235,12 @@ test('adapt converts exact untrusted context outputs and counts router-written o
   const request = { input: [withCall, exact, withCallId, emptyName, nonString] };
   const adaptation = adapt.adaptForUpstream(request, 'openrouter', 'openai/gpt-4', 'scope-untrusted');
   assert.equal(adaptation.untrustedContext, 1);
-  assert.ok(request.input.some(item => item?.type === 'message' && item.content?.[0]?.text?.includes('<external_goal>objective text</external_goal>')));
+  assert.ok(
+    request.input.some(
+      item =>
+        item?.type === 'message' && item.content?.[0]?.text?.includes('<external_goal>objective text</external_goal>'),
+    ),
+  );
   assert.ok(request.input.some(item => item === withCallId || item?.call_id === 'x'));
 
   const emptyOutput = { type: 'function_call_output', name: 'goal', output: '' };
@@ -232,7 +258,9 @@ test('adapt converts exact untrusted context outputs and counts router-written o
 
 test('adapt applies endpoint pins, protected deny, and prompt-cache handling on OpenRouter', () => {
   const pinned = { input: [], provider: { order: ['kept'], data_collection: 'allow' } };
-  const pinnedAdaptation = adapt.adaptForUpstream(pinned, 'openrouter', 'deepseek/deepseek-chat', 's', { endpoints: ['a', 'b'] });
+  const pinnedAdaptation = adapt.adaptForUpstream(pinned, 'openrouter', 'deepseek/deepseek-chat', 's', {
+    endpoints: ['a', 'b'],
+  });
   assert.deepEqual(pinnedAdaptation.providerOrder, ['a', 'b']);
   assert.deepEqual(pinned.provider, { order: ['a', 'b'], allow_fallbacks: false, data_collection: 'allow' });
 
@@ -241,7 +269,9 @@ test('adapt applies endpoint pins, protected deny, and prompt-cache handling on 
   assert.equal(protectedRequest.provider.data_collection, 'deny');
 
   const cached = { input: [], cache_control: { type: 'ephemeral' } };
-  const cachedAdaptation = adapt.adaptForUpstream(cached, 'openrouter', 'anthropic/claude-sonnet-5-5', 's', { promptCache: 'none' });
+  const cachedAdaptation = adapt.adaptForUpstream(cached, 'openrouter', 'anthropic/claude-sonnet-5-5', 's', {
+    promptCache: 'none',
+  });
   assert.equal(cached.cache_control, undefined);
   assert.equal(cachedAdaptation.promptCachingAdded, false);
 
@@ -272,19 +302,29 @@ test('adapt recovery compacts large histories, pairs split tool calls, and drops
   assert.equal(recovery.droppedReasoningItems, 1);
   assert.ok(['latest-user-turn', 'recent-tail'].includes(recovery.compactionStrategy));
 
-  const small = { input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'hi' }] }], model: 'm' };
+  const small = {
+    input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'hi' }] }],
+    model: 'm',
+  };
   const smallBody = Buffer.from(JSON.stringify(small));
   const smallRecovery = adapt.prepareOpenRouterRecovery(small, smallBody, null);
   assert.equal(smallRecovery.compactionStrategy, null);
   assert.equal(smallRecovery.droppedItems, 0);
 
-  const paired = { input: [
-    { type: 'message', role: 'developer', content: [{ type: 'input_text', text: 'ctx' }] },
-    ...Array.from({ length: 85 }, (_, i) => ({ type: 'message', role: 'user', content: [{ type: 'input_text', text: `u${i}` }] })),
-    { type: 'function_call', call_id: 'tail-call', name: 'tool_a', arguments: '{}' },
-    { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'latest question' }] },
-    { type: 'function_call_output', call_id: 'tail-call', output: 'tail result' },
-  ], model: 'm' };
+  const paired = {
+    input: [
+      { type: 'message', role: 'developer', content: [{ type: 'input_text', text: 'ctx' }] },
+      ...Array.from({ length: 85 }, (_, i) => ({
+        type: 'message',
+        role: 'user',
+        content: [{ type: 'input_text', text: `u${i}` }],
+      })),
+      { type: 'function_call', call_id: 'tail-call', name: 'tool_a', arguments: '{}' },
+      { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'latest question' }] },
+      { type: 'function_call_output', call_id: 'tail-call', output: 'tail result' },
+    ],
+    model: 'm',
+  };
   const pairedRecovery = adapt.prepareOpenRouterRecovery(paired, Buffer.from(JSON.stringify(paired)), null);
   const hasCall = pairedRecovery.body.toString().includes('tail-call');
   assert.ok(hasCall);
@@ -292,7 +332,10 @@ test('adapt recovery compacts large histories, pairs split tool calls, and drops
 
 test('adapt recovery keeps the DeepSeek schema instruction last and clears effort updates', () => {
   const schema = { type: 'object', properties: {} };
-  const request = { text: { format: { type: 'json_schema', schema } }, input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'q' }] }] };
+  const request = {
+    text: { format: { type: 'json_schema', schema } },
+    input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'q' }] }],
+  };
   adapt.adaptForUpstream(request, 'openrouter', 'deepseek/deepseek-chat', 's');
   const instruction = request.input.at(-1);
   assert.equal(instruction.role, 'developer');
@@ -324,7 +367,11 @@ test('adapt recovery keeps the DeepSeek schema instruction last and clears effor
     reasoning: { effort: 'high' },
     model: 'm',
   };
-  const malformed = adapt.prepareOpenRouterRecovery(malformedUpdates, Buffer.from(JSON.stringify(malformedUpdates)), null);
+  const malformed = adapt.prepareOpenRouterRecovery(
+    malformedUpdates,
+    Buffer.from(JSON.stringify(malformedUpdates)),
+    null,
+  );
   const malformedParsed = JSON.parse(malformed.body.toString('utf8'));
   assert.equal(malformedParsed.reasoning.effort, 'high');
 
@@ -354,15 +401,24 @@ test('anthropic headers, effort mapping, and thinking-off checks', () => {
   assert.equal(anthropic.turnsThinkingOff('claude-sonnet-5-5', 'none'), true);
   assert.equal(anthropic.turnsThinkingOff('claude-opus-5', 'none'), false);
   assert.equal(anthropic.turnsThinkingOff('claude-sonnet-5-5', 'low'), false);
-  assert.equal(anthropic.isAnthropicThinking({ type: 'reasoning', encrypted_content: 'codex-router-anthropic-thinking:v1:abc' }), true);
+  assert.equal(
+    anthropic.isAnthropicThinking({ type: 'reasoning', encrypted_content: 'codex-router-anthropic-thinking:v1:abc' }),
+    true,
+  );
   assert.equal(anthropic.isAnthropicThinking({ type: 'reasoning', encrypted_content: 'other' }), false);
   assert.equal(anthropic.isAnthropicThinking({ type: 'message' }), false);
 });
 
 test('anthropic messages drop malformed thinking but keep redacted thinking', () => {
   const malformed = { type: 'reasoning', encrypted_content: 'codex-router-anthropic-thinking:v1:!!!not-base64!!!' };
-  const wrongShape = { type: 'reasoning', encrypted_content: `codex-router-anthropic-thinking:v1:${Buffer.from(JSON.stringify({ type: 'thinking', thinking: 42 })).toString('base64url')}` };
-  const redacted = { type: 'reasoning', encrypted_content: `codex-router-anthropic-thinking:v1:${Buffer.from(JSON.stringify({ type: 'redacted_thinking', data: 'secret' })).toString('base64url')}` };
+  const wrongShape = {
+    type: 'reasoning',
+    encrypted_content: `codex-router-anthropic-thinking:v1:${Buffer.from(JSON.stringify({ type: 'thinking', thinking: 42 })).toString('base64url')}`,
+  };
+  const redacted = {
+    type: 'reasoning',
+    encrypted_content: `codex-router-anthropic-thinking:v1:${Buffer.from(JSON.stringify({ type: 'redacted_thinking', data: 'secret' })).toString('base64url')}`,
+  };
   const request = {
     model: 'claude-sonnet-5-5',
     tools: [{ type: 'function', name: 'tool_a', parameters: { type: 'object' } }],
@@ -391,7 +447,11 @@ test('anthropic messages cover images, refusals, namespaces, and odd call IDs', 
       { type: 'function', name: 'plain', description: 'plain tool', parameters: { type: 'object', properties: {} } },
       { type: 'custom', name: 'writer', description: 'writes', format: { definition: 'input = "x";', syntax: 'ebnf' } },
       { type: 'namespace', name: 'functions', tools: [{ type: 'function', name: 'grouped', parameters: null }] },
-      { type: 'namespace', name: 'team', tools: [{ type: 'function', name: 'weird name!', parameters: { type: 'object' } }] },
+      {
+        type: 'namespace',
+        name: 'team',
+        tools: [{ type: 'function', name: 'weird name!', parameters: { type: 'object' } }],
+      },
       { type: 'other', name: 'ignored' },
       { type: 'function', name: '' },
       { type: 'function' },
@@ -399,12 +459,31 @@ test('anthropic messages cover images, refusals, namespaces, and odd call IDs', 
     input: [
       { type: 'message', role: 'developer', content: [{ type: 'input_text', text: 'opening rules' }] },
       { type: 'message', role: 'user', content: 'string content becomes text' },
-      { type: 'message', role: 'user', content: [{ type: 'input_text', text: '' }, { type: 'input_text', text: 'real' }] },
+      {
+        type: 'message',
+        role: 'user',
+        content: [
+          { type: 'input_text', text: '' },
+          { type: 'input_text', text: 'real' },
+        ],
+      },
       { type: 'message', role: 'user', content: [{ type: 'refusal', refusal: 'cannot' }] },
       { type: 'message', role: 'user', content: [{ type: 'input_image', image_url: 'data:image/tiff;base64,AAAA' }] },
-      { type: 'message', role: 'user', content: [{ type: 'input_image', image_url: { url: 'data:image/png;base64,BBBB' } }] },
-      { type: 'message', role: 'user', content: [{ type: 'input_image', image_url: { url: 'https://example.com/pic.png' } }] },
-      { type: 'message', role: 'user', content: [{ type: 'input_image', image_url: { url: 'ftp://example.com/pic.png' } }] },
+      {
+        type: 'message',
+        role: 'user',
+        content: [{ type: 'input_image', image_url: { url: 'data:image/png;base64,BBBB' } }],
+      },
+      {
+        type: 'message',
+        role: 'user',
+        content: [{ type: 'input_image', image_url: { url: 'https://example.com/pic.png' } }],
+      },
+      {
+        type: 'message',
+        role: 'user',
+        content: [{ type: 'input_image', image_url: { url: 'ftp://example.com/pic.png' } }],
+      },
       { type: 'message', role: 'user', content: [{ type: 'input_image', image_url: 42 }] },
       { type: 'message', role: 'user', content: [{ type: 'unknown_part', text: 'dropped' }] },
       { type: 'function_call', call_id: 'call with spaces!', name: 'plain', arguments: '{"a":1}' },
@@ -425,11 +504,18 @@ test('anthropic messages cover images, refusals, namespaces, and odd call IDs', 
   assert.ok(body.messages[0].role === 'user');
   assert.ok(body.tools.length >= 3);
   assert.ok(declared.size >= 3);
-  const toolUseIds = body.messages.flatMap(message => message.content ?? []).filter(block => block.type === 'tool_use').map(block => block.id);
+  const toolUseIds = body.messages
+    .flatMap(message => message.content ?? [])
+    .filter(block => block.type === 'tool_use')
+    .map(block => block.id);
   assert.ok(toolUseIds.every(id => /^[A-Za-z0-9_-]+$/.test(id)));
   const names = body.tools.map(tool => tool.name);
   assert.ok(names.every(name => /^[A-Za-z0-9_-]+$/.test(name) && name.length <= 64));
-  assert.ok(!body.messages.some(message => message.content?.some(block => block.type === 'tool_use' && block.callId === 'unanswered')));
+  assert.ok(
+    !body.messages.some(message =>
+      message.content?.some(block => block.type === 'tool_use' && block.callId === 'unanswered'),
+    ),
+  );
 });
 
 test('anthropic messages handle string input, empty history, and assistant-only tails', () => {
@@ -449,7 +535,10 @@ test('anthropic messages handle string input, empty history, and assistant-only 
     model: 'claude-sonnet-5-5',
     input: [
       { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'hi' }] },
-      { type: 'reasoning', encrypted_content: `codex-router-anthropic-thinking:v1:${Buffer.from(JSON.stringify({ type: 'thinking', thinking: 'hmm', signature: 'sig' })).toString('base64url')}` },
+      {
+        type: 'reasoning',
+        encrypted_content: `codex-router-anthropic-thinking:v1:${Buffer.from(JSON.stringify({ type: 'thinking', thinking: 'hmm', signature: 'sig' })).toString('base64url')}`,
+      },
     ],
   });
   assert.ok(!thinkingOnly.body.messages.some(message => message.role === 'assistant'));
@@ -479,13 +568,25 @@ test('anthropic developer flush joins the user turn when no user turn exists yet
       { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'now user' }] },
     ],
   });
-  assert.ok(direct.body.messages.some(message => message.content?.some(block => block.text === 'developer before any user')));
+  assert.ok(
+    direct.body.messages.some(message => message.content?.some(block => block.text === 'developer before any user')),
+  );
 });
 
 test('anthropic hasSystemPrompt, max tokens, and request options', () => {
   assert.equal(anthropic.hasSystemPrompt({ instructions: 'rules', input: [] }), true);
-  assert.equal(anthropic.hasSystemPrompt({ input: [{ type: 'message', role: 'developer', content: [{ type: 'input_text', text: 'rules' }] }] }), true);
-  assert.equal(anthropic.hasSystemPrompt({ input: [{ type: 'message', role: 'developer', content: [{ type: 'input_text', text: '' }] }] }), false);
+  assert.equal(
+    anthropic.hasSystemPrompt({
+      input: [{ type: 'message', role: 'developer', content: [{ type: 'input_text', text: 'rules' }] }],
+    }),
+    true,
+  );
+  assert.equal(
+    anthropic.hasSystemPrompt({
+      input: [{ type: 'message', role: 'developer', content: [{ type: 'input_text', text: '' }] }],
+    }),
+    false,
+  );
   assert.equal(anthropic.hasSystemPrompt({ input: [{ type: 'message', role: 'user', content: 'hi' }] }), false);
   assert.equal(anthropic.hasSystemPrompt({ input: 'question' }), false);
   assert.equal(anthropic.messagesMaxTokens({ max_output_tokens: 100 }), 100);
@@ -510,27 +611,44 @@ test('anthropic hasSystemPrompt, max tokens, and request options', () => {
   );
   assert.deepEqual(budgeted.body.thinking, { type: 'enabled', budget_tokens: 1000 });
   assert.deepEqual(budgeted.betas, []);
-  const off = anthropic.messagesRequest(
-    { model: 'claude-sonnet-5-5', input: [{ role: 'user', content: 'hi' }], reasoning: { effort: 'none' } },
-  );
+  const off = anthropic.messagesRequest({
+    model: 'claude-sonnet-5-5',
+    input: [{ role: 'user', content: 'hi' }],
+    reasoning: { effort: 'none' },
+  });
   assert.deepEqual(off.body.thinking, { type: 'between_tools' });
-  const summarized = anthropic.messagesRequest(
-    { model: 'claude-sonnet-5-5', input: [{ role: 'user', content: 'hi' }], reasoning: { summary: 'none' } },
-  );
+  const summarized = anthropic.messagesRequest({
+    model: 'claude-sonnet-5-5',
+    input: [{ role: 'user', content: 'hi' }],
+    reasoning: { summary: 'none' },
+  });
   assert.equal(summarized.body.thinking.display, 'omitted');
-  const jsonSchema = anthropic.messagesRequest(
-    { model: 'claude-sonnet-5-5', input: [{ role: 'user', content: 'hi' }], text: { format: { type: 'json_schema', schema: { type: 'object' } } } },
-  );
+  const jsonSchema = anthropic.messagesRequest({
+    model: 'claude-sonnet-5-5',
+    input: [{ role: 'user', content: 'hi' }],
+    text: { format: { type: 'json_schema', schema: { type: 'object' } } },
+  });
   assert.deepEqual(jsonSchema.body.output_config.format, { type: 'json_schema', schema: { type: 'object' } });
-  const noTools = anthropic.messagesRequest({ model: 'claude-sonnet-5-5', input: [{ role: 'user', content: 'hi' }], tool_choice: 'none' });
+  const noTools = anthropic.messagesRequest({
+    model: 'claude-sonnet-5-5',
+    input: [{ role: 'user', content: 'hi' }],
+    tool_choice: 'none',
+  });
   assert.equal(noTools.body.tools, undefined);
-  const toolChoice = anthropic.messagesRequest(
-    { model: 'claude-sonnet-5-5', input: [{ role: 'user', content: 'hi' }], tools: [{ type: 'function', name: 't', parameters: { type: 'object' } }], tool_choice: 'none', parallel_tool_calls: false },
-  );
+  const toolChoice = anthropic.messagesRequest({
+    model: 'claude-sonnet-5-5',
+    input: [{ role: 'user', content: 'hi' }],
+    tools: [{ type: 'function', name: 't', parameters: { type: 'object' } }],
+    tool_choice: 'none',
+    parallel_tool_calls: false,
+  });
   assert.deepEqual(toolChoice.body.tool_choice, { type: 'none' });
-  const parallel = anthropic.messagesRequest(
-    { model: 'claude-sonnet-5-5', input: [{ role: 'user', content: 'hi' }], tools: [{ type: 'function', name: 't', parameters: { type: 'object' } }], parallel_tool_calls: false },
-  );
+  const parallel = anthropic.messagesRequest({
+    model: 'claude-sonnet-5-5',
+    input: [{ role: 'user', content: 'hi' }],
+    tools: [{ type: 'function', name: 't', parameters: { type: 'object' } }],
+    parallel_tool_calls: false,
+  });
   assert.equal(parallel.body.tool_choice.disable_parallel_tool_use, true);
 });
 
@@ -548,18 +666,33 @@ test('anthropic stream translates text, thinking, redacted, and tool calls', asy
   assert.notEqual(translated, upstream);
   const pendingFirst = collectPiped(translated);
   const events = [
-    { type: 'message_start', message: { id: 'msg-1', model: 'claude-sonnet-5-5', usage: { input_tokens: 10, cache_read_input_tokens: 2, cache_creation_input_tokens: 3, output_tokens: 0 } } },
+    {
+      type: 'message_start',
+      message: {
+        id: 'msg-1',
+        model: 'claude-sonnet-5-5',
+        usage: { input_tokens: 10, cache_read_input_tokens: 2, cache_creation_input_tokens: 3, output_tokens: 0 },
+      },
+    },
     { type: 'content_block_start', index: 0, content_block: { type: 'text', text: 'Hi' } },
     { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: ' there' } },
     { type: 'content_block_stop', index: 0 },
     { type: 'content_block_start', index: 1, content_block: { type: 'redacted_thinking', data: 'hidden' } },
     { type: 'content_block_stop', index: 1 },
-    { type: 'content_block_start', index: 2, content_block: { type: 'tool_use', id: 'call-1', name: 'get_weather', input: { city: 'Paris' } } },
+    {
+      type: 'content_block_start',
+      index: 2,
+      content_block: { type: 'tool_use', id: 'call-1', name: 'get_weather', input: { city: 'Paris' } },
+    },
     { type: 'content_block_delta', index: 2, delta: { type: 'input_json_delta', partial_json: '{"city":' } },
     { type: 'content_block_stop', index: 2 },
     { type: 'content_block_start', index: 3, content_block: { type: 'unknown_block' } },
     { type: 'content_block_stop', index: 3 },
-    { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 20, output_tokens_details: { thinking_tokens: 5 } } },
+    {
+      type: 'message_delta',
+      delta: { stop_reason: 'tool_use' },
+      usage: { output_tokens: 20, output_tokens_details: { thinking_tokens: 5 } },
+    },
     { type: 'message_stop' },
   ];
   for (const event of events) upstream.push(`event: message\ndata: ${JSON.stringify(event)}\n\n`);
@@ -601,7 +734,9 @@ test('anthropic stream handles custom calls, thinking without signature, and sto
     { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: {} },
     { type: 'message_stop' },
   ]);
-  const reasoningDone = thinkingNoSig.find(event => event.type === 'response.output_item.done' && event.item?.type === 'reasoning');
+  const reasoningDone = thinkingNoSig.find(
+    event => event.type === 'response.output_item.done' && event.item?.type === 'reasoning',
+  );
   assert.ok(reasoningDone);
   assert.equal(reasoningDone.item.encrypted_content, undefined);
 
@@ -613,11 +748,16 @@ test('anthropic stream handles custom calls, thinking without signature, and sto
     { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: {} },
     { type: 'message_stop' },
   ]);
-  const customDone = custom.find(event => event.type === 'response.output_item.done' && event.item?.type === 'custom_tool_call');
+  const customDone = custom.find(
+    event => event.type === 'response.output_item.done' && event.item?.type === 'custom_tool_call',
+  );
   assert.equal(customDone.item.input, 'hi');
 
   // Input carried by the start block alone stands; an input that is not a string becomes empty.
-  for (const [input, expected] of [[{ input: 'from start' }, 'from start'], [{ input: 5 }, '']]) {
+  for (const [input, expected] of [
+    [{ input: 'from start' }, 'from start'],
+    [{ input: 5 }, ''],
+  ]) {
     const events = await runStream([
       { type: 'message_start', message: { id: 'm2b', usage: {} } },
       { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'c2', name: 'writer', input } },
@@ -633,7 +773,13 @@ test('anthropic stream handles custom calls, thinking without signature, and sto
     { type: 'message_delta', delta: { stop_reason: 'refusal', stop_details: { category: 'safety' } }, usage: {} },
     { type: 'message_stop' },
   ]);
-  assert.ok(refusal.some(event => event.type === 'response.completed' && event.response.output.some(item => item.content?.[0]?.text?.includes('declined'))));
+  assert.ok(
+    refusal.some(
+      event =>
+        event.type === 'response.completed' &&
+        event.response.output.some(item => item.content?.[0]?.text?.includes('declined')),
+    ),
+  );
 
   const refusalNoCategory = await runStream([
     { type: 'message_start', message: { id: 'm4', usage: {} } },
@@ -664,10 +810,14 @@ test('anthropic stream reports thinking drops, skips bad events, and fails overs
   upstream.headers = { 'content-type': 'text/event-stream' };
   const translated = anthropic.anthropicResponse(upstream, new Map(), (level, event) => logs.push([level, event]));
   const pending = collectPiped(translated);
-  upstream.push(`event: message\ndata: ${JSON.stringify({ type: 'message_start', message: { id: 'drop-1', usage: {}, input_transformations: [{ reason: 'prefix_mismatch' }, { reason: 42 }] } })}\n\n`);
+  upstream.push(
+    `event: message\ndata: ${JSON.stringify({ type: 'message_start', message: { id: 'drop-1', usage: {}, input_transformations: [{ reason: 'prefix_mismatch' }, { reason: 42 }] } })}\n\n`,
+  );
   upstream.push('event: message\ndata: {not-json}\n\n');
   upstream.push('event: message\n\n');
-  upstream.push(`event: message\ndata: ${JSON.stringify({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { input_tokens: 'bad', output_tokens: NaN } })}\n\n`);
+  upstream.push(
+    `event: message\ndata: ${JSON.stringify({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { input_tokens: 'bad', output_tokens: NaN } })}\n\n`,
+  );
   upstream.push(`event: message\ndata: ${JSON.stringify({ type: 'message_stop' })}\n\n`);
   upstream.push(null);
   const output = sseBlocks(await pending);
@@ -679,7 +829,9 @@ test('anthropic stream reports thinking drops, skips bad events, and fails overs
   failing.headers = { 'content-type': 'text/event-stream' };
   const failedStream = anthropic.anthropicResponse(failing, new Map(), () => {});
   const failedPending = collectPiped(failedStream);
-  failing.push(`event: message\ndata: ${JSON.stringify({ type: 'error', error: { type: 'rate_limit_error', message: 'slow down' } })}\n\n`);
+  failing.push(
+    `event: message\ndata: ${JSON.stringify({ type: 'error', error: { type: 'rate_limit_error', message: 'slow down' } })}\n\n`,
+  );
   failing.push(null);
   const failed = sseBlocks(await failedPending);
   const failure = failed.find(event => event.type === 'response.failed');
@@ -690,10 +842,15 @@ test('anthropic stream reports thinking drops, skips bad events, and fails overs
   overflowFail.headers = { 'content-type': 'text/event-stream' };
   const overflowStream = anthropic.anthropicResponse(overflowFail, new Map(), () => {});
   const overflowPending = collectPiped(overflowStream);
-  overflowFail.push(`event: message\ndata: ${JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'maximum context length exceeded' } })}\n\n`);
+  overflowFail.push(
+    `event: message\ndata: ${JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'maximum context length exceeded' } })}\n\n`,
+  );
   overflowFail.push(null);
   const overflowed = sseBlocks(await overflowPending);
-  assert.equal(overflowed.find(event => event.type === 'response.failed').response.error.code, 'context_length_exceeded');
+  assert.equal(
+    overflowed.find(event => event.type === 'response.failed').response.error.code,
+    'context_length_exceeded',
+  );
 
   const genericFail = new Readable({ read() {} });
   genericFail.statusCode = 200;
@@ -706,20 +863,43 @@ test('anthropic stream reports thinking drops, skips bad events, and fails overs
   assert.equal(generic.find(event => event.type === 'response.failed').response.error.code, 'server_error');
 
   const passthrough = { statusCode: 400, headers: { 'content-type': 'application/json' } };
-  assert.equal(anthropic.anthropicResponse(passthrough, new Map(), () => {}), passthrough);
+  assert.equal(
+    anthropic.anthropicResponse(passthrough, new Map(), () => {}),
+    passthrough,
+  );
   const wrongType = { statusCode: 200, headers: { 'content-type': 'application/json' } };
-  assert.equal(anthropic.anthropicResponse(wrongType, new Map(), () => {}), wrongType);
+  assert.equal(
+    anthropic.anthropicResponse(wrongType, new Map(), () => {}),
+    wrongType,
+  );
 });
 
 test('anthropic refusals map statuses with and without parseable bodies', () => {
-  assert.equal(anthropic.anthropicRefusal(401, Buffer.from(JSON.stringify({ error: { type: 'authentication_error' } }))), 'authentication_error');
+  assert.equal(
+    anthropic.anthropicRefusal(401, Buffer.from(JSON.stringify({ error: { type: 'authentication_error' } }))),
+    'authentication_error',
+  );
   assert.equal(anthropic.anthropicRefusal(403, Buffer.from('not json')), 'http_403');
   // An empty type names nothing, and an empty reason would read as no refusal.
   assert.equal(anthropic.anthropicRefusal(401, Buffer.from(JSON.stringify({ error: { type: '' } }))), 'http_401');
-  assert.equal(anthropic.anthropicRefusal(429, Buffer.from(JSON.stringify({ error: { type: 'rate_limit', details: { error_code: 'enforced_spend_limit_reached' } } }))), 'enforced_spend_limit_reached');
+  assert.equal(
+    anthropic.anthropicRefusal(
+      429,
+      Buffer.from(
+        JSON.stringify({ error: { type: 'rate_limit', details: { error_code: 'enforced_spend_limit_reached' } } }),
+      ),
+    ),
+    'enforced_spend_limit_reached',
+  );
   assert.equal(anthropic.anthropicRefusal(429, Buffer.from(JSON.stringify({ error: { type: 'rate_limit' } }))), null);
-  assert.equal(anthropic.anthropicRefusal(400, Buffer.from(JSON.stringify({ error: { message: 'credit balance too low' } }))), 'billing');
-  assert.equal(anthropic.anthropicRefusal(400, Buffer.from(JSON.stringify({ error: { message: 'usage limits hit' } }))), 'billing');
+  assert.equal(
+    anthropic.anthropicRefusal(400, Buffer.from(JSON.stringify({ error: { message: 'credit balance too low' } }))),
+    'billing',
+  );
+  assert.equal(
+    anthropic.anthropicRefusal(400, Buffer.from(JSON.stringify({ error: { message: 'usage limits hit' } }))),
+    'billing',
+  );
   assert.equal(anthropic.anthropicRefusal(400, Buffer.from(JSON.stringify({ error: { message: 'other' } }))), null);
   assert.equal(anthropic.anthropicRefusal(500, Buffer.from(JSON.stringify({ error: { message: 'boom' } }))), null);
 });
@@ -731,7 +911,11 @@ test('config exposes host, port, keys, and logging helpers', () => {
   assert.equal(typeof config.port, 'number');
   assert.equal(config.openrouterApiKey, 'test-openrouter-key');
   assert.equal(config.anthropicApiKey, 'test-anthropic-key');
-  assert.ok(/^[a-f0-9]{64}$/.test(config.routerToken) || /^[b]{64}$/.test(config.routerToken) || config.routerToken.length === 64);
+  assert.ok(
+    /^[a-f0-9]{64}$/.test(config.routerToken) ||
+      /^[b]{64}$/.test(config.routerToken) ||
+      config.routerToken.length === 64,
+  );
   assert.deepEqual(config.logLevels, { error: 0, info: 1, debug: 2 });
   assert.equal(config.configuredLogLevel, 'error');
 });
@@ -772,18 +956,21 @@ test('config persists JSON atomically and logs write failures', () => {
 
 test('config reads quoted environment files', async () => {
   const envFile = join(routerHome, `quoted-${uniqueId('env')}.env`);
-  writeFileSync(envFile, [
-    '# comment line',
-    '',
-    'PLAIN=value',
-    'SPACED = spaced value ',
-    'DOUBLE="quoted value"',
-    "SINGLE='single value'",
-    'EMPTY=',
-    'NOEQUALS',
-    '=nokey',
-    '  KEY_WITH_SPACES  =  trimmed  ',
-  ].join('\n'));
+  writeFileSync(
+    envFile,
+    [
+      '# comment line',
+      '',
+      'PLAIN=value',
+      'SPACED = spaced value ',
+      'DOUBLE="quoted value"',
+      "SINGLE='single value'",
+      'EMPTY=',
+      'NOEQUALS',
+      '=nokey',
+      '  KEY_WITH_SPACES  =  trimmed  ',
+    ].join('\n'),
+  );
   const code = `
     process.env.CODEX_ROUTER_ENV_FILE = ${JSON.stringify(envFile)};
     process.env.CODEX_ROUTER_TOKEN = ${JSON.stringify('c'.repeat(64))};
@@ -810,51 +997,81 @@ test('config rejects invalid log levels, tokens, and provider orders', async () 
     CODEX_ROUTER_LOG_LEVEL: 'verbose',
     CODEX_ROUTER_PROVIDER_ORDER: '',
   };
-  await assert.rejects(runChild(`await import(${JSON.stringify(moduleUrl('config.mjs'))});`, base), /CODEX_ROUTER_LOG_LEVEL/);
+  await assert.rejects(
+    runChild(`await import(${JSON.stringify(moduleUrl('config.mjs'))});`, base),
+    /CODEX_ROUTER_LOG_LEVEL/,
+  );
 
-  await assert.rejects(runChild(`await import(${JSON.stringify(moduleUrl('config.mjs'))});`, {
-    ...base, CODEX_ROUTER_LOG_LEVEL: 'error', CODEX_ROUTER_TOKEN: 'short',
-  }), /CODEX_ROUTER_TOKEN/);
+  await assert.rejects(
+    runChild(`await import(${JSON.stringify(moduleUrl('config.mjs'))});`, {
+      ...base,
+      CODEX_ROUTER_LOG_LEVEL: 'error',
+      CODEX_ROUTER_TOKEN: 'short',
+    }),
+    /CODEX_ROUTER_TOKEN/,
+  );
 
-  await assert.rejects(runChild(`await import(${JSON.stringify(moduleUrl('config.mjs'))});`, {
-    ...base, CODEX_ROUTER_LOG_LEVEL: 'error', CODEX_ROUTER_PROVIDER_ORDER: 'bad entry without equals; ',
-  }), /CODEX_ROUTER_PROVIDER_ORDER/);
+  await assert.rejects(
+    runChild(`await import(${JSON.stringify(moduleUrl('config.mjs'))});`, {
+      ...base,
+      CODEX_ROUTER_LOG_LEVEL: 'error',
+      CODEX_ROUTER_PROVIDER_ORDER: 'bad entry without equals; ',
+    }),
+    /CODEX_ROUTER_PROVIDER_ORDER/,
+  );
 
-  await assert.rejects(runChild(`await import(${JSON.stringify(moduleUrl('config.mjs'))});`, {
-    ...base, CODEX_ROUTER_LOG_LEVEL: 'error', CODEX_ROUTER_PROVIDER_ORDER: 'model=has space',
-  }), /CODEX_ROUTER_PROVIDER_ORDER/);
+  await assert.rejects(
+    runChild(`await import(${JSON.stringify(moduleUrl('config.mjs'))});`, {
+      ...base,
+      CODEX_ROUTER_LOG_LEVEL: 'error',
+      CODEX_ROUTER_PROVIDER_ORDER: 'model=has space',
+    }),
+    /CODEX_ROUTER_PROVIDER_ORDER/,
+  );
 
-  const good = await runChild(`
+  const good = await runChild(
+    `
     const config = await import(${JSON.stringify(moduleUrl('config.mjs'))});
     console.log(JSON.stringify([...config.providerOrders.entries()]));
-  `, { ...base, CODEX_ROUTER_LOG_LEVEL: 'error', CODEX_ROUTER_PROVIDER_ORDER: 'a/b=c,d; e/f=g' });
-  assert.deepEqual(JSON.parse(good.stdout.trim().split('\n').at(-1)), [['a/b', ['c', 'd']], ['e/f', ['g']]]);
+  `,
+    { ...base, CODEX_ROUTER_LOG_LEVEL: 'error', CODEX_ROUTER_PROVIDER_ORDER: 'a/b=c,d; e/f=g' },
+  );
+  assert.deepEqual(JSON.parse(good.stdout.trim().split('\n').at(-1)), [
+    ['a/b', ['c', 'd']],
+    ['e/f', ['g']],
+  ]);
 });
 
 test('config ignores Anthropic sign-in tokens', async () => {
-  const withSignIn = await runChild(`
+  const withSignIn = await runChild(
+    `
     const config = await import(${JSON.stringify(moduleUrl('config.mjs'))});
     console.log(JSON.stringify(config.anthropicApiKey));
-  `, {
-    CODEX_ROUTER_ENV_FILE: join(routerHome, `missing-${uniqueId('env')}.env`),
-    CODEX_ROUTER_TOKEN: 'e'.repeat(64),
-    ANTHROPIC_API_KEY: 'sk-ant-oat-test-token',
-    OPENROUTER_API_KEY: '',
-    CODEX_ROUTER_LOG_LEVEL: 'error',
-    CODEX_ROUTER_PROVIDER_ORDER: '',
-  });
+  `,
+    {
+      CODEX_ROUTER_ENV_FILE: join(routerHome, `missing-${uniqueId('env')}.env`),
+      CODEX_ROUTER_TOKEN: 'e'.repeat(64),
+      ANTHROPIC_API_KEY: 'sk-ant-oat-test-token',
+      OPENROUTER_API_KEY: '',
+      CODEX_ROUTER_LOG_LEVEL: 'error',
+      CODEX_ROUTER_PROVIDER_ORDER: '',
+    },
+  );
   assert.equal(withSignIn.stdout.trim().split('\n').at(-1), '""');
-  const withKey = await runChild(`
+  const withKey = await runChild(
+    `
     const config = await import(${JSON.stringify(moduleUrl('config.mjs'))});
     console.log(JSON.stringify(config.anthropicApiKey));
-  `, {
-    CODEX_ROUTER_ENV_FILE: join(routerHome, `missing-${uniqueId('env')}.env`),
-    CODEX_ROUTER_TOKEN: 'e'.repeat(64),
-    ANTHROPIC_API_KEY: 'sk-ant-api-test-key',
-    OPENROUTER_API_KEY: '',
-    CODEX_ROUTER_LOG_LEVEL: 'error',
-    CODEX_ROUTER_PROVIDER_ORDER: '',
-  });
+  `,
+    {
+      CODEX_ROUTER_ENV_FILE: join(routerHome, `missing-${uniqueId('env')}.env`),
+      CODEX_ROUTER_TOKEN: 'e'.repeat(64),
+      ANTHROPIC_API_KEY: 'sk-ant-api-test-key',
+      OPENROUTER_API_KEY: '',
+      CODEX_ROUTER_LOG_LEVEL: 'error',
+      CODEX_ROUTER_PROVIDER_ORDER: '',
+    },
+  );
   assert.equal(JSON.parse(withKey.stdout.trim().split('\n').at(-1)), 'sk-ant-api-test-key');
 });
 
@@ -862,7 +1079,13 @@ test('config ignores Anthropic sign-in tokens', async () => {
 
 test('served-by passes through non-final events and annotates final ones', async () => {
   const source = {};
-  const stream = servedBy.servedByStream({ provider: 'Anthropic', route: 'anthropic', thinking: 'adaptive', endpoint: 'anthropic', source });
+  const stream = servedBy.servedByStream({
+    provider: 'Anthropic',
+    route: 'anthropic',
+    thinking: 'adaptive',
+    endpoint: 'anthropic',
+    source,
+  });
   const finalEvent = { type: 'response.completed', response: { id: 'resp-served-1', output: [], usage: {} } };
   const raw = await collectStream(stream, [
     'event: response.created\ndata: {"type":"response.created","response":{"id":"resp-served-1"}}\n\n',
@@ -919,11 +1142,15 @@ test('served-by ignores malformed final blocks and keeps other lines', async () 
 });
 
 test('served-by generation lookup resolves, stays pending, then goes unknown', async t => {
-  const generationId = `gen-${uniqueId('lookup').replace(/[^A-Za-z0-9-]/g, 'x').slice(0, 20)}`;
+  const generationId = `gen-${uniqueId('lookup')
+    .replace(/[^A-Za-z0-9-]/g, 'x')
+    .slice(0, 20)}`;
   const responseId = uniqueId('resp-lookup');
   const source = { generationId, upstreamFinal: true };
   const stream = servedBy.servedByStream({ provider: null, route: 'openrouter', source });
-  await collectStream(stream, [`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id: responseId, output: [] } })}\n\n`]);
+  await collectStream(stream, [
+    `event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id: responseId, output: [] } })}\n\n`,
+  ]);
   let calls = 0;
   t.mock.method(https, 'request', (options, onResponse) => {
     calls += 1;
@@ -953,9 +1180,16 @@ test('served-by generation lookup resolves, stays pending, then goes unknown', a
     mock.restoreAll();
   }
   const unknownId = uniqueId('resp-unknown');
-  const unknownSource = { generationId: `gen-${uniqueId('u').replace(/[^A-Za-z0-9-]/g, 'x').slice(0, 20)}`, upstreamFinal: true };
+  const unknownSource = {
+    generationId: `gen-${uniqueId('u')
+      .replace(/[^A-Za-z0-9-]/g, 'x')
+      .slice(0, 20)}`,
+    upstreamFinal: true,
+  };
   const unknownStream = servedBy.servedByStream({ provider: null, route: 'openrouter', source: unknownSource });
-  await collectStream(unknownStream, [`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id: unknownId, output: [] } })}\n\n`]);
+  await collectStream(unknownStream, [
+    `event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id: unknownId, output: [] } })}\n\n`,
+  ]);
   t.mock.method(https, 'request', (options, onResponse) => {
     const response = new Readable({ read() {} });
     response.statusCode = 429;
@@ -980,10 +1214,18 @@ test('served-by generation lookup resolves, stays pending, then goes unknown', a
 
 test('served-by lookup tolerates unreadable, oversized, and failing responses', async t => {
   async function lookupWithResponder(responder) {
-    const generationId = `gen-${uniqueId('tol').replace(/[^A-Za-z0-9-]/g, 'x').slice(0, 20)}`;
+    const generationId = `gen-${uniqueId('tol')
+      .replace(/[^A-Za-z0-9-]/g, 'x')
+      .slice(0, 20)}`;
     const responseId = uniqueId('resp-tol');
-    const stream = servedBy.servedByStream({ provider: null, route: 'openrouter', source: { generationId, upstreamFinal: true } });
-    await collectStream(stream, [`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id: responseId, output: [] } })}\n\n`]);
+    const stream = servedBy.servedByStream({
+      provider: null,
+      route: 'openrouter',
+      source: { generationId, upstreamFinal: true },
+    });
+    await collectStream(stream, [
+      `event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id: responseId, output: [] } })}\n\n`,
+    ]);
     t.mock.method(https, 'request', responder);
     try {
       return await servedBy.generationReport(responseId);
@@ -1042,10 +1284,18 @@ test('served-by lookup tolerates unreadable, oversized, and failing responses', 
 });
 
 test('served-by expires generations after a day and throttles lookups', async t => {
-  const generationId = `gen-${uniqueId('exp').replace(/[^A-Za-z0-9-]/g, 'x').slice(0, 20)}`;
+  const generationId = `gen-${uniqueId('exp')
+    .replace(/[^A-Za-z0-9-]/g, 'x')
+    .slice(0, 20)}`;
   const responseId = uniqueId('resp-exp');
-  const stream = servedBy.servedByStream({ provider: null, route: 'openrouter', source: { generationId, upstreamFinal: true } });
-  await collectStream(stream, [`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id: responseId, output: [] } })}\n\n`]);
+  const stream = servedBy.servedByStream({
+    provider: null,
+    route: 'openrouter',
+    source: { generationId, upstreamFinal: true },
+  });
+  await collectStream(stream, [
+    `event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id: responseId, output: [] } })}\n\n`,
+  ]);
   const realNow = Date.now;
   let now = realNow();
   t.mock.method(Date, 'now', () => now);
@@ -1089,14 +1339,30 @@ test('served-by drops expired generations when remembering new ones', async () =
   Date.now = () => now;
   try {
     const oldId = uniqueId('resp-old');
-    const oldGen = `gen-${uniqueId('old').replace(/[^A-Za-z0-9-]/g, 'x').slice(0, 20)}`;
-    const oldStream = servedBy.servedByStream({ provider: null, route: 'openrouter', source: { generationId: oldGen, upstreamFinal: true } });
-    await collectStream(oldStream, [`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id: oldId, output: [] } })}\n\n`]);
+    const oldGen = `gen-${uniqueId('old')
+      .replace(/[^A-Za-z0-9-]/g, 'x')
+      .slice(0, 20)}`;
+    const oldStream = servedBy.servedByStream({
+      provider: null,
+      route: 'openrouter',
+      source: { generationId: oldGen, upstreamFinal: true },
+    });
+    await collectStream(oldStream, [
+      `event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id: oldId, output: [] } })}\n\n`,
+    ]);
     now += 25 * 60 * 60 * 1000;
     const newId = uniqueId('resp-new');
-    const newGen = `gen-${uniqueId('new').replace(/[^A-Za-z0-9-]/g, 'x').slice(0, 20)}`;
-    const newStream = servedBy.servedByStream({ provider: null, route: 'openrouter', source: { generationId: newGen, upstreamFinal: true } });
-    await collectStream(newStream, [`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id: newId, output: [] } })}\n\n`]);
+    const newGen = `gen-${uniqueId('new')
+      .replace(/[^A-Za-z0-9-]/g, 'x')
+      .slice(0, 20)}`;
+    const newStream = servedBy.servedByStream({
+      provider: null,
+      route: 'openrouter',
+      source: { generationId: newGen, upstreamFinal: true },
+    });
+    await collectStream(newStream, [
+      `event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id: newId, output: [] } })}\n\n`,
+    ]);
     assert.equal(await servedBy.generationReport(oldId), null);
     Date.now = originalNow;
     now = originalNow();
@@ -1105,8 +1371,14 @@ test('served-by drops expired generations when remembering new ones', async () =
   } finally {
     Date.now = originalNow;
   }
-  const invalidStream = servedBy.servedByStream({ provider: null, route: 'openrouter', source: { generationId: 'not-a-generation', upstreamFinal: true } });
-  await collectStream(invalidStream, [`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id: uniqueId('resp-invalid'), output: [] } })}\n\n`]);
+  const invalidStream = servedBy.servedByStream({
+    provider: null,
+    route: 'openrouter',
+    source: { generationId: 'not-a-generation', upstreamFinal: true },
+  });
+  await collectStream(invalidStream, [
+    `event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id: uniqueId('resp-invalid'), output: [] } })}\n\n`,
+  ]);
 });
 
 // --- sessions: sides, routes, effort records ---
@@ -1125,8 +1397,14 @@ test('sessions classify sides and training declarations', () => {
   assert.equal(sessions.trainingDeclaration('ultra-spark/x', 'openrouter', 'deepseek/x'), 'provider-terms');
   assert.equal(sessions.trainingDeclaration('ultra-spark-private/x', 'openrouter', 'deepseek/x'), 'provider-terms');
   assert.equal(sessions.trainingDeclaration('other', 'openai', 'gpt-5'), 'provider-terms');
-  assert.equal(sessions.trainingDeclaration('anthropic/x', 'anthropic', 'claude-x', { openrouterFallback: true }), 'endpoint');
-  assert.equal(sessions.trainingDeclaration('anthropic/x', 'anthropic', 'claude-x', { openrouterFallback: false }), 'provider-terms');
+  assert.equal(
+    sessions.trainingDeclaration('anthropic/x', 'anthropic', 'claude-x', { openrouterFallback: true }),
+    'endpoint',
+  );
+  assert.equal(
+    sessions.trainingDeclaration('anthropic/x', 'anthropic', 'claude-x', { openrouterFallback: false }),
+    'provider-terms',
+  );
   assert.equal(sessions.trainingDeclaration('other', 'openrouter', 'deepseek/x'), 'endpoint');
   assert.equal(sessions.trainingDeclaration('other', 'other', 'other'), 'unknown');
   assert.equal(sessions.trainingDeclaration(null, 'openrouter', 'deepseek/x'), 'unknown');
@@ -1135,24 +1413,78 @@ test('sessions classify sides and training declarations', () => {
 
 test('sessions isolate providers and refresh active records', () => {
   const sessionA = uniqueId('sess-a');
-  assert.equal(sessions.sessionRefusal({ requestId: 'r1', sessionId: sessionA, threadId: sessionA, requestedModel: 'gpt-5', side: 'openai', input: [] }), null);
+  assert.equal(
+    sessions.sessionRefusal({
+      requestId: 'r1',
+      sessionId: sessionA,
+      threadId: sessionA,
+      requestedModel: 'gpt-5',
+      side: 'openai',
+      input: [],
+    }),
+    null,
+  );
   assert.ok(sessions.protectedSession(sessionA));
-  const trainingRefusal = sessions.sessionRefusal({ requestId: 'r2', sessionId: sessionA, threadId: `${sessionA}-child`, requestedModel: 'ultra-spark/x', side: 'training', input: [] });
+  const trainingRefusal = sessions.sessionRefusal({
+    requestId: 'r2',
+    sessionId: sessionA,
+    threadId: `${sessionA}-child`,
+    requestedModel: 'ultra-spark/x',
+    side: 'training',
+    input: [],
+  });
   assert.equal(trainingRefusal.code, 'provider_isolation');
   assert.ok(trainingRefusal.message.includes('Start a new thread'));
 
   const sessionB = uniqueId('sess-b');
-  assert.equal(sessions.sessionRefusal({ requestId: 'r1', sessionId: sessionB, threadId: sessionB, requestedModel: 'ultra-spark/x', side: 'training', input: [] }), null);
+  assert.equal(
+    sessions.sessionRefusal({
+      requestId: 'r1',
+      sessionId: sessionB,
+      threadId: sessionB,
+      requestedModel: 'ultra-spark/x',
+      side: 'training',
+      input: [],
+    }),
+    null,
+  );
   assert.ok(!sessions.protectedSession(sessionB));
-  const openaiRefusal = sessions.sessionRefusal({ requestId: 'r2', sessionId: sessionB, threadId: `${sessionB}-child`, requestedModel: 'gpt-5', side: 'openai', input: [] });
+  const openaiRefusal = sessions.sessionRefusal({
+    requestId: 'r2',
+    sessionId: sessionB,
+    threadId: `${sessionB}-child`,
+    requestedModel: 'gpt-5',
+    side: 'openai',
+    input: [],
+  });
   assert.equal(openaiRefusal.code, 'provider_isolation');
 
   const sessionC = uniqueId('sess-c');
-  assert.equal(sessions.sessionRefusal({ requestId: 'r1', sessionId: sessionC, threadId: sessionC, requestedModel: 'other', side: null, input: [] }), null);
+  assert.equal(
+    sessions.sessionRefusal({
+      requestId: 'r1',
+      sessionId: sessionC,
+      threadId: sessionC,
+      requestedModel: 'other',
+      side: null,
+      input: [],
+    }),
+    null,
+  );
   assert.ok(!sessions.protectedSession(sessionC));
   assert.ok(!sessions.protectedSession(null));
   assert.ok(!sessions.protectedSession(uniqueId('sess-missing')));
-  assert.equal(sessions.sessionRefusal({ requestId: 'r', sessionId: null, threadId: null, requestedModel: 'gpt-5', side: 'openai', input: [] }), null);
+  assert.equal(
+    sessions.sessionRefusal({
+      requestId: 'r',
+      sessionId: null,
+      threadId: null,
+      requestedModel: 'gpt-5',
+      side: 'openai',
+      input: [],
+    }),
+    null,
+  );
 });
 
 test('sessions keep Claude routes per session and hold Anthropic after refusals', () => {
@@ -1176,7 +1508,10 @@ test('sessions track Claude effort changes across fingerprints', async () => {
     const out = [];
     let previous = '';
     for (const text of texts) {
-      previous = createHash('sha256').update(previous).update(JSON.stringify({ type: 'message', role: 'user', content: [{ type: 'input_text', text }] })).digest('hex');
+      previous = createHash('sha256')
+        .update(previous)
+        .update(JSON.stringify({ type: 'message', role: 'user', content: [{ type: 'input_text', text }] }))
+        .digest('hex');
       out.push(previous);
     }
     return out;
@@ -1212,7 +1547,11 @@ test('web-search offers, restores, and respects caller-owned names', () => {
   const owned = { tools: [{ type: 'function', name: 'web_search' }, { type: 'web_search' }], input: [] };
   const ownedResult = webSearch.overrideWebSearchForOpenRouter(owned, 'scope-ws-1');
   assert.equal(ownedResult.offered, false);
-  assert.ok(!owned.tools.some(tool => tool?.type === 'function' && tool?.name === 'web_search' && tool?.description?.includes('Search the web')));
+  assert.ok(
+    !owned.tools.some(
+      tool => tool?.type === 'function' && tool?.name === 'web_search' && tool?.description?.includes('Search the web'),
+    ),
+  );
 
   const preview = { tools: [{ type: 'web_search_preview' }], input: [] };
   webSearch.overrideWebSearchForOpenRouter(preview, 'scope-ws-1');
@@ -1222,7 +1561,10 @@ test('web-search offers, restores, and respects caller-owned names', () => {
   const noToolsResult = webSearch.overrideWebSearchForOpenRouter(noTools, 'scope-ws-1');
   assert.equal(noToolsResult.offered, false);
 
-  const noScope = { tools: [{ type: 'web_search' }], input: [{ type: 'web_search_call', id: 'call-1', action: { query: 'hi' } }] };
+  const noScope = {
+    tools: [{ type: 'web_search' }],
+    input: [{ type: 'web_search_call', id: 'call-1', action: { query: 'hi' } }],
+  };
   const noScopeResult = webSearch.overrideWebSearchForOpenRouter(noScope, '');
   assert.equal(noScopeResult.restored, 1);
   assert.ok(noScope.input.some(item => item?.type === 'function_call' && item?.name === 'web_search'));
@@ -1239,16 +1581,27 @@ test('web-search restores missing call IDs and absent queries deterministically'
   const result = webSearch.overrideWebSearchForOpenRouter(request, uniqueId('ws-missing-id'));
   assert.equal(result.restored, 2);
   const calls = request.input.filter(item => item?.type === 'function_call');
-  assert.deepEqual(calls.map(call => call.call_id), ['ws_restored_1', 'ws_restored_2']);
-  assert.deepEqual(calls.map(call => JSON.parse(call.arguments).query), ['', '']);
+  assert.deepEqual(
+    calls.map(call => call.call_id),
+    ['ws_restored_1', 'ws_restored_2'],
+  );
+  assert.deepEqual(
+    calls.map(call => JSON.parse(call.arguments).query),
+    ['', ''],
+  );
 });
 
 test('web-search effort reads the catalog or falls back to low', () => {
-  writeFileSync(catalogFile, JSON.stringify({ models: [
-    { slug: 'test/none-model', supported_reasoning_levels: [{ effort: 'high' }, { effort: 'none' }] },
-    { slug: 'test/high-model', supported_reasoning_levels: [{ effort: 'high' }, { effort: 'max' }] },
-    { slug: 'test/empty-model', supported_reasoning_levels: [] },
-  ] }));
+  writeFileSync(
+    catalogFile,
+    JSON.stringify({
+      models: [
+        { slug: 'test/none-model', supported_reasoning_levels: [{ effort: 'high' }, { effort: 'none' }] },
+        { slug: 'test/high-model', supported_reasoning_levels: [{ effort: 'high' }, { effort: 'max' }] },
+        { slug: 'test/empty-model', supported_reasoning_levels: [] },
+      ],
+    }),
+  );
   assert.equal(webSearch.webSearchEffort('test/none-model'), 'none');
   assert.equal(webSearch.webSearchEffort('test/high-model'), 'high');
   assert.equal(webSearch.webSearchEffort('test/empty-model'), 'low');
@@ -1261,12 +1614,19 @@ test('web-search effort reads the catalog or falls back to low', () => {
 });
 
 test('web-search run reports failures without leaking queries', async t => {
-  async function searchWithResponder(responder, { query = 'test query', endpoints = null, dataCollection = null } = {}) {
+  async function searchWithResponder(
+    responder,
+    { query = 'test query', endpoints = null, dataCollection = null } = {},
+  ) {
     t.mock.method(https, 'request', responder);
     try {
       return await webSearch.runWebSearch({
-        query, upstreamModel: 'deepseek/deepseek-chat', effort: 'low',
-        dataCollection, endpoints, log: () => {},
+        query,
+        upstreamModel: 'deepseek/deepseek-chat',
+        effort: 'low',
+        dataCollection,
+        endpoints,
+        log: () => {},
         register: () => {},
       });
     } finally {
@@ -1306,39 +1666,52 @@ test('web-search run reports failures without leaking queries', async t => {
     response.statusCode = 200;
     queueMicrotask(() => {
       onResponse(response);
-      response.push(JSON.stringify({ output: [{ content: [{ annotations: [
-        { type: 'url_citation', url: 'https://example.com/a', title: 'A', content: 'excerpt a' },
-        { type: 'url_citation', url: 'https://example.com/a', title: 'duplicate', content: 'ignored' },
-        { type: 'other', url: 'https://example.com/b' },
-        { type: 'url_citation', url: 42 },
-      ] }] }], usage: { cost: 0.001 } }));
+      response.push(
+        JSON.stringify({
+          output: [
+            {
+              content: [
+                {
+                  annotations: [
+                    { type: 'url_citation', url: 'https://example.com/a', title: 'A', content: 'excerpt a' },
+                    { type: 'url_citation', url: 'https://example.com/a', title: 'duplicate', content: 'ignored' },
+                    { type: 'other', url: 'https://example.com/b' },
+                    { type: 'url_citation', url: 42 },
+                  ],
+                },
+              ],
+            },
+          ],
+          usage: { cost: 0.001 },
+        }),
+      );
       response.push(null);
     });
     const request = new PassThrough();
     request.end = () => {};
     return request;
   });
-  assert.equal(citations, [
-    'Web search results for "test query":',
-    '',
-    '1. A',
-    '   https://example.com/a',
-    '   excerpt a',
-  ].join('\n'));
+  assert.equal(
+    citations,
+    ['Web search results for "test query":', '', '1. A', '   https://example.com/a', '   excerpt a'].join('\n'),
+  );
 
-  const withEndpoints = await searchWithResponder((options, onResponse) => {
-    assert.deepEqual(options.headers?.authorization, 'Bearer test-openrouter-key');
-    const response = new Readable({ read() {} });
-    response.statusCode = 200;
-    queueMicrotask(() => {
-      onResponse(response);
-      response.push(JSON.stringify({ output: [] }));
-      response.push(null);
-    });
-    const request = new PassThrough();
-    request.end = () => {};
-    return request;
-  }, { endpoints: ['pinned-endpoint'], dataCollection: 'deny' });
+  const withEndpoints = await searchWithResponder(
+    (options, onResponse) => {
+      assert.deepEqual(options.headers?.authorization, 'Bearer test-openrouter-key');
+      const response = new Readable({ read() {} });
+      response.statusCode = 200;
+      queueMicrotask(() => {
+        onResponse(response);
+        response.push(JSON.stringify({ output: [] }));
+        response.push(null);
+      });
+      const request = new PassThrough();
+      request.end = () => {};
+      return request;
+    },
+    { endpoints: ['pinned-endpoint'], dataCollection: 'deny' },
+  );
   assert.ok(withEndpoints.includes('no results'));
 
   const failedRequest = await searchWithResponder(() => {
@@ -1361,7 +1734,13 @@ test('web-search run handles read errors and cancellation', async t => {
   });
   let text;
   try {
-    text = await webSearch.runWebSearch({ query: 'q', upstreamModel: 'm', effort: 'low', log: () => {}, register: () => {} });
+    text = await webSearch.runWebSearch({
+      query: 'q',
+      upstreamModel: 'm',
+      effort: 'low',
+      log: () => {},
+      register: () => {},
+    });
   } finally {
     mock.restoreAll();
   }
@@ -1375,7 +1754,15 @@ test('web-search run handles read errors and cancellation', async t => {
     return request;
   });
   try {
-    const pending = webSearch.runWebSearch({ query: 'q', upstreamModel: 'm', effort: 'low', log: () => {}, register: (req, onCancel) => { cancel = onCancel; } });
+    const pending = webSearch.runWebSearch({
+      query: 'q',
+      upstreamModel: 'm',
+      effort: 'low',
+      log: () => {},
+      register: (req, onCancel) => {
+        cancel = onCancel;
+      },
+    });
     cancel();
     const cancelled = await pending;
     assert.ok(cancelled.includes('cancelled') || cancelled.includes('failed'));
@@ -1388,16 +1775,27 @@ test('web-search stream normalizes whole-number floats and ignores hidden deltas
   const stream = webSearch.openRouterStream({
     interceptSearches: false,
     requestBody: { input: [] },
-    sendContinuation: async () => { throw new Error('should not continue'); },
+    sendContinuation: async () => {
+      throw new Error('should not continue');
+    },
     search: async () => 'results',
     scope: 'scope-float',
     source: {},
   });
-  const callItem = { type: 'function_call', id: 'fc-1', call_id: 'call-1', name: 'tool_a', arguments: '{"timeout_ms": 60000.0, "label": "60000.0 inside string", "ratio": 1.5}' };
+  const callItem = {
+    type: 'function_call',
+    id: 'fc-1',
+    call_id: 'call-1',
+    name: 'tool_a',
+    arguments: '{"timeout_ms": 60000.0, "label": "60000.0 inside string", "ratio": 1.5}',
+  };
   const raw = await collectStream(stream, [
     sseEncode({ type: 'response.output_item.done', item: callItem }),
     sseEncode({ type: 'response.function_call_arguments.done', item_id: 'fc-1', arguments: '{"timeout_ms": 60000.0}' }),
-    sseEncode({ type: 'response.completed', response: { id: 'resp-float', output: [callItem], usage: { input_tokens: 5 } } }),
+    sseEncode({
+      type: 'response.completed',
+      response: { id: 'resp-float', output: [callItem], usage: { input_tokens: 5 } },
+    }),
   ]);
   const parsed = sseBlocks(raw);
   const done = parsed.find(event => event.type === 'response.output_item.done' && event.item?.type === 'function_call');
@@ -1412,7 +1810,10 @@ test('web-search stream runs searches, continues, and restores rounds', async ()
   let searches = 0;
   const stream = webSearch.openRouterStream({
     interceptSearches: true,
-    requestBody: { model: 'deepseek/deepseek-chat', input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'search please' }] }] },
+    requestBody: {
+      model: 'deepseek/deepseek-chat',
+      input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'search please' }] }],
+    },
     search: async query => {
       searches += 1;
       return `results for ${query}`;
@@ -1421,7 +1822,16 @@ test('web-search stream runs searches, continues, and restores rounds', async ()
       assert.ok(body.input.some(item => item?.type === 'function_call_output'));
       const continuation = new Readable({ read() {} });
       queueMicrotask(() => {
-        continuation.push(sseEncode({ type: 'response.completed', response: { id: 'resp-continued', output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'answer' }] }], usage: {} } }));
+        continuation.push(
+          sseEncode({
+            type: 'response.completed',
+            response: {
+              id: 'resp-continued',
+              output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'answer' }] }],
+              usage: {},
+            },
+          }),
+        );
         continuation.push(null);
       });
       return { stream: continuation };
@@ -1430,7 +1840,13 @@ test('web-search stream runs searches, continues, and restores rounds', async ()
     source: {},
     log: () => {},
   });
-  const searchCall = { type: 'function_call', id: 'fc-search', call_id: 'search-1', name: 'web_search', arguments: JSON.stringify({ query: 'capital of France' }) };
+  const searchCall = {
+    type: 'function_call',
+    id: 'fc-search',
+    call_id: 'search-1',
+    name: 'web_search',
+    arguments: JSON.stringify({ query: 'capital of France' }),
+  };
   const raw = await collectStream(stream, [
     sseEncode({ type: 'response.created', response: { id: 'resp-first' } }),
     sseEncode({ type: 'response.output_item.added', item: searchCall }),
@@ -1442,10 +1858,15 @@ test('web-search stream runs searches, continues, and restores rounds', async ()
   assert.ok(parsed.some(event => event.item?.type === 'web_search_call'));
   assert.ok(parsed.some(event => event.type === 'response.completed'));
 
-  const restore = { tools: [], input: [{ type: 'web_search_call', id: 'search-1', action: { query: 'capital of France' } }] };
+  const restore = {
+    tools: [],
+    input: [{ type: 'web_search_call', id: 'search-1', action: { query: 'capital of France' } }],
+  };
   const restored = webSearch.overrideWebSearchForOpenRouter(restore, scope);
   assert.equal(restored.restored, 1);
-  assert.ok(restore.input.some(item => item?.type === 'function_call_output' && String(item.output).includes('results for')));
+  assert.ok(
+    restore.input.some(item => item?.type === 'function_call_output' && String(item.output).includes('results for')),
+  );
   assert.ok(restore.tools.some(tool => tool?.name === 'web_search'));
 });
 
@@ -1472,7 +1893,9 @@ test('web-search stream handles unreadable queries, limits, and failed responses
   const failedStream = webSearch.openRouterStream({
     interceptSearches: true,
     requestBody: { input: [] },
-    search: async () => { throw new Error('should not run'); },
+    search: async () => {
+      throw new Error('should not run');
+    },
     sendContinuation: async () => ({ failure: { code: 'server_error', message: 'no continuation' } }),
     scope,
     source: {},
@@ -1492,7 +1915,9 @@ test('web-search stream passes through oversized events without unbounded memory
   const stream = webSearch.openRouterStream({
     interceptSearches: false,
     requestBody: { input: [] },
-    sendContinuation: async () => { throw new Error('no continuation'); },
+    sendContinuation: async () => {
+      throw new Error('no continuation');
+    },
     search: async () => 'x',
     scope: '',
     source: {},
@@ -1522,7 +1947,13 @@ test('web-search stored results expire and prune while running', async () => {
       source: {},
       log: () => {},
     });
-    const call = { type: 'function_call', id: 'fc-exp', call_id: 'exp-1', name: 'web_search', arguments: JSON.stringify({ query: 'expire me' }) };
+    const call = {
+      type: 'function_call',
+      id: 'fc-exp',
+      call_id: 'exp-1',
+      name: 'web_search',
+      arguments: JSON.stringify({ query: 'expire me' }),
+    };
     await collectStream(stream, [
       sseEncode({ type: 'response.output_item.added', item: call }),
       sseEncode({ type: 'response.output_item.done', item: call }),
@@ -1532,7 +1963,11 @@ test('web-search stored results expire and prune while running', async () => {
     const restore = { tools: [], input: [{ type: 'web_search_call', id: 'exp-1', action: { query: 'expire me' } }] };
     const result = webSearch.overrideWebSearchForOpenRouter(restore, scope);
     assert.equal(result.restored, 1);
-    assert.ok(restore.input.some(item => item?.type === 'function_call_output' && String(item.output).includes('not available')));
+    assert.ok(
+      restore.input.some(
+        item => item?.type === 'function_call_output' && String(item.output).includes('not available'),
+      ),
+    );
   } finally {
     Date.now = originalNow;
   }
@@ -1547,7 +1982,9 @@ test('anthropic oversized events fail the stream so Codex retries', async () => 
   const translated = anthropic.anthropicResponse(upstream, new Map(), () => {});
   const pending = collectPiped(translated);
   const huge = 'x'.repeat(17 * 1024 * 1024);
-  upstream.push(`event: message\ndata: ${JSON.stringify({ type: 'message_start', message: { id: 'big-1', usage: {} } })}\n\n`);
+  upstream.push(
+    `event: message\ndata: ${JSON.stringify({ type: 'message_start', message: { id: 'big-1', usage: {} } })}\n\n`,
+  );
   upstream.push(huge);
   upstream.push(null);
   const output = sseBlocks(await pending);
@@ -1570,10 +2007,13 @@ test('web-search load drops expired results and prunes while running', async () 
   writeFileSync(envFile, `CODEX_ROUTER_TOKEN=${'f'.repeat(64)}\n`);
   const resultsFile = join(home, 'web-search-results.json');
   const oldAt = Date.now() - 31 * 24 * 60 * 60 * 1000;
-  writeFileSync(resultsFile, JSON.stringify({
-    '[\"scope-old\",\"call-old\"]': { at: oldAt, text: 'old results', continued: true, round: 'step:1' },
-    '[\"scope-fresh\",\"call-fresh\"]': { at: Date.now(), text: 'fresh results', continued: true, round: 'step:1' },
-  }));
+  writeFileSync(
+    resultsFile,
+    JSON.stringify({
+      '[\"scope-old\",\"call-old\"]': { at: oldAt, text: 'old results', continued: true, round: 'step:1' },
+      '[\"scope-fresh\",\"call-fresh\"]': { at: Date.now(), text: 'fresh results', continued: true, round: 'step:1' },
+    }),
+  );
   const code = `
     const { readFileSync } = await import('node:fs');
     await import(${JSON.stringify(moduleUrl('web-search.mjs'))});
@@ -1608,7 +2048,13 @@ test('web-search load drops expired results and prunes while running', async () 
       source: {},
       log: () => {},
     });
-    const call1 = { type: 'function_call', id: 'fc-prune-1', call_id: 'prune-1', name: 'web_search', arguments: JSON.stringify({ query: 'first' }) };
+    const call1 = {
+      type: 'function_call',
+      id: 'fc-prune-1',
+      call_id: 'prune-1',
+      name: 'web_search',
+      arguments: JSON.stringify({ query: 'first' }),
+    };
     await collectStream(first, [
       sseEncode({ type: 'response.output_item.added', item: call1 }),
       sseEncode({ type: 'response.output_item.done', item: call1 }),
@@ -1624,7 +2070,13 @@ test('web-search load drops expired results and prunes while running', async () 
       source: {},
       log: () => {},
     });
-    const call2 = { type: 'function_call', id: 'fc-prune-2', call_id: 'prune-2', name: 'web_search', arguments: JSON.stringify({ query: 'second' }) };
+    const call2 = {
+      type: 'function_call',
+      id: 'fc-prune-2',
+      call_id: 'prune-2',
+      name: 'web_search',
+      arguments: JSON.stringify({ query: 'second' }),
+    };
     await collectStream(second, [
       sseEncode({ type: 'response.output_item.added', item: call2 }),
       sseEncode({ type: 'response.output_item.done', item: call2 }),
@@ -1642,25 +2094,34 @@ test('web-search oversized continuation switches to pass-through', async () => {
   const stream = webSearch.openRouterStream({
     interceptSearches: false,
     requestBody: { input: [] },
-    sendContinuation: async () => { throw new Error('no continuation'); },
+    sendContinuation: async () => {
+      throw new Error('no continuation');
+    },
     search: async () => 'x',
     scope: '',
     source: {},
     log: () => {},
   });
   const huge = 'z'.repeat(17 * 1024 * 1024);
-  const raw = await collectStream(stream, [huge, sseEncode({ type: 'response.completed', response: { id: 'resp-after-huge', output: [], usage: {} } })]);
+  const raw = await collectStream(stream, [
+    huge,
+    sseEncode({ type: 'response.completed', response: { id: 'resp-after-huge', output: [], usage: {} } }),
+  ]);
   assert.ok(raw.includes(huge.slice(0, 100)) || raw.includes('resp-after-huge'));
   const emptyPassthrough = webSearch.openRouterStream({
     interceptSearches: false,
     requestBody: { input: [] },
-    sendContinuation: async () => { throw new Error('no continuation'); },
+    sendContinuation: async () => {
+      throw new Error('no continuation');
+    },
     search: async () => 'x',
     scope: '',
     source: {},
     log: () => {},
   });
-  const raw2 = await collectStream(emptyPassthrough, ['event: response.completed\ndata: {"type":"response.completed","response":{"id":"resp-small","output":[]}}\n\n']);
+  const raw2 = await collectStream(emptyPassthrough, [
+    'event: response.completed\ndata: {"type":"response.completed","response":{"id":"resp-small","output":[]}}\n\n',
+  ]);
   assert.ok(raw2.includes('resp-small'));
 });
 
@@ -1697,15 +2158,18 @@ test('web-search hourly maintenance prunes expired results', async () => {
 test('config falls back to file values and defaults', async () => {
   const home = mkdtempSync(join(tmpdir(), 'codex-router-cfg-fallback-'));
   const envFile = join(home, 'openrouter.env');
-  writeFileSync(envFile, [
-    'CODEX_ROUTER_LOG_LEVEL=debug',
-    'OPENROUTER_API_KEY=file-openrouter-key',
-    'ANTHROPIC_API_KEY=file-anthropic-key',
-    'OPENAI_API_KEY=file-openai-key',
-    `CODEX_ROUTER_TOKEN=${'a'.repeat(64)}`,
-    'CODEX_ROUTER_PROVIDER_ORDER=file/model=file-endpoint',
-    'CODEX_ROUTER_REJECTED_REQUEST_DIR=/tmp',
-  ].join('\n'));
+  writeFileSync(
+    envFile,
+    [
+      'CODEX_ROUTER_LOG_LEVEL=debug',
+      'OPENROUTER_API_KEY=file-openrouter-key',
+      'ANTHROPIC_API_KEY=file-anthropic-key',
+      'OPENAI_API_KEY=file-openai-key',
+      `CODEX_ROUTER_TOKEN=${'a'.repeat(64)}`,
+      'CODEX_ROUTER_PROVIDER_ORDER=file/model=file-endpoint',
+      'CODEX_ROUTER_REJECTED_REQUEST_DIR=/tmp',
+    ].join('\n'),
+  );
   const code = `
     const config = await import(${JSON.stringify(moduleUrl('config.mjs'))});
     console.log(JSON.stringify({
@@ -1740,15 +2204,18 @@ test('config falls back to file values and defaults', async () => {
 
 test('config provider orders reject empty provider lists', async () => {
   const home = mkdtempSync(join(tmpdir(), 'codex-router-cfg-empty-'));
-  await assert.rejects(runChild(`await import(${JSON.stringify(moduleUrl('config.mjs'))});`, {
-    CODEX_ROUTER_ENV_FILE: join(home, 'missing.env'),
-    CODEX_ROUTER_TOKEN: 'a'.repeat(64),
-    CODEX_ROUTER_LOG_LEVEL: 'error',
-    CODEX_ROUTER_PROVIDER_ORDER: 'model= , ',
-    OPENROUTER_API_KEY: '',
-    ANTHROPIC_API_KEY: '',
-    CODEX_MODEL_CATALOG: join(home, 'models.json'),
-  }), /CODEX_ROUTER_PROVIDER_ORDER/);
+  await assert.rejects(
+    runChild(`await import(${JSON.stringify(moduleUrl('config.mjs'))});`, {
+      CODEX_ROUTER_ENV_FILE: join(home, 'missing.env'),
+      CODEX_ROUTER_TOKEN: 'a'.repeat(64),
+      CODEX_ROUTER_LOG_LEVEL: 'error',
+      CODEX_ROUTER_PROVIDER_ORDER: 'model= , ',
+      OPENROUTER_API_KEY: '',
+      ANTHROPIC_API_KEY: '',
+      CODEX_MODEL_CATALOG: join(home, 'models.json'),
+    }),
+    /CODEX_ROUTER_PROVIDER_ORDER/,
+  );
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -1789,9 +2256,17 @@ test('sessions load failures are logged once, and unreadable isolation records p
   // unwritten route still holds while it runs.
   assert.equal(parsed.openaiRoute, 'openrouter');
   assert.equal(parsed.openaiFresh, 'openai-api');
-  const events = stderr.trim().split('\n').map(line => JSON.parse(line).event);
-  for (const event of ['session.isolation_load_failed', 'claude.routes_load_failed', 'claude.efforts_load_failed',
-    'openai.routes_load_failed', 'openai.routes_persist_failed']) {
+  const events = stderr
+    .trim()
+    .split('\n')
+    .map(line => JSON.parse(line).event);
+  for (const event of [
+    'session.isolation_load_failed',
+    'claude.routes_load_failed',
+    'claude.efforts_load_failed',
+    'openai.routes_load_failed',
+    'openai.routes_persist_failed',
+  ]) {
     assert.ok(events.includes(event), `${event} in ${events}`);
   }
   rmSync(home, { recursive: true, force: true });
@@ -1802,43 +2277,70 @@ test('lost isolation records stay lost across a restart until their file is remo
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const file = join(home, 'session-sides.json');
   const run = async code => {
-    const { stdout, stderr } = await runChild(`
+    const { stdout, stderr } = await runChild(
+      `
       const { mkdirSync, rmdirSync } = await import('node:fs');
       const { isolationRecords, protectedSession, sessionRefusal } = await import(${JSON.stringify(moduleUrl('sessions.mjs'))});
       const record = sessionId => sessionRefusal({ requestId: 'r', sessionId, threadId: null, requestedModel: 'gpt-6-astra', side: 'openai' });
       const seen = [];
       ${code}
       console.log(JSON.stringify(seen));
-    `, {
-      CODEX_ROUTER_ENV_FILE: join(home, 'openrouter.env'), CODEX_ROUTER_TOKEN: 'a'.repeat(64), CODEX_ROUTER_LOG_LEVEL: 'error',
-      CODEX_ROUTER_PROVIDER_ORDER: '', CODEX_ROUTER_TRAINING_MODELS: '', CODEX_MODEL_CATALOG: join(home, 'models.json'),
-    });
-    return { seen: JSON.parse(stdout.trim().split('\n').at(-1)), events: stderr.trim().split('\n').filter(Boolean).map(line => JSON.parse(line).event) };
+    `,
+      {
+        CODEX_ROUTER_ENV_FILE: join(home, 'openrouter.env'),
+        CODEX_ROUTER_TOKEN: 'a'.repeat(64),
+        CODEX_ROUTER_LOG_LEVEL: 'error',
+        CODEX_ROUTER_PROVIDER_ORDER: '',
+        CODEX_ROUTER_TRAINING_MODELS: '',
+        CODEX_MODEL_CATALOG: join(home, 'models.json'),
+      },
+    );
+    return {
+      seen: JSON.parse(stdout.trim().split('\n').at(-1)),
+      events: stderr
+        .trim()
+        .split('\n')
+        .filter(Boolean)
+        .map(line => JSON.parse(line).event),
+    };
   };
   const look = "seen.push(isolationRecords(), protectedSession('unknown'), protectedSession(null));";
 
   writeFileSync(file, JSON.stringify({ '*': { lost: true }, kept: { side: 'openai', at: Date.now() } }));
-  assert.deepEqual(await run(`${look} seen.push(protectedSession('kept'));`),
-    { seen: ['lost', true, false, true], events: ['session.isolation_lost'] });
+  assert.deepEqual(await run(`${look} seen.push(protectedSession('kept'));`), {
+    seen: ['lost', true, false, true],
+    events: ['session.isolation_lost'],
+  });
   // A session of that name is an ordinary record, not the mark.
   writeFileSync(file, JSON.stringify({ '*': { side: 'openai', at: Date.now() } }));
   assert.deepEqual(await run(look), { seen: ['ok', false, false], events: [] });
   rmSync(file);
-  assert.deepEqual(await run(`${look}
+  assert.deepEqual(
+    await run(`${look}
     mkdirSync(${JSON.stringify(file)});
     record('unsaved');
     seen.push(isolationRecords(), protectedSession('unsaved'));
     rmdirSync(${JSON.stringify(file)});
     record('saved');
     seen.push(isolationRecords());
-  `), { seen: ['ok', false, false, 'unsaved', true, 'ok'], events: ['session.isolation_persist_failed'] });
+  `),
+    { seen: ['ok', false, false, 'unsaved', true, 'ok'], events: ['session.isolation_persist_failed'] },
+  );
 });
 
 test('served-by lookup timeout leaves the generation pending', async t => {
-  const generationId = `gen-${uniqueId('timeout').replace(/[^A-Za-z0-9-]/g, 'x').slice(0, 20)}`;
+  const generationId = `gen-${uniqueId('timeout')
+    .replace(/[^A-Za-z0-9-]/g, 'x')
+    .slice(0, 20)}`;
   const responseId = uniqueId('resp-timeout');
-  const stream = servedBy.servedByStream({ provider: null, route: 'openrouter', source: { generationId, upstreamFinal: true } });
-  await collectStream(stream, [`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id: responseId, output: [] } })}\n\n`]);
+  const stream = servedBy.servedByStream({
+    provider: null,
+    route: 'openrouter',
+    source: { generationId, upstreamFinal: true },
+  });
+  await collectStream(stream, [
+    `event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id: responseId, output: [] } })}\n\n`,
+  ]);
   t.mock.method(https, 'request', () => {
     const handlers = {};
     const request = new PassThrough();
@@ -1865,26 +2367,49 @@ test('adapt effort updates insert configuration items for Claude models', () => 
   const thread = uniqueId('adapt-effort');
   const userMessage = text => ({ type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
   const first = { input: [userMessage('one')], reasoning: { effort: 'low' }, model: 'anthropic/claude-opus-5' };
-  const firstAdaptation = adapt.adaptForUpstream(first, 'openrouter', 'anthropic/claude-opus-5', 'scope-effort', { thread });
+  const firstAdaptation = adapt.adaptForUpstream(first, 'openrouter', 'anthropic/claude-opus-5', 'scope-effort', {
+    thread,
+  });
   assert.equal(firstAdaptation.effortUpdates, 0);
-  const second = { input: [userMessage('one'), userMessage('two')], reasoning: { effort: 'high' }, model: 'anthropic/claude-opus-5' };
-  const secondAdaptation = adapt.adaptForUpstream(second, 'openrouter', 'anthropic/claude-opus-5', 'scope-effort', { thread });
+  const second = {
+    input: [userMessage('one'), userMessage('two')],
+    reasoning: { effort: 'high' },
+    model: 'anthropic/claude-opus-5',
+  };
+  const secondAdaptation = adapt.adaptForUpstream(second, 'openrouter', 'anthropic/claude-opus-5', 'scope-effort', {
+    thread,
+  });
   assert.ok(secondAdaptation.effortUpdates >= 1);
   assert.ok(second.input.some(item => item?.type === 'configuration_update'));
 
   const anthropicThread = uniqueId('adapt-effort-anthropic');
   const aFirst = { input: [userMessage('one')], reasoning: { effort: 'low' }, model: 'claude-sonnet-5-5' };
   adapt.adaptForUpstream(aFirst, 'anthropic', 'claude-sonnet-5-5', 'scope-effort', { thread: anthropicThread });
-  const aSecond = { input: [userMessage('one'), userMessage('two')], reasoning: { effort: 'high' }, model: 'claude-sonnet-5-5' };
-  const aAdaptation = adapt.adaptForUpstream(aSecond, 'anthropic', 'claude-sonnet-5-5', 'scope-effort', { thread: anthropicThread });
+  const aSecond = {
+    input: [userMessage('one'), userMessage('two')],
+    reasoning: { effort: 'high' },
+    model: 'claude-sonnet-5-5',
+  };
+  const aAdaptation = adapt.adaptForUpstream(aSecond, 'anthropic', 'claude-sonnet-5-5', 'scope-effort', {
+    thread: anthropicThread,
+  });
   assert.ok(aAdaptation.effortUpdates >= 0);
 
-  const budgeted = { input: [userMessage('one'), userMessage('two')], reasoning: { effort: 'high' }, model: 'anthropic/claude-opus-5' };
-  const budgetedAdaptation = adapt.adaptForUpstream(budgeted, 'openrouter', 'anthropic/claude-opus-5', 's', { thread: uniqueId('budgeted'), thinkingBudget: 1000 });
+  const budgeted = {
+    input: [userMessage('one'), userMessage('two')],
+    reasoning: { effort: 'high' },
+    model: 'anthropic/claude-opus-5',
+  };
+  const budgetedAdaptation = adapt.adaptForUpstream(budgeted, 'openrouter', 'anthropic/claude-opus-5', 's', {
+    thread: uniqueId('budgeted'),
+    thinkingBudget: 1000,
+  });
   assert.equal(budgetedAdaptation.effortUpdates, 0);
 
   const nonArray = { input: 'question', reasoning: { effort: 'high' }, model: 'anthropic/claude-opus-5' };
-  const nonArrayAdaptation = adapt.adaptForUpstream(nonArray, 'openrouter', 'anthropic/claude-opus-5', 's', { thread: uniqueId('nonarray') });
+  const nonArrayAdaptation = adapt.adaptForUpstream(nonArray, 'openrouter', 'anthropic/claude-opus-5', 's', {
+    thread: uniqueId('nonarray'),
+  });
   assert.equal(nonArrayAdaptation.effortUpdates, 0);
 });
 
@@ -1893,24 +2418,35 @@ test('sessions load keeps current records and drops expired ones', async () => {
   const envFile = join(home, 'openrouter.env');
   writeFileSync(envFile, `CODEX_ROUTER_TOKEN=${'a'.repeat(64)}\n`);
   const now = Date.now();
-  writeFileSync(join(home, 'session-sides.json'), JSON.stringify({
-    'fresh-openai': { side: 'openai', at: now },
-    'fresh-private': { side: 'private', at: now - 40 * 24 * 60 * 60 * 1000 },
-    'stale-training': { side: 'training', at: now - 31 * 24 * 60 * 60 * 1000 },
-    'bad-side': { side: 'unknown-side', at: now },
-  }));
-  writeFileSync(join(home, 'claude-routes.json'), JSON.stringify({
-    'fresh-route': { route: 'anthropic', at: now },
-    'stale-route': { route: 'openrouter', at: now - 31 * 24 * 60 * 60 * 1000 },
-    'bad-route': { route: 'nowhere', at: now },
-  }));
+  writeFileSync(
+    join(home, 'session-sides.json'),
+    JSON.stringify({
+      'fresh-openai': { side: 'openai', at: now },
+      'fresh-private': { side: 'private', at: now - 40 * 24 * 60 * 60 * 1000 },
+      'stale-training': { side: 'training', at: now - 31 * 24 * 60 * 60 * 1000 },
+      'bad-side': { side: 'unknown-side', at: now },
+    }),
+  );
+  writeFileSync(
+    join(home, 'claude-routes.json'),
+    JSON.stringify({
+      'fresh-route': { route: 'anthropic', at: now },
+      'stale-route': { route: 'openrouter', at: now - 31 * 24 * 60 * 60 * 1000 },
+      'bad-route': { route: 'nowhere', at: now },
+    }),
+  );
   const { createHash } = await import('node:crypto');
-  const fp = createHash('sha256').update(JSON.stringify({ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'hi' }] })).digest('hex');
-  writeFileSync(join(home, 'claude-efforts.json'), JSON.stringify({
-    'fresh-effort': { efforts: [[1, 'low', fp]], at: now },
-    'stale-effort': { efforts: [[1, 'low', fp]], at: now - 31 * 24 * 60 * 60 * 1000 },
-    'bad-effort': { efforts: [[0, 'bogus', 'zzz']], at: now },
-  }));
+  const fp = createHash('sha256')
+    .update(JSON.stringify({ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'hi' }] }))
+    .digest('hex');
+  writeFileSync(
+    join(home, 'claude-efforts.json'),
+    JSON.stringify({
+      'fresh-effort': { efforts: [[1, 'low', fp]], at: now },
+      'stale-effort': { efforts: [[1, 'low', fp]], at: now - 31 * 24 * 60 * 60 * 1000 },
+      'bad-effort': { efforts: [[0, 'bogus', 'zzz']], at: now },
+    }),
+  );
   const code = `
     const sessions = await import(${JSON.stringify(moduleUrl('sessions.mjs'))});
     console.log(JSON.stringify({
@@ -1997,7 +2533,11 @@ test('adapt covers schema, untrusted-context, and compaction fallbacks', () => {
 test('adapt bounds both sides of its tail byte budget and inserts a notice without context', () => {
   const user = { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'latest task' }] };
   const small = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'small' }] };
-  const huge = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'x'.repeat(1024 * 1024 + 256) }] };
+  const huge = {
+    type: 'message',
+    role: 'assistant',
+    content: [{ type: 'output_text', text: 'x'.repeat(1024 * 1024 + 256) }],
+  };
   const request = { input: [user, small, huge], model: 'deepseek/deepseek-chat' };
   const recovery = adapt.prepareOpenRouterRecovery(request, Buffer.from(JSON.stringify(request)), null);
   assert.ok(['latest-user-turn', 'recent-tail'].includes(recovery.compactionStrategy));
@@ -2008,7 +2548,9 @@ test('adapt bounds both sides of its tail byte budget and inserts a notice witho
       { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'opens with output' }] },
       { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'task' }] },
       ...Array.from({ length: 90 }, (_, index) => ({
-        type: 'message', role: 'assistant', content: [{ type: 'output_text', text: `progress ${index}` }],
+        type: 'message',
+        role: 'assistant',
+        content: [{ type: 'output_text', text: `progress ${index}` }],
       })),
     ],
     model: 'deepseek/deepseek-chat',
@@ -2048,9 +2590,12 @@ test('anthropic messages cover empty content, duplicate tools, and call-input fa
 });
 
 test('anthropic hasSystemPrompt recognizes role-only developer messages', () => {
-  assert.equal(anthropic.hasSystemPrompt({
-    input: [{ role: 'developer', content: [{ type: 'input_text', text: 'rules' }] }],
-  }), true);
+  assert.equal(
+    anthropic.hasSystemPrompt({
+      input: [{ role: 'developer', content: [{ type: 'input_text', text: 'rules' }] }],
+    }),
+    true,
+  );
   assert.equal(anthropic.hasSystemPrompt({ input: [{}] }), false);
 });
 
@@ -2062,7 +2607,11 @@ test('anthropic stream covers unknown tools, empty call input, and post-finish e
   const pending = collectPiped(translated);
   const events = [
     { type: 'message_start', message: { id: 'fallback-stream', usage: null } },
-    { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'unknown-call', name: 'undeclared', input: {} } },
+    {
+      type: 'content_block_start',
+      index: 0,
+      content_block: { type: 'tool_use', id: 'unknown-call', name: 'undeclared', input: {} },
+    },
     { type: 'content_block_stop', index: 0 },
     { type: 'message_delta', delta: {}, usage: {} },
     { type: 'message_stop' },
@@ -2105,24 +2654,36 @@ test('config derives the router env file from the home directory when unset', as
     const config = await import(${JSON.stringify(moduleUrl('config.mjs'))});
     console.log(config.envFile);
   `;
-  const { stdout } = await runChild(code, {
-    HOME: home,
-    USERPROFILE: home,
-    CODEX_ROUTER_TOKEN: 'a'.repeat(64),
-    OPENROUTER_API_KEY: '',
-    ANTHROPIC_API_KEY: '',
-    CODEX_ROUTER_LOG_LEVEL: 'error',
-    CODEX_ROUTER_PROVIDER_ORDER: '',
-  }, ['CODEX_ROUTER_ENV_FILE']);
+  const { stdout } = await runChild(
+    code,
+    {
+      HOME: home,
+      USERPROFILE: home,
+      CODEX_ROUTER_TOKEN: 'a'.repeat(64),
+      OPENROUTER_API_KEY: '',
+      ANTHROPIC_API_KEY: '',
+      CODEX_ROUTER_LOG_LEVEL: 'error',
+      CODEX_ROUTER_PROVIDER_ORDER: '',
+    },
+    ['CODEX_ROUTER_ENV_FILE'],
+  );
   assert.equal(stdout.trim().split('\n').at(-1), join(home, '.codex', 'unified-router', 'openrouter.env'));
   rmSync(home, { recursive: true, force: true });
 });
 
 test('served-by covers missing status, invalid finals, and generation-id fallback', async t => {
-  const generationId = `gen-${uniqueId('status').replace(/[^A-Za-z0-9-]/g, 'x').slice(0, 24)}`;
+  const generationId = `gen-${uniqueId('status')
+    .replace(/[^A-Za-z0-9-]/g, 'x')
+    .slice(0, 24)}`;
   const responseId = uniqueId('resp-status');
-  const stream = servedBy.servedByStream({ provider: null, route: 'openrouter', source: { generationId, upstreamFinal: true } });
-  await collectStream(stream, [`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id: responseId, output: [] } })}\n\n`]);
+  const stream = servedBy.servedByStream({
+    provider: null,
+    route: 'openrouter',
+    source: { generationId, upstreamFinal: true },
+  });
+  await collectStream(stream, [
+    `event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id: responseId, output: [] } })}\n\n`,
+  ]);
   t.mock.method(https, 'request', (options, onResponse) => {
     const response = new Readable({ read() {} });
     queueMicrotask(() => {
@@ -2147,9 +2708,13 @@ test('served-by covers missing status, invalid finals, and generation-id fallbac
   ]);
   assert.ok(invalidRaw.includes('"response":"not-an-object"'));
 
-  const fallbackId = `gen-${uniqueId('fallback').replace(/[^A-Za-z0-9-]/g, 'x').slice(0, 24)}`;
+  const fallbackId = `gen-${uniqueId('fallback')
+    .replace(/[^A-Za-z0-9-]/g, 'x')
+    .slice(0, 24)}`;
   const fallbackStream = servedBy.servedByStream({ provider: null, route: 'openrouter', source: {} });
-  await collectStream(fallbackStream, [`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id: fallbackId, output: [] } })}\n\n`]);
+  await collectStream(fallbackStream, [
+    `event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id: fallbackId, output: [] } })}\n\n`,
+  ]);
   t.mock.method(https, 'request', () => {
     const request = new PassThrough();
     request.end = () => {};
@@ -2191,7 +2756,10 @@ test('sessions reject histories older than their first effort and prune expired 
     const out = [];
     let previous = '';
     for (const text of texts) {
-      previous = createHash('sha256').update(previous).update(JSON.stringify({ type: 'message', role: 'user', content: [{ type: 'input_text', text }] })).digest('hex');
+      previous = createHash('sha256')
+        .update(previous)
+        .update(JSON.stringify({ type: 'message', role: 'user', content: [{ type: 'input_text', text }] }))
+        .digest('hex');
       out.push(previous);
     }
     return out;
@@ -2292,8 +2860,12 @@ test('web-search evicts the oldest result after a thousand calls', async () => {
   const newest = { tools: [], input: [{ type: 'web_search_call', id: 'evict-1000', action: { query: 'query 1000' } }] };
   webSearch.overrideWebSearchForOpenRouter(oldest, scope);
   webSearch.overrideWebSearchForOpenRouter(newest, scope);
-  assert.ok(oldest.input.some(item => item?.type === 'function_call_output' && String(item.output).includes('not available')));
-  assert.ok(newest.input.some(item => item?.type === 'function_call_output' && String(item.output).includes('No search ran')));
+  assert.ok(
+    oldest.input.some(item => item?.type === 'function_call_output' && String(item.output).includes('not available')),
+  );
+  assert.ok(
+    newest.input.some(item => item?.type === 'function_call_output' && String(item.output).includes('No search ran')),
+  );
 });
 
 test('web-search ignores non-object stored files and saves hourly replay use', async () => {
@@ -2301,21 +2873,24 @@ test('web-search ignores non-object stored files and saves hourly replay use', a
   const malformedEnv = join(malformedHome, 'openrouter.env');
   writeFileSync(malformedEnv, `CODEX_ROUTER_TOKEN=${'a'.repeat(64)}\n`);
   writeFileSync(join(malformedHome, 'web-search-results.json'), '[]');
-  const malformed = await runChild(`
+  const malformed = await runChild(
+    `
     const webSearch = await import(${JSON.stringify(moduleUrl('web-search.mjs'))});
     const restored = webSearch.overrideWebSearchForOpenRouter({
       tools: [], input: [{ type: 'web_search_call', id: 'missing', action: { query: 'q' } }],
     }, 'scope');
     console.log(JSON.stringify(restored));
-  `, {
-    CODEX_ROUTER_ENV_FILE: malformedEnv,
-    CODEX_ROUTER_TOKEN: 'a'.repeat(64),
-    OPENROUTER_API_KEY: 'k',
-    ANTHROPIC_API_KEY: '',
-    CODEX_ROUTER_LOG_LEVEL: 'error',
-    CODEX_MODEL_CATALOG: join(malformedHome, 'models.json'),
-    CODEX_ROUTER_PROVIDER_ORDER: '',
-  });
+  `,
+    {
+      CODEX_ROUTER_ENV_FILE: malformedEnv,
+      CODEX_ROUTER_TOKEN: 'a'.repeat(64),
+      OPENROUTER_API_KEY: 'k',
+      ANTHROPIC_API_KEY: '',
+      CODEX_ROUTER_LOG_LEVEL: 'error',
+      CODEX_MODEL_CATALOG: join(malformedHome, 'models.json'),
+      CODEX_ROUTER_PROVIDER_ORDER: '',
+    },
+  );
   assert.deepEqual(JSON.parse(malformed.stdout.trim().split('\n').at(-1)), { offered: true, restored: 1 });
   assert.equal(readFileSync(join(malformedHome, 'web-search-results.json'), 'utf8'), '[]');
   rmSync(malformedHome, { recursive: true, force: true });
@@ -2323,10 +2898,19 @@ test('web-search ignores non-object stored files and saves hourly replay use', a
   const useHome = mkdtempSync(join(tmpdir(), 'codex-router-ws-interval-use-'));
   const useEnv = join(useHome, 'openrouter.env');
   writeFileSync(useEnv, `CODEX_ROUTER_TOKEN=${'a'.repeat(64)}\n`);
-  writeFileSync(join(useHome, 'web-search-results.json'), JSON.stringify({
-    [JSON.stringify(['scope-used', 'call-used'])]: { at: Date.now(), text: 'saved', continued: true, round: 'round-1' },
-  }));
-  const used = await runChild(`
+  writeFileSync(
+    join(useHome, 'web-search-results.json'),
+    JSON.stringify({
+      [JSON.stringify(['scope-used', 'call-used'])]: {
+        at: Date.now(),
+        text: 'saved',
+        continued: true,
+        round: 'round-1',
+      },
+    }),
+  );
+  const used = await runChild(
+    `
     let captured = null;
     const originalSetInterval = globalThis.setInterval;
     globalThis.setInterval = (fn, ms, ...rest) => {
@@ -2339,15 +2923,17 @@ test('web-search ignores non-object stored files and saves hourly replay use', a
     const restored = webSearch.overrideWebSearchForOpenRouter(request, 'scope-used');
     captured();
     console.log(JSON.stringify(restored));
-  `, {
-    CODEX_ROUTER_ENV_FILE: useEnv,
-    CODEX_ROUTER_TOKEN: 'a'.repeat(64),
-    OPENROUTER_API_KEY: 'k',
-    ANTHROPIC_API_KEY: '',
-    CODEX_ROUTER_LOG_LEVEL: 'error',
-    CODEX_MODEL_CATALOG: join(useHome, 'models.json'),
-    CODEX_ROUTER_PROVIDER_ORDER: '',
-  });
+  `,
+    {
+      CODEX_ROUTER_ENV_FILE: useEnv,
+      CODEX_ROUTER_TOKEN: 'a'.repeat(64),
+      OPENROUTER_API_KEY: 'k',
+      ANTHROPIC_API_KEY: '',
+      CODEX_ROUTER_LOG_LEVEL: 'error',
+      CODEX_MODEL_CATALOG: join(useHome, 'models.json'),
+      CODEX_ROUTER_PROVIDER_ORDER: '',
+    },
+  );
   assert.deepEqual(JSON.parse(used.stdout.trim().split('\n').at(-1)), { offered: true, restored: 1 });
   rmSync(useHome, { recursive: true, force: true });
 });
@@ -2370,7 +2956,11 @@ test('web-search restoration covers following calls and same-round step items', 
 
   const sameRoundScope = uniqueId('ws-same-round');
   const searchCall = (id, query) => ({
-    type: 'function_call', id: `fc-${id}`, call_id: id, name: 'web_search', arguments: JSON.stringify({ query }),
+    type: 'function_call',
+    id: `fc-${id}`,
+    call_id: id,
+    name: 'web_search',
+    arguments: JSON.stringify({ query }),
   });
   await seed(sameRoundScope, [searchCall('same-1', 'one'), searchCall('same-2', 'two')]);
   const sameRound = {
@@ -2406,12 +2996,17 @@ test('web-search restoration covers following calls and same-round step items', 
     ],
   };
   webSearch.overrideWebSearchForOpenRouter(beside, otherScope);
-  const besideOutput = beside.input.findIndex(item => item?.type === 'function_call_output' && item.call_id === 'beside-1');
+  const besideOutput = beside.input.findIndex(
+    item => item?.type === 'function_call_output' && item.call_id === 'beside-1',
+  );
   const otherOutput = beside.input.findIndex(item => item?.type === 'function_call_output' && item.call_id === 'other');
   assert.ok(besideOutput < otherOutput);
 
   const searchScope = uniqueId('ws-next-search');
-  await seed(searchScope, [searchCall('next-1', 'next'), { type: 'function_call', id: 'fc-next-other', call_id: 'next-other', name: 'run', arguments: '{}' }]);
+  await seed(searchScope, [
+    searchCall('next-1', 'next'),
+    { type: 'function_call', id: 'fc-next-other', call_id: 'next-other', name: 'run', arguments: '{}' },
+  ]);
   const nextSearch = {
     tools: [],
     input: [
@@ -2458,7 +3053,13 @@ test('web-search stream covers id fallbacks, disconnects, and pass-through final
   assert.ok(idFailure.response.output.some(item => item?.type === 'web_search_call' && item.id === 'only-call-id'));
   assert.equal(idFailure.response.usage, undefined);
 
-  const pushCall = { type: 'function_call', id: 'fc-pushed', call_id: 'pushed', name: 'web_search', arguments: '{"query":"push"}' };
+  const pushCall = {
+    type: 'function_call',
+    id: 'fc-pushed',
+    call_id: 'pushed',
+    name: 'web_search',
+    arguments: '{"query":"push"}',
+  };
   const pushStream = webSearch.openRouterStream({
     interceptSearches: true,
     requestBody: { input: {} },
@@ -2505,7 +3106,9 @@ test('web-search limit diagnostic keeps non-search continuation items', async ()
   }));
   let continuation;
   let release;
-  const ready = new Promise(resolve => { release = resolve; });
+  const ready = new Promise(resolve => {
+    release = resolve;
+  });
   const stream = webSearch.openRouterStream({
     interceptSearches: true,
     requestBody: { input: [] },
@@ -2524,16 +3127,29 @@ test('web-search limit diagnostic keeps non-search continuation items', async ()
     sseEncode({ type: 'response.completed', response: { id: 'resp-limit-first', output: calls, usage: {} } }),
   ]);
   await ready;
-  continuation.push(sseEncode({
-    type: 'response.completed',
-    response: {
-      output: [
-        { type: 'message', id: 'message-kept', role: 'assistant', content: [{ type: 'output_text', text: 'answer' }] },
-        { type: 'function_call', id: 'fc-limit-next', call_id: 'limit-next', name: 'web_search', arguments: '{"query":"more"}' },
-      ],
-      usage: {},
-    },
-  }));
+  continuation.push(
+    sseEncode({
+      type: 'response.completed',
+      response: {
+        output: [
+          {
+            type: 'message',
+            id: 'message-kept',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: 'answer' }],
+          },
+          {
+            type: 'function_call',
+            id: 'fc-limit-next',
+            call_id: 'limit-next',
+            name: 'web_search',
+            arguments: '{"query":"more"}',
+          },
+        ],
+        usage: {},
+      },
+    }),
+  );
   continuation.push(null);
   const raw = await pending;
   const final = sseBlocks(raw).find(event => event.type === 'response.completed');
@@ -2542,10 +3158,22 @@ test('web-search limit diagnostic keeps non-search continuation items', async ()
   assert.ok(final.response.output.some(item => item?.content?.[0]?.text?.includes("router's 8 web searches")));
 });
 
-test('a search step\'s final output keeps the items Codex was shown, in the order it saw them', async () => {
-  const searchCall = (id, query) => ({ type: 'function_call', id: `fc_${id}`, call_id: id, name: 'web_search',
-    arguments: JSON.stringify({ query }), status: 'completed' });
-  const note = id => ({ type: 'message', id, role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: id, annotations: [] }] });
+test("a search step's final output keeps the items Codex was shown, in the order it saw them", async () => {
+  const searchCall = (id, query) => ({
+    type: 'function_call',
+    id: `fc_${id}`,
+    call_id: id,
+    name: 'web_search',
+    arguments: JSON.stringify({ query }),
+    status: 'completed',
+  });
+  const note = id => ({
+    type: 'message',
+    id,
+    role: 'assistant',
+    status: 'completed',
+    content: [{ type: 'output_text', text: id, annotations: [] }],
+  });
   const limitStep = async (firstRound, finalRound) => {
     let continuations = 0;
     const stream = webSearch.openRouterStream({
@@ -2554,36 +3182,72 @@ test('a search step\'s final output keeps the items Codex was shown, in the orde
       search: async query => `result:${query}`,
       sendContinuation: async () => {
         continuations += 1;
-        return { stream: Readable.from(continuations === 1
-          ? [sseEncode({ type: 'response.completed', response: { id: 'resp_ninth', output: [searchCall(uniqueId('ninth'), 'ninth')] } })]
-          : finalRound) };
+        return {
+          stream: Readable.from(
+            continuations === 1
+              ? [
+                  sseEncode({
+                    type: 'response.completed',
+                    response: { id: 'resp_ninth', output: [searchCall(uniqueId('ninth'), 'ninth')] },
+                  }),
+                ]
+              : finalRound,
+          ),
+        };
       },
       scope: uniqueId('shown-order'),
       source: {},
       log: () => {},
     });
     const calls = Array.from({ length: 8 }, (_, index) => searchCall(uniqueId('limit'), `q${index}`));
-    const raw = await collectStream(stream, [...firstRound, sseEncode({ type: 'response.completed', response: { id: 'resp_first', output: calls } })]);
-    return sseBlocks(raw).findLast(event => event.type === 'response.completed').response.output.map(item => item.id);
+    const raw = await collectStream(stream, [
+      ...firstRound,
+      sseEncode({ type: 'response.completed', response: { id: 'resp_first', output: calls } }),
+    ]);
+    return sseBlocks(raw)
+      .findLast(event => event.type === 'response.completed')
+      .response.output.map(item => item.id);
   };
   // The final event of the last round lists the later item but not the earlier one.
   const early = note('msg_streamed_early');
   const late = note('msg_final_late');
-  const ordered = await limitStep([], [sseEncode({ type: 'response.output_item.done', item: early }),
-    sseEncode({ type: 'response.output_item.done', item: late }),
-    sseEncode({ type: 'response.completed', response: { id: 'resp_tenth', output: [late, searchCall(uniqueId('tenth'), 'tenth')] } })]);
+  const ordered = await limitStep(
+    [],
+    [
+      sseEncode({ type: 'response.output_item.done', item: early }),
+      sseEncode({ type: 'response.output_item.done', item: late }),
+      sseEncode({
+        type: 'response.completed',
+        response: { id: 'resp_tenth', output: [late, searchCall(uniqueId('tenth'), 'tenth')] },
+      }),
+    ],
+  );
   assert.deepEqual(ordered.slice(-3, -1), ['msg_streamed_early', 'msg_final_late']);
   assert.match(ordered.at(-1), /^msg_router_/);
   // An item the first round streamed and its final event left out survives the later diagnostic.
-  const first = await limitStep([sseEncode({ type: 'response.output_item.done', item: note('msg_first_round') })],
-    [sseEncode({ type: 'response.completed', response: { id: 'resp_again', output: [searchCall(uniqueId('again'), 'again')] } })]);
+  const first = await limitStep(
+    [sseEncode({ type: 'response.output_item.done', item: note('msg_first_round') })],
+    [
+      sseEncode({
+        type: 'response.completed',
+        response: { id: 'resp_again', output: [searchCall(uniqueId('again'), 'again')] },
+      }),
+    ],
+  );
   assert.ok(first.includes('msg_first_round'), JSON.stringify(first));
   assert.match(first.at(-1), /^msg_router_/);
 });
 
 test('restoring a search round does work linear in the items between its searches', async () => {
   const scope = uniqueId('linear-restore');
-  const searchCall = id => ({ type: 'function_call', id: `fc_${id}`, call_id: id, name: 'web_search', arguments: '{"query":"q"}', status: 'completed' });
+  const searchCall = id => ({
+    type: 'function_call',
+    id: `fc_${id}`,
+    call_id: id,
+    name: 'web_search',
+    arguments: '{"query":"q"}',
+    status: 'completed',
+  });
   const [first, second] = [searchCall(uniqueId('linear')), searchCall(uniqueId('linear'))];
   // One round of two searches is stored; the continuation's refusal ends the step.
   const seed = webSearch.openRouterStream({
@@ -2595,22 +3259,27 @@ test('restoring a search round does work linear in the items between its searche
     source: {},
     log: () => {},
   });
-  await collectStream(seed, [sseEncode({ type: 'response.completed', response: { id: 'resp_seed', output: [first, second] } })]);
+  await collectStream(seed, [
+    sseEncode({ type: 'response.completed', response: { id: 'resp_seed', output: [first, second] } }),
+  ]);
   // Counts index reads of the input while restoring it.
   const work = count => {
     let reads = 0;
-    const input = new Proxy([
-      { type: 'message', role: 'user', content: [] },
-      { type: 'web_search_call', id: first.call_id, action: { query: 'q1' } },
-      ...Array.from({ length: count }, (_, index) => ({ type: 'reasoning', id: `rs_${index}`, summary: [] })),
-      { type: 'web_search_call', id: second.call_id, action: { query: 'q2' } },
-      { type: 'message', role: 'user', content: [] },
-    ], {
-      get(target, property, receiver) {
-        if (typeof property === 'string' && /^\d+$/.test(property)) reads += 1;
-        return Reflect.get(target, property, receiver);
+    const input = new Proxy(
+      [
+        { type: 'message', role: 'user', content: [] },
+        { type: 'web_search_call', id: first.call_id, action: { query: 'q1' } },
+        ...Array.from({ length: count }, (_, index) => ({ type: 'reasoning', id: `rs_${index}`, summary: [] })),
+        { type: 'web_search_call', id: second.call_id, action: { query: 'q2' } },
+        { type: 'message', role: 'user', content: [] },
+      ],
+      {
+        get(target, property, receiver) {
+          if (typeof property === 'string' && /^\d+$/.test(property)) reads += 1;
+          return Reflect.get(target, property, receiver);
+        },
       },
-    });
+    );
     const request = { tools: [], input };
     webSearch.overrideWebSearchForOpenRouter(request, scope);
     assert.deepEqual(request.input.filter(item => item.type === 'function_call_output').length, 2);

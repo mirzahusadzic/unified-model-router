@@ -57,9 +57,15 @@ after(() => {
 
 async function exchange(method, url, headers, body) {
   const request = new PassThrough();
-  Object.assign(request, { method, url, headers: { host: '127.0.0.1:18766', 'content-type': 'application/json', ...headers } });
+  Object.assign(request, {
+    method,
+    url,
+    headers: { host: '127.0.0.1:18766', 'content-type': 'application/json', ...headers },
+  });
   const response = new PassThrough();
-  response.writeHead = status => { response.statusCode = status; };
+  response.writeHead = status => {
+    response.statusCode = status;
+  };
   const chunks = [];
   response.on('data', chunk => chunks.push(chunk));
   const ended = once(response, 'end');
@@ -68,9 +74,16 @@ async function exchange(method, url, headers, body) {
   await ended;
   return { status: response.statusCode, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) };
 }
-const post = (model, sessionId) => exchange('POST', '/v1/responses', {
-  'x-codex-router-token': 'a'.repeat(64), ...(sessionId ? { 'session-id': sessionId, 'thread-id': sessionId } : {}),
-}, JSON.stringify({ model, input: 'Hello' }));
+const post = (model, sessionId) =>
+  exchange(
+    'POST',
+    '/v1/responses',
+    {
+      'x-codex-router-token': 'a'.repeat(64),
+      ...(sessionId ? { 'session-id': sessionId, 'thread-id': sessionId } : {}),
+    },
+    JSON.stringify({ model, input: 'Hello' }),
+  );
 const deepseek = 'deepseek/deepseek-v4.1-flash-1214';
 const training = 'openrouter/vendor/trains';
 

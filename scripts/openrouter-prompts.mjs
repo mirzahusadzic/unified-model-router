@@ -34,9 +34,10 @@ export function applyOpenRouterPrompts(entry, prompts) {
   if (suffix !== undefined && !/^[a-z0-9-]+\.md$/.test(suffix)) {
     throw new Error(`${entry.slug}: ${suffixField} must name a .md file in the prompts directory`);
   }
-  const instructions = suffix === undefined
-    ? prompts.instructions
-    : `${prompts.instructions}\n${readFileSync(join(prompts.directory, suffix), 'utf8')}`;
+  const instructions =
+    suffix === undefined
+      ? prompts.instructions
+      : `${prompts.instructions}\n${readFileSync(join(prompts.directory, suffix), 'utf8')}`;
   return {
     ...entry,
     base_instructions: instructions,

@@ -34,7 +34,9 @@ function cleanups(t) {
   const fns = [];
   t.after(async () => {
     for (const fn of fns.reverse()) {
-      try { await fn(); } catch {}
+      try {
+        await fn();
+      } catch {}
     }
   });
   return fn => fns.push(fn);
@@ -66,25 +68,36 @@ test('a fresh router-model thread is captured on loopback without credentials', 
   }
 });
 
-test('a same-provider resume stays append-only and a provider switch is still refused', { skip: codexSkip }, async t => {
-  const cleanup = cleanups(t);
-  const { env, work, token, directory } = await buildScratchHome(cleanup);
-  const { url, requests } = await startCaptureServer(cleanup, token);
-  const { sessionId } = await capturePersistentThread({
-    env, work, baseUrl: url, model: probeModel, prompt: probePrompt,
-  });
-  assert.match(sessionId, /^[0-9a-f-]{36}$/);
-  assert.equal(requests.length, 2, `expected a resumed request, saw ${requests.length}`);
-  const [first, second] = requests.map(record => normalizeCapture(record, directory));
-  assert.deepEqual(second.body.input.slice(0, first.body.input.length), first.body.input,
-    'the resumed request must extend the first request byte for byte');
-  assert.ok(second.body.input.length > first.body.input.length);
+test(
+  'a same-provider resume stays append-only and a provider switch is still refused',
+  { skip: codexSkip },
+  async t => {
+    const cleanup = cleanups(t);
+    const { env, work, token, directory } = await buildScratchHome(cleanup);
+    const { url, requests } = await startCaptureServer(cleanup, token);
+    const { sessionId } = await capturePersistentThread({
+      env,
+      work,
+      baseUrl: url,
+      model: probeModel,
+      prompt: probePrompt,
+    });
+    assert.match(sessionId, /^[0-9a-f-]{36}$/);
+    assert.equal(requests.length, 2, `expected a resumed request, saw ${requests.length}`);
+    const [first, second] = requests.map(record => normalizeCapture(record, directory));
+    assert.deepEqual(
+      second.body.input.slice(0, first.body.input.length),
+      first.body.input,
+      'the resumed request must extend the first request byte for byte',
+    );
+    assert.ok(second.body.input.length > first.body.input.length);
 
-  const refused = await probeCrossProviderResume({ env, work, sessionId, model: 'gpt-6-astra' });
-  assert.equal(refused.status, 1);
-  assert.match(refused.stderr, /Cannot change this thread's model provider from `unified` to `openai` on resume/);
-  assert.equal(requests.length, 2, 'the refused provider switch must not reach an upstream');
-});
+    const refused = await probeCrossProviderResume({ env, work, sessionId, model: 'gpt-6-astra' });
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /Cannot change this thread's model provider from `unified` to `openai` on resume/);
+    assert.equal(requests.length, 2, 'the refused provider switch must not reach an upstream');
+  },
+);
 
 test('a capture matches its baseline when one is provided', async t => {
   const baselineDir = process.env.CODEX_CAPTURE_BASELINE;
@@ -108,13 +121,19 @@ test('a capture matches its baseline when one is provided', async t => {
   await captureFreshThread({ env, work, baseUrl: url, model: baseline.model ?? probeModel, prompt: probePrompt });
   const current = normalizeCapture(requests.at(-1), directory);
   const diff = summarizeCaptureDiff(baseline, current);
-  assert.deepEqual(current.tools, baseline.tools ?? current.tools,
-    `tool list drifted; review the diff, then update the baseline.\n${diff.join('\n')}\n${stableStringify(current).slice(0, 2000)}`);
+  assert.deepEqual(
+    current.tools,
+    baseline.tools ?? current.tools,
+    `tool list drifted; review the diff, then update the baseline.\n${diff.join('\n')}\n${stableStringify(current).slice(0, 2000)}`,
+  );
   assert.deepEqual(diff, [], `capture differs from baseline; review it before updating.\n${diff.join('\n')}`);
 });
 
 test('two public Codex versions are comparable through the same capture', async t => {
-  const versions = (process.env.CODEX_CAPTURE_VERSIONS ?? '').split(',').map(entry => entry.trim()).filter(Boolean);
+  const versions = (process.env.CODEX_CAPTURE_VERSIONS ?? '')
+    .split(',')
+    .map(entry => entry.trim())
+    .filter(Boolean);
   if (versions.length < 2) {
     t.skip('set CODEX_CAPTURE_VERSIONS to two versions, for example "0.177.4,0.179.0", to compare their requests');
     return;
@@ -133,8 +152,13 @@ test('two public Codex versions are comparable through the same capture', async 
     const { env, work, token, directory } = await buildScratchHome(cleanup);
     const { url, requests } = await startCaptureServer(cleanup, token);
     await captureFreshThread({
-      env, work, baseUrl: url, model: probeModel, prompt: probePrompt,
-      command: runner.command, prefixArgs: runner.prefixArgs,
+      env,
+      work,
+      baseUrl: url,
+      model: probeModel,
+      prompt: probePrompt,
+      command: runner.command,
+      prefixArgs: runner.prefixArgs,
     });
     captures.push({ version: runner.version, normalized: normalizeCapture(requests.at(-1), directory) });
   }
@@ -144,7 +168,10 @@ test('two public Codex versions are comparable through the same capture', async 
   if (out) {
     mkdirSync(out, { recursive: true });
     for (const { version, normalized } of captures) {
-      writeFileSync(join(out, `${version}-${sanitizeModel(probeModel)}.normalized.json`), `${JSON.stringify(normalized, null, 2)}\n`);
+      writeFileSync(
+        join(out, `${version}-${sanitizeModel(probeModel)}.normalized.json`),
+        `${JSON.stringify(normalized, null, 2)}\n`,
+      );
     }
     writeFileSync(join(out, 'version-diff.txt'), diff.length > 0 ? `${diff.join('\n')}\n` : 'identical\n');
   }
@@ -152,7 +179,11 @@ test('two public Codex versions are comparable through the same capture', async 
     t.diagnostic(`Codex ${older.version} -> ${newer.version} request differences to review:\n  ${diff.join('\n  ')}`);
     return;
   }
-  assert.deepEqual(diff, [], `Codex ${older.version} -> ${newer.version} changed its requests; review the upgrade steps.\n${diff.join('\n')}`);
+  assert.deepEqual(
+    diff,
+    [],
+    `Codex ${older.version} -> ${newer.version} changed its requests; review the upgrade steps.\n${diff.join('\n')}`,
+  );
 });
 
 test('the capture environment strips credentials and the diff is readable', () => {
@@ -164,26 +195,43 @@ test('the capture environment strips credentials and the diff is readable', () =
   const base = { model: 'm', tokenOk: true, tools: ['a'], requestBytes: 10, toolBytes: 4, body: { model: 'm', x: 1 } };
   assert.deepEqual(summarizeCaptureDiff(base, base), []);
   const diff = summarizeCaptureDiff(base, { ...base, tools: ['b'], requestBytes: 12 });
-  assert.ok(diff.some(line => line.includes('added tool: b')), diff.join('\n'));
-  assert.ok(diff.some(line => line.includes('removed tool: a')), diff.join('\n'));
-  assert.ok(diff.some(line => line.includes('request bytes')), diff.join('\n'));
+  assert.ok(
+    diff.some(line => line.includes('added tool: b')),
+    diff.join('\n'),
+  );
+  assert.ok(
+    diff.some(line => line.includes('removed tool: a')),
+    diff.join('\n'),
+  );
+  assert.ok(
+    diff.some(line => line.includes('request bytes')),
+    diff.join('\n'),
+  );
 });
 
 test('captures that differ only in tool-declaration item IDs compare equal', () => {
-  const capture = id => normalizeCapture({ method: 'POST', path: '/v1/responses', tokenOk: true, bytes: 80,
-    body: { model: 'gpt-6.2-astra', input: [{ type: 'additional_tools', id, role: 'developer', tools: [] }] } });
+  const capture = id =>
+    normalizeCapture({
+      method: 'POST',
+      path: '/v1/responses',
+      tokenOk: true,
+      bytes: 80,
+      body: { model: 'gpt-6.2-astra', input: [{ type: 'additional_tools', id, role: 'developer', tools: [] }] },
+    });
   const first = capture('at_01a26781-cf72-79e1-87d5-3c5e055ce734');
   assert.deepEqual(summarizeCaptureDiff(first, capture('at_01a26781-ebca-7492-a937-5f4a0fa01c1a')), []);
   assert.equal(first.body.input[0].id, '<at-id>');
 });
 
 test('session IDs use structured Codex output with a human fallback', () => {
-  assert.equal(sessionIdFromOutput({
-    status: 0,
-    stdout: '{"type":"thread.started","thread_id":"structured-id"}\n',
-    stderr: '',
-  }), 'structured-id');
+  assert.equal(
+    sessionIdFromOutput({
+      status: 0,
+      stdout: '{"type":"thread.started","thread_id":"structured-id"}\n',
+      stderr: '',
+    }),
+    'structured-id',
+  );
   assert.equal(sessionIdFromOutput({ status: 0, stdout: '', stderr: 'session id: legacy-id\n' }), 'legacy-id');
-  assert.throws(() => sessionIdFromOutput({ status: 1, stdout: '', stderr: 'boom' }),
-    /status 1[\s\S]*boom/);
+  assert.throws(() => sessionIdFromOutput({ status: 1, stdout: '', stderr: 'boom' }), /status 1[\s\S]*boom/);
 });

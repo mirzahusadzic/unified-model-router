@@ -6,11 +6,12 @@ Thanks for helping improve the router. It is deliberately small: a local compati
 
 ### Development
 
-Node.js 20 or later is the only requirement; there are no dependencies to install and no build step.
+Node.js 20 or later is the only requirement; there are no dependencies to install and no build step. `npx` fetches the formatter when you run it.
 
 | To | Run |
 | --- | --- |
 | Run all tests, offline and without credentials | `node --test` |
+| Format the code, as CI checks it | `npx prettier@3.10.3 --write .` |
 | Check shell syntax | `for f in platform/unix/*.sh; do bash -n "$f"; done` |
 | Render the catalog entries after editing `prompts/` or adding an entry | `node scripts/render-openrouter-entries.mjs` |
 
@@ -83,7 +84,7 @@ Shared modules:
 
 `node --test` runs every `.test.mjs` file on macOS, Linux, and Windows. The tests use synthetic upstreams and need no credentials or network. `tests/prompt-budget.test.mjs` also needs the tested Codex CLI and skips without it in the main matrix; the compatibility workflow installs that CLI.
 
-[CI](.github/workflows/ci.yml) runs on pushes, pull requests, and manual dispatch, for Node.js 20, 22, and 24 on Ubuntu, macOS, and Windows. Node.js 20 runs plain tests; 22 and 24 add coverage, with a floor of 100% on Ubuntu and macOS. JavaScript, Bash, and Windows PowerShell syntax checks, catalog JSON validation, and the Windows access-control test run beside them.
+[CI](.github/workflows/ci.yml) runs on pushes, pull requests, and manual dispatch, for Node.js 20, 22, and 24 on Ubuntu, macOS, and Windows. Node.js 20 runs plain tests; 22 and 24 add coverage, with a floor of 100% on Ubuntu and macOS. JavaScript, Bash, and Windows PowerShell syntax checks, the formatting check, catalog JSON validation, and the Windows access-control test run beside them.
 
 [Test posture](docs/test-posture.md) has the caller contract, the coverage rules, the environment matrix, the live checks CI cannot do, and an inventory of every test file.
 

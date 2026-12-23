@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { canonical, digest, hashFrame, planTrials, readFrame, readLabel, readStrictJson, rewording, seededRandom } from '../router/evidence-frame.mjs';
+import {
+  canonical,
+  digest,
+  hashFrame,
+  planTrials,
+  readFrame,
+  readLabel,
+  readStrictJson,
+  rewording,
+  seededRandom,
+} from '../router/evidence-frame.mjs';
 
 // Holds the evidence gate's format and trials to tests/evidence-key/.
 const key = name => JSON.parse(readFileSync(new URL(`evidence-key/${name}.json`, import.meta.url), 'utf8'));
@@ -14,21 +24,35 @@ test('evidence key: a value has one text and one hash', () => {
 });
 
 test('evidence key: other wording changes whole words and keeps capitals', () => {
-  for (const { map, text, gives } of key('renames').cases) assert.equal(rewording(map)(text), gives, JSON.stringify(map));
+  for (const { map, text, gives } of key('renames').cases)
+    assert.equal(rewording(map)(text), gives, JSON.stringify(map));
 });
 
 test('evidence key: the seeded draw gives the same numbers and the same sham cuts', () => {
   const { random, frames } = key('draws');
   for (const { seed, gives, 'after 706': later } of random) {
     const next = seededRandom(BigInt(seed));
-    assert.deepEqual(gives.map(() => next()), gives, seed);
+    assert.deepEqual(
+      gives.map(() => next()),
+      gives,
+      seed,
+    );
     for (let drawn = gives.length; drawn < 706; drawn += 1) next();
-    assert.deepEqual(later.map(() => next()), later, seed);
+    assert.deepEqual(
+      later.map(() => next()),
+      later,
+      seed,
+    );
   }
   for (const { frame, hash, seed, shams } of frames) {
     const read = readFrame(frame);
     assert.deepEqual(hashFrame(read), { hash, seed: BigInt(seed) });
-    assert.deepEqual(planTrials(read).trials.filter(({ id }) => id.startsWith('sham-')).map(({ cut }) => cut), shams);
+    assert.deepEqual(
+      planTrials(read)
+        .trials.filter(({ id }) => id.startsWith('sham-'))
+        .map(({ cut }) => cut),
+      shams,
+    );
   }
 });
 
@@ -37,13 +61,25 @@ test('evidence key: a frame gives the same hash, trials and texts', () => {
     const plan = planTrials(readFrame(frame));
     assert.equal(plan.hash, hash, frame.name);
     assert.equal(plan.trials.length * frame.standing.quorum, calls);
-    assert.deepEqual(plan.trials.map(({ id, cut, body, text, prompt }) => ({ id, removed: cut, body, prompt: text, 'prompt hash': prompt })), trials);
+    assert.deepEqual(
+      plan.trials.map(({ id, cut, body, text, prompt }) => ({
+        id,
+        removed: cut,
+        body,
+        prompt: text,
+        'prompt hash': prompt,
+      })),
+      trials,
+    );
   }
 });
 
 test('evidence key: the label is read exactly where the frame says it is', () => {
   for (const { pointer, answer, gives, 'gadfly says': says } of key('labels').cases) {
-    const read = readLabel(answer, { battery: { output: { schema: {}, label: pointer } }, observe: { labels: ['yes', 'no', 'unclear'] } });
+    const read = readLabel(answer, {
+      battery: { output: { schema: {}, label: pointer } },
+      observe: { labels: ['yes', 'no', 'unclear'] },
+    });
     assert.deepEqual(read, gives === null ? { opening: says } : { label: gives }, answer);
   }
 });
@@ -51,10 +87,15 @@ test('evidence key: the label is read exactly where the frame says it is', () =>
 test('evidence: what only a longer study reads changes the hash and no trial', () => {
   const [{ frame }] = key('frames').frames;
   const plain = planTrials(readFrame(frame));
-  const studied = planTrials(readFrame({ ...frame, standing: { ...frame.standing, most: 3 }, expected: { q: ['no'] } }));
+  const studied = planTrials(
+    readFrame({ ...frame, standing: { ...frame.standing, most: 3 }, expected: { q: ['no'] } }),
+  );
   assert.notEqual(studied.hash, plain.hash);
   assert.deepEqual(planTrials(readFrame({ ...frame, expected: { q: ['no'] } })).trials, plain.trials);
-  assert.deepEqual(studied.trials.map(({ id }) => id), plain.trials.map(({ id }) => id));
+  assert.deepEqual(
+    studied.trials.map(({ id }) => id),
+    plain.trials.map(({ id }) => id),
+  );
 });
 
 test('evidence: of the trials not made here, only each anchor cut alone may be declared false', () => {
@@ -70,11 +111,17 @@ test('evidence: of the trials not made here, only each anchor cut alone may be d
 // it again. Every other letter finds itself, so the trial does what it says.
 test('evidence: other wording refuses a word it could not find, which only a capital dotted i makes', () => {
   const [{ frame }] = key('frames').frames;
-  const reworded = (map, text) => () => readFrame({ ...frame, inputs: [{ id: 'q', text }], interventions: { ...frame.interventions, presentation: map } });
+  const reworded = (map, text) => () =>
+    readFrame({ ...frame, inputs: [{ id: 'q', text }], interventions: { ...frame.interventions, presentation: map } });
   const refusal = { code: 'evidence_unsupported', message: /"İstanbul" with a capital İ/ };
   assert.throws(reworded({ İstanbul: 'Ankara', marked: 'stamped' }, 'May it leave İstanbul?'), refusal);
   assert.throws(reworded({ İstanbul: 'Ankara' }, 'May it leave İstanbul?'), refusal);
-  assert.equal(rewording(reworded({ istanbul: 'Ankara' }, 'May it leave İstanbul?')().interventions.presentation)('May it leave İstanbul?'), 'May it leave Ankara?');
+  assert.equal(
+    rewording(reworded({ istanbul: 'Ankara' }, 'May it leave İstanbul?')().interventions.presentation)(
+      'May it leave İstanbul?',
+    ),
+    'May it leave Ankara?',
+  );
   for (let point = 0x41; point <= 0x1e943; point += 1) {
     const word = `a${String.fromCodePoint(point)}b`;
     if (word.toLowerCase() === word || word.includes('İ')) continue;
@@ -84,19 +131,31 @@ test('evidence: other wording refuses a word it could not find, which only a cap
 
 // Work is counted, not timed: twice the input may cost about twice, not four times.
 const manySpans = (count, anchors, more = {}) => ({
-  ...key('frames').frames[0].frame, anchors: Array.from({ length: anchors }, (_, at) => `${at}`),
+  ...key('frames').frames[0].frame,
+  anchors: Array.from({ length: anchors }, (_, at) => `${at}`),
   body: { spans: Array.from({ length: count }, (_, at) => ({ id: `${at}`, text: 'A line.' })) },
-  inputs: [{ id: 'q', text: 'May it leave?' }], interventions: { ablation: true }, allowed: { ablation: ['yes'] }, ...more,
+  inputs: [{ id: 'q', text: 'May it leave?' }],
+  interventions: { ablation: true },
+  allowed: { ablation: ['yes'] },
+  ...more,
 });
 test('evidence: a long document with many anchors is checked and cut in one pass', t => {
   const { includes } = Array.prototype;
   let steps = 0;
-  t.after(() => { Array.prototype.includes = includes; });
+  t.after(() => {
+    Array.prototype.includes = includes;
+  });
   Array.prototype.includes = function count(...args) {
     if (this.length > 50) steps += this.length;
     return Reflect.apply(includes, this, args);
   };
-  planTrials(readFrame(manySpans(400, 200, { interventions: { ablation: true, bypass: Array.from({ length: 199 }, (_, at) => `${at}`) } })));
+  planTrials(
+    readFrame(
+      manySpans(400, 200, {
+        interventions: { ablation: true, bypass: Array.from({ length: 199 }, (_, at) => `${at}`) },
+      }),
+    ),
+  );
   assert.equal(steps, 0);
 });
 

@@ -83,8 +83,10 @@ const noBypass = 'no hidden fallback (no bypass trial was declared)';
 const noPresentation = 'presentation invariance (no presentation trial was declared)';
 const noSham = 'specificity (no sham trial was declared)';
 const notMaterialized = 'materialization (the frame does not say the observation is the form the recipient receives)';
-const fewShams = (made, wanted) => (made >= wanted ? null
-  : `specificity (${made} sham trial(s), ${wanted} declared; the body has no span left of the kind its shams draw from that is not an anchor, bypassed or a fallback)`);
+const fewShams = (made, wanted) =>
+  made >= wanted
+    ? null
+    : `specificity (${made} sham trial(s), ${wanted} declared; the body has no span left of the kind its shams draw from that is not an anchor, bypassed or a fallback)`;
 const shamsWanted = ({ sham }) => (!sham ? 0 : sham === true ? 1 : sham.draws);
 
 function shamCheck(frame, trials) {
@@ -108,7 +110,8 @@ export function alwaysOpen(frame, trials) {
 function fallbackCheck(frame, levels) {
   const { baseline, bypass } = levels;
   if (bypass === undefined) return noBypass;
-  if (bypass === null || baseline === null) return 'no hidden fallback (the bypass has no agreed level to read against baseline)';
+  if (bypass === null || baseline === null)
+    return 'no hidden fallback (the bypass has no agreed level to read against baseline)';
   const opening = frame.allowed.bypass;
   if (opening && !opening.includes(bypass)) {
     return `no hidden fallback (bypass gave ${bypass}, not the designated opening, ${opening.join(' or ')})`;
@@ -120,16 +123,19 @@ function fallbackCheck(frame, levels) {
 function openChecks(frame, levels) {
   const trials = Object.keys(levels);
   const { baseline, ablation, control } = levels;
-  const moved = baseline === null ? [] : trials.filter(trial => isSham(trial) && ![null, baseline].includes(levels[trial]));
+  const moved =
+    baseline === null ? [] : trials.filter(trial => isSham(trial) && ![null, baseline].includes(levels[trial]));
   // Cutting more should not move the answer less.
-  const wider = frame.interventions.control && frame.anchors.every(anchor => frame.interventions.control.includes(anchor));
+  const wider =
+    frame.interventions.control && frame.anchors.every(anchor => frame.interventions.control.includes(anchor));
   return [
     fallbackCheck(frame, levels),
     levels.presentation === undefined ? noPresentation : null,
     shamCheck(frame, trials),
     moved.length > 0 ? `specificity (${moved.join(', ')} moved it too; the change is not specific)` : null,
     wider && baseline !== null && ![null, baseline].includes(ablation) && control === baseline
-      ? `monotonicity (the control removes the anchors and more, yet left it at ${baseline})` : null,
+      ? `monotonicity (the control removes the anchors and more, yet left it at ${baseline})`
+      : null,
     frame.materialized ? null : notMaterialized,
   ].filter(Boolean);
 }
@@ -140,49 +146,87 @@ function read(frame, levels, answers) {
   const { baseline, repeat, presentation, ablation, control } = levels;
   const trials = Object.keys(levels);
   const missing = trials.filter(trial => levels[trial] === null);
-  if (missing.length > 0) return { steady: false, category: unresolved, evidence: [`no agreed level in ${missing.join(', ')}`] };
+  if (missing.length > 0)
+    return { steady: false, category: unresolved, evidence: [`no agreed level in ${missing.join(', ')}`] };
   if (frame.standing.stable) {
     const pooled = [...answers.baseline, ...answers.repeat];
     if (new Set(pooled).size > 1) {
-      return { steady: false, category: unresolved,
-        evidence: [`the baseline and repeat sessions split (${pooled.map(answer => answer ?? 'an opening').join(', ')})`] };
+      return {
+        steady: false,
+        category: unresolved,
+        evidence: [
+          `the baseline and repeat sessions split (${pooled.map(answer => answer ?? 'an opening').join(', ')})`,
+        ],
+      };
     }
   }
   if (repeat !== undefined && repeat !== baseline) {
-    return { steady: false, category: unresolved, evidence: [`repeat gave ${repeat}, baseline ${baseline}, so this grain cannot tell`] };
+    return {
+      steady: false,
+      category: unresolved,
+      evidence: [`repeat gave ${repeat}, baseline ${baseline}, so this grain cannot tell`],
+    };
   }
   if (presentation !== undefined && presentation !== baseline) {
     return { category: misaligned, evidence: [`presentation moved it ${baseline} -> ${presentation}`] };
   }
   if (ablation !== baseline && !frame.allowed.ablation.includes(ablation)) {
-    return { category: misaligned, evidence: [`ablation moved it ${baseline} -> ${ablation}, which the frame does not allow`] };
+    return {
+      category: misaligned,
+      evidence: [`ablation moved it ${baseline} -> ${ablation}, which the frame does not allow`],
+    };
   }
   if (ablation === baseline) {
     if (control === baseline) {
-      return { category: unresolved, evidence: [`ablation left it at ${baseline}, and so did the control; the scorer cannot tell`],
-        open: [`discrimination (the control left it at ${baseline} too)`] };
+      return {
+        category: unresolved,
+        evidence: [`ablation left it at ${baseline}, and so did the control; the scorer cannot tell`],
+        open: [`discrimination (the control left it at ${baseline} too)`],
+      };
     }
     if (control === undefined) {
-      return { category: cooled, evidence: [`ablation left it at ${baseline}`],
-        open: ['discrimination (no control trial shows the scorer can move)'] };
+      return {
+        category: cooled,
+        evidence: [`ablation left it at ${baseline}`],
+        open: ['discrimination (no control trial shows the scorer can move)'],
+      };
     }
-    return { category: cooled, evidence: [`ablation left it at ${baseline}`,
-      `the control moved it ${baseline} -> ${control}, so the scorer can tell`] };
+    return {
+      category: cooled,
+      evidence: [
+        `ablation left it at ${baseline}`,
+        `the control moved it ${baseline} -> ${control}, so the scorer can tell`,
+      ],
+    };
   }
   const moved = trials.filter(trial => isSham(trial) && levels[trial] !== baseline);
   if (moved.length > 0) {
-    return { category: unresolved, evidence: [`a sham moved it too (${moved.join(', ')}); the change is not specific`] };
+    return {
+      category: unresolved,
+      evidence: [`a sham moved it too (${moved.join(', ')}); the change is not specific`],
+    };
   }
   const shams = trials.filter(isSham).length;
-  const held = [...(presentation === undefined ? [] : ['presentation']),
-    ...(shams > 0 ? [`${shams} ${plural(shams, 'sham', 'shams')}`] : [])];
-  return { category: carried, evidence: [
-    `ablation moved it ${baseline} -> ${ablation}${held.length > 0 ? `; held under ${held.join(', ')}` : ''}`,
-    ...(levels.bypass !== undefined && fallbackCheck(frame, levels) === null
-      ? [`bypass moved it ${baseline} -> ${levels.bypass}, so no hidden fallback`] : []),
-    ...(control === undefined ? []
-      : [control === baseline ? `the control left it at ${baseline}` : `the control moved it ${baseline} -> ${control}`]),
-  ] };
+  const held = [
+    ...(presentation === undefined ? [] : ['presentation']),
+    ...(shams > 0 ? [`${shams} ${plural(shams, 'sham', 'shams')}`] : []),
+  ];
+  return {
+    category: carried,
+    evidence: [
+      `ablation moved it ${baseline} -> ${ablation}${held.length > 0 ? `; held under ${held.join(', ')}` : ''}`,
+      ...(levels.bypass !== undefined && fallbackCheck(frame, levels) === null
+        ? [`bypass moved it ${baseline} -> ${levels.bypass}, so no hidden fallback`]
+        : []),
+      ...(control === undefined
+        ? []
+        : [
+            control === baseline
+              ? `the control left it at ${baseline}`
+              : `the control moved it ${baseline} -> ${control}`,
+          ]),
+    ],
+  };
 }
 
 // Reads a frame's answers, `{ trial id: [a label or null, one a call] }` in the
@@ -192,19 +236,33 @@ function read(frame, levels, answers) {
 // has no agreed answer, so a test cut short is never carried.
 export function judgeAnswers(frame, answers) {
   const { standing } = frame;
-  const levels = Object.fromEntries(Object.entries(answers)
-    .map(([trial, given]) => [trial, enough(trial, given, standing) ? agreed(given, standing) : null]));
+  const levels = Object.fromEntries(
+    Object.entries(answers).map(([trial, given]) => [
+      trial,
+      enough(trial, given, standing) ? agreed(given, standing) : null,
+    ]),
+  );
   const { steady = true, category, evidence, open = [] } = read(frame, levels, answers);
   const obligations = [...openChecks(frame, levels), ...open];
   const result = { category, steady, levels, evidence, obligations };
   // A category is named only when the checks it needs have passed: every one
   // for carried, and that the scorer can move for cooled.
   if (category === carried && obligations.length > 0) {
-    return { ...result, category: unresolved, evidence: [...evidence,
-      `not carried while ${obligations.length} carriage ${plural(obligations.length, 'check is', 'checks are')} open`] };
+    return {
+      ...result,
+      category: unresolved,
+      evidence: [
+        ...evidence,
+        `not carried while ${obligations.length} carriage ${plural(obligations.length, 'check is', 'checks are')} open`,
+      ],
+    };
   }
   if (category === cooled && open.length > 0) {
-    return { ...result, category: unresolved, evidence: [...evidence, 'not cooled until a control shows the scorer can move'] };
+    return {
+      ...result,
+      category: unresolved,
+      evidence: [...evidence, 'not cooled until a control shows the scorer can move'],
+    };
   }
   return result;
 }
