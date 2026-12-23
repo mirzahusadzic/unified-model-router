@@ -1532,12 +1532,36 @@ test('evidence: a decision model is asked through the decisions API, once a form
   });
 });
 
-test('evidence: a decision model says how sure it was with a released answer alone, and under records always', async () => {
-  answer = chooses(form => (form === 'presentation' ? 'yes' : byRule(form)));
-  const { last: held, text } = await judge({ frame: gemini });
-  assert.deepEqual([held.verdict, held.reason], ['held', 'not_shown']);
-  assert.doesNotMatch(text, /probabilities|0\.9/);
+test('evidence: judge gives probabilities with a released or an open answer, and with no other', async () => {
+  // The baseline and the repeat send one text, so their calls are told apart by their turn.
+  const outcomes = {
+    released: byRule,
+    open: () => 'unclear',
+    'not_shown, other words move it': form => (form === 'presentation' ? 'yes' : byRule(form)),
+    'not_shown, a sham moves it': form => (form === 'sham-1' ? 'yes' : byRule(form)),
+    'not_shown, the cut leaves it': () => 'no',
+    'not_steady, the repeat differs': (form, turn) => (turn === 1 ? 'yes' : byRule(form)),
+    'not_steady, a trial has no answer': form => (form === 'ablation' ? 'maybe' : byRule(form)),
+  };
+  for (const [outcome, choice] of Object.entries(outcomes)) {
+    let turn = 0;
+    answer = call => {
+      call.refuse(200, decided(choice(formOf(call), turn)));
+      turn += 1;
+    };
+    const { last, text } = await judge({ frame: { ...gemini, allowed: opens.allowed } });
+    const [reason] = outcome.split(',');
+    assert.equal(last.reason ?? last.verdict, reason, outcome);
+    if (['released', 'open'].includes(reason)) {
+      assert.deepEqual(last.probabilities, weighed(reason === 'open' ? 'unclear' : 'no'), outcome);
+    } else {
+      assert.deepEqual(Object.keys(last).sort(), heldKeys, outcome);
+      assert.doesNotMatch(text, /probabilities|0\.9/, outcome);
+    }
+  }
+});
 
+test('evidence: under records a decision model says how sure it was of every answer', async () => {
   answer = chooses(byRule);
   const { lines, last } = await ask({ mode: 'records', frame: gemini });
   const { hash, trials } = planTrials(readFrame(gemini));
