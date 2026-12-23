@@ -37,6 +37,8 @@ export const evidenceModes = ['check', 'judge', 'records', 'point'];
 export const evidenceKinds = ['unified', 'decision'];
 // Why `judge` holds an answer.
 export const evidenceReasons = ['not_steady', 'not_shown', 'open'];
+// What a request's `provider` may ask of OpenRouter.
+export const evidenceProvider = ['zdr'];
 export const maxEvidenceBytes = 4 * 1024 * 1024;
 
 // Each limit a program may set, and what holds when it sets none.
@@ -86,11 +88,11 @@ const refuse = (code, message, { status = 400, ...more } = {}) => {
 function readRequest(rawBody) {
   const body = readStrictJson(rawBody);
   const pointing = body?.mode === 'point';
-  const keys = ['mode', 'frame', 'limits', ...(pointing ? ['point'] : [])];
+  const keys = ['mode', 'frame', 'limits', 'provider', ...(pointing ? ['point'] : [])];
   if (!isObject(body) || !Object.keys(body).every(key => keys.includes(key))) {
     refuse(
       'evidence_request',
-      'The body is {mode, frame, limits}, with point beside them under the mode point, and nothing else',
+      'The body is {mode, frame, limits, provider}, with point beside them under the mode point, and nothing else',
     );
   }
   if (!evidenceModes.includes(body.mode)) refuse('evidence_request', `mode is one of ${evidenceModes.join(', ')}`);
@@ -107,8 +109,20 @@ function readRequest(rawBody) {
       return [name, value];
     }),
   );
-  if (pointing) return { mode: body.mode, frame: body.frame, limits, pointed: readPointing(body.frame, body.point) };
-  return { mode: body.mode, frame: readFrame(body.frame), limits };
+  const provider = body.provider ?? {};
+  if (
+    !isObject(provider) ||
+    !Object.keys(provider).every(key => evidenceProvider.includes(key)) ||
+    !['boolean', 'undefined'].includes(typeof provider.zdr)
+  ) {
+    refuse(
+      'evidence_request',
+      'provider holds zdr alone, true or false. The endpoint goes under battery.endpoints, and no collecting of data is always asked for',
+    );
+  }
+  const read = { mode: body.mode, limits, zdr: provider.zdr === true };
+  if (pointing) return { ...read, frame: body.frame, pointed: readPointing(body.frame, body.point) };
+  return { ...read, frame: readFrame(body.frame) };
 }
 
 // JavaScript moves a key such as "10" to the front of its object, so a field of
@@ -226,8 +240,10 @@ function checkPointingBattery({ battery }) {
 }
 
 // Chooses the route once, for every call: no falling back, always the deny
-// data policy, and one endpoint where OpenRouter would pick one a call.
-function chooseTestRoute({ requestId, headers, frame }) {
+// data policy, and one endpoint where OpenRouter would pick one a call. Only
+// OpenRouter can be asked for an endpoint that keeps no data, so a test that
+// asks for one runs nowhere else.
+function chooseTestRoute({ requestId, headers, frame, zdr }) {
   const { model, endpoints = null } = frame.battery;
   const route = chooseRoute({
     requestId,
@@ -262,8 +278,21 @@ function chooseTestRoute({ requestId, headers, frame }) {
   }
   if (provider === 'anthropic' && endpoints)
     refuse('evidence_model', "battery.endpoints names OpenRouter endpoints, and this model runs on Anthropic's API");
-  return { ...route, ...(isDecision(frame) ? { target: decisionsTarget } : {}), endpoint: endpoints?.[0] ?? null };
+  if (zdr && provider !== 'openrouter') {
+    const [api, instead] =
+      provider === 'anthropic'
+        ? ["Anthropic's API", 'Ask another model']
+        : ["OpenAI's API", 'Name one OpenRouter endpoint under battery.endpoints'];
+    refuse(
+      'evidence_model',
+      `provider.zdr asks OpenRouter for an endpoint that keeps no data, and ${model} would run on ${api}, which takes no such request. ${instead}, or leave provider.zdr out.`,
+    );
+  }
+  return { ...route, ...(isDecision(frame) ? { target: decisionsTarget } : {}), endpoint: endpoints?.[0] ?? null, zdr };
 }
+
+// What a test that asks for an endpoint without data retention adds to each call.
+const retention = ({ zdr }) => (zdr ? { zdr } : {});
 
 // The request a decision model is sent: the trial's lines as the state it
 // judges, and one question whose options are the frame's labels, by name alone.
@@ -281,7 +310,7 @@ function decisionBody({ frame, route, instruction }, trial) {
           criteria: Object.fromEntries(labels.map(label => [label, null])),
         },
       },
-      provider: { order: [route.endpoint], allow_fallbacks: false, data_collection: 'deny' },
+      provider: { ...retention(route), order: [route.endpoint], allow_fallbacks: false, data_collection: 'deny' },
     }),
   );
 }
@@ -305,6 +334,7 @@ function trialBody(test, trial) {
     store: false,
     stream: true,
     ...(battery.reasoning ? { reasoning: { effort: battery.reasoning } } : {}),
+    ...(route.zdr ? { provider: retention(route) } : {}),
   };
   adaptForUpstream(body, route.target.provider, route.upstreamModel, null, {
     protectedSession: route.sessionProtected,
@@ -462,7 +492,7 @@ function planPointing({ text, instruction, pointable }) {
 }
 
 function prepareTest({ requestId, headers, rawBody, revision, requestInfo }) {
-  const { mode, frame, limits, pointed } = readRequest(rawBody);
+  const { mode, frame, limits, zdr, pointed } = readRequest(rawBody);
   checkBattery(frame);
   if (pointed) checkPointingBattery(frame);
   else if (isDecision(frame)) checkDecision(frame);
@@ -475,7 +505,7 @@ function prepareTest({ requestId, headers, rawBody, revision, requestInfo }) {
       'evidence_request',
       `${header} would change what is asked without the frame saying so. Say it in the frame's battery.`,
     );
-  const route = chooseTestRoute({ requestId, headers, frame });
+  const route = chooseTestRoute({ requestId, headers, frame, zdr });
   const test = { mode, frame, limits, route, ...(pointed ? planPointing(pointed) : planJudging(frame, limits, route)) };
   for (const trial of test.trials) trial.sent = trialBody(test, trial);
   test.inputBytes = checkSent(test);
@@ -497,6 +527,7 @@ function prepareTest({ requestId, headers, rawBody, revision, requestInfo }) {
       route: route.target.provider,
       endpoint: route.endpoint,
       dataPolicy: 'deny',
+      zdr,
       revision,
     },
   };

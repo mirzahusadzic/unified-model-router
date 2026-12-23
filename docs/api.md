@@ -90,6 +90,7 @@ curl -s http://127.0.0.1:18766/health
 | `evidenceModes`               | list    | Modes of `POST /v1/evidence`: `check`, `judge`, `records`, `point`                                                 |
 | `evidenceKinds`               | list    | What its `battery.kind` may be: `unified`, `decision`                                                              |
 | `evidenceReasons`             | list    | Why `judge` holds an answer: `not_steady`, `not_shown`, `open`                                                     |
+| `evidenceProvider`            | list    | What the `provider` of its request may ask: `zdr`                                                                  |
 | `decisionModels`              | list    | Models `POST /v1/decisions` takes: `openrouter/google/gemini-decision-2`, `openrouter/openai/gpt-6-luna-decisions` |
 | `trainingDeclarations`        | list    | Values of `training` in `GET /v1/models`                                                                           |
 | `modelTraining`               | string  | What those values mean, as a version: `training-v1`                                                                |
@@ -371,7 +372,7 @@ The body is the one [OpenRouter's decisions API](https://openrouter.ai/docs/guid
 - **Enforced:** One request makes at most one call, to the model it names. The router never repeats it, and never moves it to another model or route.
 - **Enforced too:** A model that the router's operator lists as training on its inputs is refused.
 - **Left to OpenRouter:** It may try a second endpoint of the same model, unless you name one in the header.
-- **Requested from OpenRouter:** An endpoint that does not collect data, and the endpoint you name. The reply's own `provider` says who answered. Where no endpoint fits, the call fails, and nothing is asked without the rule.
+- **Requested from OpenRouter:** An endpoint that does not collect data, and the endpoint you name. With `"provider": {"zdr": true}`, also one that keeps none, [as at the evidence gate](#zero-data-retention). The reply's own `provider` says who answered. Where no endpoint fits, the call fails, and nothing is asked without the rule.
 - **Not checked:** The answer. The router does not read it, and a high probability is the model's own word.
 
 A reply is passed on only when it has arrived whole. Hanging up before that cancels the call, and the provider may still bill it.
@@ -390,7 +391,7 @@ A reply is passed on only when it has arrived whole. Hanging up before that canc
 
 `openrouter_refused` comes with two more keys, and asking again would not help until the cause is gone:
 
-- **`reason`:** `data_policy` when every endpoint left collects data; `guardrail` when your OpenRouter settings block the model. Otherwise it is OpenRouter's own word, or its status, such as `http_402` for spent credits.
+- **`reason`:** `data_policy` when every endpoint left collects data, or keeps it where you asked for `zdr`; `guardrail` when your OpenRouter settings block the model. Otherwise it is OpenRouter's own word, or its status, such as `http_402` for spent credits.
 - **`status`:** The HTTP status OpenRouter gave.
 
 Any other error passes through with OpenRouter's status, its `retry-after` and its body, a rate limit for example. The `error.code` there is a number, and the router's own is a word. A rate limit, a server error or a failed connection is worth sending again; any other is not.
@@ -405,12 +406,13 @@ Any other error passes through with OpenRouter's status, its `retry-after` and i
 
 The body is one JSON object of up to 4 MiB. A key it does not name here is refused.
 
-| Key      | Type             | Holds                                                                                                                 |
-| -------- | ---------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `mode`   | string, required | `check`, `judge`, `records` or `point`                                                                                |
-| `frame`  | object, required | The question, its evidence and the model ([every key](evidence-format.md#the-frame))                                  |
-| `limits` | object           | How much the test may use, below                                                                                      |
-| `point`  | object           | Under `point` alone: `kinds` and `instruction`, both optional ([what they do](evidence-format.md#point-at-the-lines)) |
+| Key        | Type             | Holds                                                                                                                 |
+| ---------- | ---------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `mode`     | string, required | `check`, `judge`, `records` or `point`                                                                                |
+| `frame`    | object, required | The question, its evidence and the model ([every key](evidence-format.md#the-frame))                                  |
+| `limits`   | object           | How much the test may use, below                                                                                      |
+| `provider` | object           | `{"zdr": true}` asks for an endpoint that keeps no data, [below](#zero-data-retention); nothing else goes here        |
+| `point`    | object           | Under `point` alone: `kinds` and `instruction`, both optional ([what they do](evidence-format.md#point-at-the-lines)) |
 
 Each limit is a whole number, and may be left out:
 
@@ -428,6 +430,20 @@ Each limit is a whole number, and may be left out:
 - **Each call of a test has two minutes.** One that takes longer counts as failed. The one call of `point` has all of `seconds`.
 
 **Request headers.** `X-Codex-Router-Prompt-Cache`, `X-Codex-Router-Endpoints` and `X-Codex-Router-Thinking-Budget` are refused, since they would change the test without its hash saying so. The other [request headers](#request-headers) are taken, and only the token and the revision change anything here. A test belongs to no session.
+
+#### Zero data retention
+
+Every call on OpenRouter asks for an endpoint that does not collect data. This key, beside `mode` and `frame`, also asks for one that OpenRouter lists as keeping none:
+
+```json
+{ "provider": { "zdr": true } }
+```
+
+- **The test stays the same:** Its trials, its rules and the frame's hash do not change. `conditions.zdr` says that it was asked.
+- **OpenRouter alone can be asked.** A model that would run on OpenAI's or Anthropic's own API is refused as `evidence_model` before any call. For OpenAI's, name one OpenRouter endpoint under `battery.endpoints`.
+- **When the endpoint does not fit,** OpenRouter refuses the first call, and the test ends as `evidence_refused` with the reason `data_policy`. Nothing is asked without the rule.
+- **The router asks, and cannot check.** What an endpoint keeps is its provider's word to OpenRouter, which [lists such endpoints](https://openrouter.ai/api/v1/endpoints/zdr). One with `safety_retention` there may keep what its safety check flags, and your OpenRouter settings decide whether it counts.
+- **An older router** has no `capabilities.evidenceProvider`, and refuses the key as `evidence_request`.
 
 #### How a reply arrives
 
@@ -455,6 +471,7 @@ Each limit is a whole number, and may be left out:
 | `route`            | string         | `openai-api`, `anthropic` or `openrouter`                                                                                  |
 | `endpoint`         | string or null | The one OpenRouter endpoint; `null` on the other routes                                                                    |
 | `dataPolicy`       | string         | Always `deny`                                                                                                              |
+| `zdr`              | boolean        | Whether the test asked for an endpoint that keeps no data                                                                  |
 | `revision`         | string         | The router's, as `/health` gives it                                                                                        |
 | `served`           | list           | Who answered, once each, such as `gpt-6-luna-0901 via OpenAI (route openai-api)`; not under `check`, nor beside an `error` |
 

@@ -134,6 +134,7 @@ The router enforces the first list below, since it makes every call and holds ev
 **The router requests from a provider:**
 
 - **Endpoints that do not collect data,** on OpenRouter.
+- **An endpoint that keeps no data,** on OpenRouter, where the program asks for it with `zdr` ([how](api.md#zero-data-retention)). A test that asks for it runs on no other route.
 - **The one endpoint the program names,** on OpenRouter.
 - **The model and its level of thinking,** as the program named them.
 
@@ -172,7 +173,7 @@ Where both lists are `null`, the program can send the request again, since no ve
 - **Before it relies on `open` or on a decision model,** it looks for `evidenceReasons` and `evidenceKinds` there. Without them, an older router holds an open answer as `not_shown`, and refuses a decision model as `evidence_unsupported`.
 - **From the verdict,** under `judge`: `released` comes with the answer. `held` comes with its reason: a trial had no agreed answer or the repeat differed, the answer was not shown to rest on its evidence, or it stayed open. No held answer is one to act on, whatever its reason.
 - **From the failed calls:** `failedCalls` counts the calls that brought no response. Only where there are some is a held request worth sending again; repeating it until it is released would pick the answer by luck. Trying [new wordings](evidence-format.md#word-a-question-that-holds) can do the same.
-- **From the conditions:** Every result but that of `point` repeats the frame and its hash. All of them name the model, the level of thinking, the route, the data policy, and the router's revision, and after a call who answered.
+- **From the conditions:** Every result but that of `point` repeats the frame and its hash. All of them name the model, the level of thinking, the route, the data policy, whether `zdr` was asked, and the router's revision, and after a call who answered.
 
 ---
 
@@ -181,7 +182,7 @@ Where both lists are `null`, the program can send the request again, since no ve
 The gate fails closed: whatever goes wrong, no answer is released.
 
 - **A call fails or breaks off,** a rate limit included. The call counts as no answer, and the router does not repair or repeat it. A trial without enough equal answers has no agreed answer, and that holds the answer.
-- **A refusal no retry fixes,** such as a bad key or no credit. The test ends there with an error that names the cause.
+- **A refusal no retry fixes,** such as a bad key, no credit, or an endpoint that keeps data where the program asked for none. The test ends there with an error that names the cause.
 - **A limit is reached.** Too many calls or bytes are refused before the first call. When the time runs out, or a provider spends more output tokens than a call may, the test ends with an error that names the limit.
 - **The reply ends without a verdict.** The program counts it as `held`.
 - **The program hangs up.** The router stops the calls that are running, and the provider may still bill them.

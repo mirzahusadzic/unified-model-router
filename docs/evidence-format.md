@@ -387,6 +387,7 @@ Give a question the lines it rests on and the lines that explain their words, an
 - **The level of thinking** goes under `battery.reasoning`; without it, the model's own default holds, except under `point`, which requires one. A level that the catalog does not list for the model is refused, and the message names those it takes. So is one the router would change on the way, such as `medium` for DeepSeek.
 - **Not served here:** native OpenAI models, which need Codex's sign-in, and any model an operator lists as training on its inputs.
 - **Data:** On OpenRouter, every call asks for an endpoint that does not collect data. OpenAI's and Anthropic's APIs take no such request, and their own terms hold there.
+- **No copy kept:** A test can also ask for [zero data retention](api.md#zero-data-retention), on OpenRouter alone. For `openrouter/openai/gpt-6-luna` name the endpoint `azure`, and for Gemini Decision 2 `google-vertex/global`: OpenRouter lists both as keeping nothing. It lists OpenAI's endpoints too, but they may keep what a safety check flags.
 
 #### Decision models
 

@@ -168,11 +168,12 @@ async function until(holds) {
   }
 }
 
-test('evidence: the health answer names the modes, the kinds and the reasons', async () => {
+test('evidence: the health answer names the modes, the kinds, the reasons and what provider takes', async () => {
   const health = await fetch(`http://127.0.0.1:${port}/health`).then(reply => reply.json());
   assert.deepEqual(health.capabilities.evidenceModes, ['check', 'judge', 'records', 'point']);
   assert.deepEqual(health.capabilities.evidenceKinds, ['unified', 'decision']);
   assert.deepEqual(health.capabilities.evidenceReasons, ['not_steady', 'not_shown', 'open']);
+  assert.deepEqual(health.capabilities.evidenceProvider, ['zdr']);
 });
 
 test('evidence: check gives the trials and the calls, and asks no model', async () => {
@@ -194,6 +195,7 @@ test('evidence: check gives the trials and the calls, and asks no model', async 
     route: 'openai-api',
     endpoint: null,
     dataPolicy: 'deny',
+    zdr: false,
   });
   assert.equal(calls.length, 0);
 });
@@ -1528,6 +1530,7 @@ test('evidence: a decision model is asked through the decisions API, once a form
     route: 'openrouter',
     endpoint: 'google-vertex/global',
     dataPolicy: 'deny',
+    zdr: false,
     served: ['google/gemini-decision-2-20261215 via google-vertex/global (route openrouter)'],
   });
 });
@@ -1707,6 +1710,97 @@ test("evidence: a decision model's bytes are told before they go, to the last on
 });
 
 // ---------------------------------------------------------------------------
+// An endpoint that keeps no data.
+
+const lunaOnAzure = { ...frame, battery: { ...luna, endpoints: ['azure'] } };
+
+test('evidence: a test that asks for zero data retention asks for it in every call, and says so', async () => {
+  for (const [asked, endpoint] of [
+    [lunaOnAzure, 'azure'],
+    [gemini, 'google-vertex/global'],
+  ]) {
+    answer = asked === gemini ? chooses(byRule) : call => call.send(ended(labelled(usual(call))));
+    const sent = [];
+    for (const provider of [{ zdr: true }, { zdr: false }, {}, null, undefined]) {
+      calls.length = 0;
+      const { last: checked } = await ask({ mode: 'check', frame: asked, provider });
+      const { last } = await ask({ mode: 'records', frame: asked, provider });
+      const zdr = provider?.zdr === true;
+      assert.deepEqual([last.category, last.conditions.route, last.conditions.zdr], ['carried', 'openrouter', zdr]);
+      assert.deepEqual([checked.conditions.zdr, checked.hash], [zdr, last.hash]);
+      for (const { hostname, body } of calls) {
+        assert.equal(hostname, 'openrouter.ai');
+        assert.deepEqual(body.provider, {
+          ...(zdr ? { zdr } : {}),
+          order: [endpoint],
+          allow_fallbacks: false,
+          data_collection: 'deny',
+        });
+      }
+      // What check says of the bytes counts the request for it too.
+      const bytes = calls.map(({ headers }) => Number(headers['content-length']));
+      if (asked === gemini)
+        assert.equal(
+          checked.inputBytes,
+          bytes.reduce((sum, size) => sum + size, 0),
+        );
+      sent.push(calls.map(({ body }) => JSON.stringify(body)).sort());
+    }
+    // Left out, or false, it changes no byte; and asking changes nothing else.
+    const [keeping, ...others] = sent;
+    for (const other of others) assert.deepEqual(other, others[0]);
+    assert.deepEqual(
+      keeping.map(body => body.replace('"zdr":true,', '')),
+      others[0],
+    );
+  }
+});
+
+test('evidence: point may ask for zero data retention too', async () => {
+  answer = names([1]);
+  const battery = { ...luna, reasoning: 'medium', endpoints: ['azure'] };
+  const { last } = await ask({ mode: 'point', frame: { ...shelf, battery }, provider: { zdr: true } });
+  assert.deepEqual([last.named, last.conditions.zdr], [['decoy'], true]);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.provider.zdr, true);
+});
+
+test('evidence: zero data retention is refused before any call where it cannot be asked for', async () => {
+  const zdr = { provider: { zdr: true } };
+  const refused = [
+    [{ ...zdr, frame }, 'evidence_model', /gpt-6-luna would run on OpenAI's API.*Name one OpenRouter endpoint/],
+    [{ ...zdr, frame: claudeFrame }, 'evidence_model', /would run on Anthropic's API.*Ask another model/],
+    [{ ...zdr, mode: 'point', frame: shelf }, 'evidence_model', /would run on OpenAI's API/],
+    ...[
+      true,
+      'zdr',
+      [],
+      { zdr: 'true' },
+      { zdr: null },
+      { zdr: true, order: ['azure'] },
+      { data_collection: 'allow' },
+    ].map(provider => [{ provider, frame: lunaOnAzure }, 'evidence_request', /provider holds zdr alone/]),
+  ];
+  for (const [more, code, message] of refused) {
+    const { status, last } = await ask({ mode: 'judge', ...more });
+    assert.deepEqual([status, last.error?.code], [400, code], JSON.stringify([more, last]));
+    assert.match(last.error.message, message);
+  }
+  assert.equal(calls.length, 0);
+});
+
+test('evidence: an endpoint without zero data retention ends the test, and no answer comes out', async () => {
+  const message = 'No endpoints found matching your data policy (Zero data retention)';
+  answer = call => call.refuse(404, { error: { code: 404, message } });
+  for (const asked of [lunaOnAzure, gemini]) {
+    const { last } = await judge({ frame: asked, provider: { zdr: true } });
+    assert.deepEqual([last.error.code, last.error.reason], ['evidence_refused', 'data_policy']);
+    assert.match(last.error.message, /Zero data retention/);
+    assert.deepEqual([last.answer, last.conditions?.zdr], [undefined, true], JSON.stringify(last));
+  }
+});
+
+// ---------------------------------------------------------------------------
 // Pointing.
 
 const shelf = {
@@ -1761,6 +1855,7 @@ test('evidence: point names the lines that bear on the question, and those it co
     route: 'openai-api',
     endpoint: null,
     dataPolicy: 'deny',
+    zdr: false,
     served: ['gpt-6-luna-0901 via OpenAI (route openai-api)'],
   });
 });
