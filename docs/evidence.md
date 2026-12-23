@@ -4,6 +4,86 @@ A program sends a question, its evidence, and the line the answer should rest on
 
 Each change is a **trial**. The part of a request that lists the question, the evidence and the trials is a **frame**. One more mode, [pointing](#pointing), only helps to find the evidence.
 
+The chart shows a test under `judge`, the mode that holds an answer back:
+
+```mermaid
+---
+config:
+    layout: elk
+    look: neo
+    themeVariables:
+        fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif'
+    flowchart:
+        wrappingWidth: 220
+        padding: 20
+        diagramPadding: 8
+    themeCSS: >-
+        foreignObject { overflow: visible; }
+        [data-look="neo"] * { filter: none !important; }
+        .node foreignObject, .node foreignObject *, .edgeLabel, .edgeLabel *,
+        .cluster-label, .cluster-label * {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif !important; line-height: 1.5 !important; }
+        .node foreignObject, .node foreignObject * { white-space: nowrap !important; }
+        code { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo,
+        Consolas, monospace; font-size: 0.9em; line-height: inherit;
+        color: inherit !important; text-shadow: none !important;
+        padding: 0 4px; border-radius: 4px;
+        background: color-mix(in srgb, currentColor 14%, transparent)
+        !important; }
+        .edgeLabel, .edgeLabel p, .edgeLabel span {
+        background: transparent !important; }
+        .edgeLabel rect { fill: transparent !important; }
+        .labelBkg { --knock: var(--vscode-editor-background,
+        var(--bgColor-default, rgb(from currentColor
+        clamp(30, (128 - r) * 100, 255) clamp(30, (128 - r) * 100, 255)
+        clamp(30, (128 - r) * 100, 255)))); --ring: var(--knock);
+        --fill: color-mix(in srgb, var(--ring) 30%, var(--knock));
+        background: var(--fill) !important; border-radius: 4px;
+        box-shadow: 0 0 0 5px var(--fill), 0 0 0 7px var(--ring); }
+        .label[data-id^="L_TOP_ORB_"] .labelBkg {
+        --ring: #4d6bfe; }
+        .label[data-id^="L_TOP_AN_"] .labelBkg {
+        --ring: #d97757; }
+        .label[data-id^="L_TOP_OA_"] .labelBkg,
+        .label[data-id^="L_TOP_OAPI_"] .labelBkg {
+        --ring: #b5bcc6; }
+        .edgeLabel p, .edgeLabel span, .edgeLabel text {
+        --halo: var(--fill, var(--vscode-editor-background,
+        var(--bgColor-default,
+        rgb(from currentColor clamp(0, (128 - r) * 100, 255)
+        clamp(0, (128 - r) * 100, 255) clamp(0, (128 - r) * 100, 255)))));
+        text-shadow: 1px 0 var(--halo), -1px 0 var(--halo),
+        0 1px var(--halo), 0 -1px var(--halo), 1px 1px var(--halo),
+        -1px -1px var(--halo), 1px -1px var(--halo), -1px 1px var(--halo),
+        0 0 3px var(--halo), 0 0 4px var(--halo); }
+---
+flowchart TB
+    Q["<b>A question, its evidence,</b><br/><b>and the line that should</b><br/><b>carry the answer</b><br/>from the program"]
+    subgraph T["<b>The same model is asked again, with one change at a time</b>"]
+        direction LR
+        S["<b>The answer should stay</b><br/>the same text again<br/>other words for the same<br/>other lines cut"]
+        V["<b>The answer should move</b><br/>that line cut<br/>any other line that could<br/>give the answer cut"]
+    end
+    F["<b>Fixed rules compare</b><br/><b>the answers</b><br/>no model reads the results"]
+    R["<b>released</b><br/>with the answer, which<br/>rested on that line"]
+    H["<b>held</b>, with a reason<br/><code>not_steady</code>: the answer<br/>did not hold still<br/><code>not_shown</code>: it did not show<br/>that it rests on that line<br/><code>open</code>: it says that<br/>something is missing"]
+    Q --> T
+    T --> F
+    F -->|"it stays and moves<br/>as it should"| R
+    F -->|"anything else"| H
+    S ~~~ V
+
+    classDef default fill:#8a96a82e,stroke:#8a96a8,stroke-width:1px
+    classDef row fill:#2e9e5b14,stroke:#2e9e5b,stroke-width:2px
+    classDef router fill:#2e9e5b4d,stroke:#2e9e5b,stroke-width:2px
+    classDef caller fill:#b5bcc633,stroke:#b5bcc6,stroke-width:2px
+    classDef held fill:#c94a4a4d,stroke:#c94a4a,stroke-width:2px
+    class T row
+    class S,V,F,R router
+    class Q caller
+    class H held
+```
+
 [The evidence gate's frame](evidence-format.md) has a whole example and every key of a test. [The API page](api.md#evidence) has the limits, the replies and the errors.
 
 - [When to use it](#when-to-use-it): the four modes, and which one holds an answer back

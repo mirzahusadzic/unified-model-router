@@ -25,7 +25,17 @@ A loopback-only Responses API router: local programs get one endpoint for OpenAI
 
 ### How it works
 
-Codex talks to the router as one model provider, and other programs call the same endpoint ([the API](docs/api.md#every-request)). The router picks the upstream from the model slug, adapts each request to that provider, and streams the response back. Once a session has used an OpenAI or Claude model, it never reaches a model an operator lists as training on its inputs, and its OpenRouter requests go only to endpoints that do not collect data ([details](docs/routing.md#routing-and-compatibility)).
+Codex talks to the router as one model provider, and other programs on the same machine call it too ([the API](docs/api.md#every-request)). The router picks the upstream from the model slug and adapts each request to that provider. A program can ask a model at three addresses:
+
+- **`/v1/responses`** streams the answer back as it comes. Codex uses this one alone.
+- **`/v1/evidence`** asks several times, and hands over only an answer that rests on its evidence.
+- **`/v1/decisions`** asks a decision model once, and tests nothing.
+
+The last two never use the ChatGPT login. A refused request at `/v1/evidence` or `/v1/decisions` ends there, and never falls back to another route.
+
+**What runs on OpenRouter:** DeepSeek, Ultra Spark, Muse, decision models and any other model without an API of its own here, and the router's web search. OpenAI's models run there from Codex, and from other programs without an OpenAI key; Claude runs there without an Anthropic key.
+
+**What a session keeps:** Once it has used an OpenAI or Claude model, it never reaches a model an operator lists as training on its inputs. Its OpenRouter requests then go only to endpoints that do not collect data ([details](docs/routing.md#routing-and-compatibility)).
 
 **Key:** 🟢 router · 🔵 OpenRouter, for Astra, Sol, Terra, Luna, DeepSeek, Ultra Spark, Muse and other models · 🟡 OpenRouter's endpoints · 🟠 Anthropic · ⚪ callers and OpenAI · 🔴 refused or excluded; dashed lines are conditional.
 
@@ -81,34 +91,37 @@ config:
         0 0 3px var(--halo), 0 0 4px var(--halo); }
 ---
 flowchart TB
-    subgraph TOP["This machine, loopback only"]
+    CX["<b>Codex and other programs</b><br/>on this machine; Codex uses<br/><code>/v1/responses</code> alone"]
+    subgraph TOP["<b>Unified Model Router</b>, 127.0.0.1 only, with a local token"]
         direction LR
-        CX["<b>Codex and local callers</b><br/>one Responses API endpoint"]
-        RT["<b>Unified Model Router</b><br/>127.0.0.1, local token<br/>names what served<br/>on request"]
+        R1["<code>/v1/responses</code><br/>the model's answer,<br/>streamed as it comes;<br/>names what served<br/>on request"]
+        R2["<code>/v1/evidence</code><br/>asks several times,<br/>then releases the<br/>answer or holds it"]
+        R3["<code>/v1/decisions</code><br/>asks a decision<br/>model once,<br/>tests nothing"]
         NO["<b>HTTP 409, nothing sent</b><br/>refused by isolation: a<br/>model declared training-tier,<br/>in a protected session<br/>or under deny"]
     end
-    OAPI["<b>OpenAI API</b><br/>OpenAI's models, with a key,<br/>for callers other than Codex"]
-    AN["<b>Anthropic API</b><br/>Claude, with an API key"]
-    FB("<b>Fallback to OpenRouter</b><br/>Claude or an OpenAI model<br/>when its API refuses the key,<br/>credits or a limit; never<br/>with Fallback:#160;none")
+    OAPI["<b>OpenAI API</b><br/>OpenAI's models,<br/>with a key, for callers<br/>other than Codex"]
+    AN["<b>Anthropic API</b><br/>Claude, with a key"]
+    FB("<b>Fallback to OpenRouter</b><br/>Claude or an OpenAI model<br/>when its API refuses the key,<br/>credits or a limit; only at<br/><code>/v1/responses</code>, and never<br/>with Fallback:#160;none")
     subgraph ORB["OpenRouter and its endpoints, each with its recorded data policy"]
         direction LR
         OR["<b>OpenRouter</b><br/>under <code>data_collection: deny</code>,<br/>only endpoints recorded as<br/>not collecting data"]
         CD["<b>Recorded as collecting data</b><br/>reached only without deny;<br/>excluded by OpenRouter's<br/>records, never by name"]
     end
-    OA["<b>ChatGPT Codex backend</b><br/>with the ChatGPT login"]
-    CX --> RT
-    TOP -->|"<b>Models on OpenRouter</b><br/>DeepSeek, Ultra Spark,<br/>Muse and other models;<br/>Astra, Sol, Terra, Luna<br/>from Codex, or from others<br/>without an OpenAI key;<br/>Claude without an<br/>Anthropic key; web search;<br/>protected requests carry<br/>the deny policy"| ORB
-    TOP -->|"<b>openrouter/openai/</b><br/>with an OpenAI key;<br/>Codex uses OpenRouter"| OAPI
+    OA["<b>ChatGPT Codex</b><br/><b>backend</b><br/>with the ChatGPT login"]
+    CX --> TOP
+    TOP -->|"<b>Decision models</b><br/>at <code>/v1/decisions</code>,<br/>one direct call"| ORB
+    TOP -->|"<b>Models on OpenRouter</b><br/>DeepSeek, Muse, others"| ORB
+    TOP -->|"<b>openrouter/openai/</b><br/>with an OpenAI key;<br/>not for Codex"| OAPI
     TOP -->|"<b>anthropic/</b><br/>with an Anthropic key"| AN
-    TOP -->|"<b>Native models</b>"| OA
+    TOP -->|"<b>Native models</b><br/>at <code>/v1/responses</code> only"| OA
     OAPI -.- FB
     AN -.- FB
     FB -.-> ORB
-    RT --x NO
     OR -.-> CD
+    R3 ~~~ R1 ~~~ R2 ~~~ NO
 
     classDef default fill:#8a96a82e,stroke:#8a96a8,stroke-width:1px
-    classDef row fill:#2e9e5b0d,stroke:#2e9e5b,stroke-width:1px
+    classDef row fill:#2e9e5b14,stroke:#2e9e5b,stroke-width:2px
     classDef router fill:#2e9e5b4d,stroke:#2e9e5b,stroke-width:2px
     classDef openrouter fill:#4d6bfe4d,stroke:#4d6bfe,stroke-width:2px
     classDef endpoints fill:#e3a0080d,stroke:#e3a008,stroke-width:1px
@@ -118,7 +131,7 @@ flowchart TB
     classDef refused fill:#c94a4a4d,stroke:#c94a4a,stroke-width:2px
     classDef excluded fill:#c94a4a14,stroke:#c94a4a,stroke-width:2px,stroke-dasharray:6 4
     class TOP row
-    class RT router
+    class R1,R2,R3 router
     class OR openrouter
     class ORB endpoints
     class CX,OA,OAPI openai
@@ -126,10 +139,9 @@ flowchart TB
     class FB fallback
     class NO refused
     class CD excluded
-    linkStyle 8 stroke:#c94a4a,stroke-width:2px
 ```
 
-<p align="center"><em>All requests go through the router; labels show the route. A dotted line is a path taken only on that condition, and a line ending in a cross is a refusal that sends nothing on.</em></p>
+<p align="center"><em>All requests go through the router; labels show the route. A dotted line is a path taken only on that condition, and the red box in the router is a refusal that sends nothing on.</em></p>
 
 ---
 
