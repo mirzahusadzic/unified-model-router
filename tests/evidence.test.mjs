@@ -393,6 +393,9 @@ test('evidence: a call that fails counts as no answer, and is neither repaired n
     'a stream without an end': call => call.send([': hello\n\n', 'data: [DONE]\n\n']),
     'a provider that fails': call => call.send(ended('', { status: 'failed', error: { code: 'server_error' }, output: null })),
   };
+  // A call the provider turned away cost nothing, and one that says what it
+  // spent has a price; any other may be billed at a price nobody knows.
+  const costs = { 'a rate limit': 0.00408, 'a server error': 0.00408, 'a timeout upstream': 0.00408, 'a provider that fails': 0.0042 };
   for (const [name, fail] of Object.entries(failures)) {
     calls.length = 0;
     let failed = false;
@@ -405,6 +408,7 @@ test('evidence: a call that fails counts as no answer, and is neither repaired n
     };
     const { last, lines } = await ask({ mode: 'records', frame });
     assert.equal(calls.length, 35, name);
+    assert.equal(last.cost, costs[name] ?? null, name);
     // One missing answer of five leaves four alike, which this frame takes.
     assert.deepEqual([last.failedCalls, last.category], [1, 'carried'], name);
     const [record] = lines.filter(({ observation }) => observation === null);
@@ -719,7 +723,7 @@ test('evidence: a call the router cannot make counts as failed', async t => {
     throw new Error('Invalid character in header content');
   });
   const { last } = await judge();
-  assert.deepEqual([last.verdict, last.failedCalls], ['released', 1]);
+  assert.deepEqual([last.verdict, last.failedCalls, logged('evidence.finished')[0].cost], ['released', 1, 0.00408]);
 });
 
 test('evidence: a body over 4 MiB, another type and another method are refused', async () => {

@@ -343,9 +343,10 @@ function textDelta(block) {
 }
 
 // Asks once. `done` resolves with { label }, or { named } under `point`, or
-// { opening }, what was read and spent beside it, and `failed` where the call
-// brought no whole response, so that what the model said has no part in it; or
-// with { refusal }. `stop` ends the call.
+// { opening }, what was read and spent beside it, `billed` where the provider may
+// charge for it, and `failed` where the call brought no whole response, so that
+// what the model said has no part in it; or with { refusal }. `stop` ends the
+// call.
 function askOnce(test, trial, log) {
   let stop;
   const done = new Promise(resolve => {
@@ -355,7 +356,7 @@ function askOnce(test, trial, log) {
     const settle = result => {
       clearTimeout(timer);
       upstream?.destroy();
-      resolve({ raw: text, usage: {}, served: '', cost: null, ...result });
+      resolve({ raw: text, usage: {}, served: '', cost: null, billed: true, ...result });
     };
     const broken = opening => settle({ opening, failed: true });
     // Pointing's one call has the whole time of its request.
@@ -383,7 +384,7 @@ function askOnce(test, trial, log) {
       if (status !== 200 || !/^text\/event-stream/i.test(upstreamResponse.headers?.['content-type'] ?? '')) {
         readUpstreamBody(upstreamResponse).then(({ body }) => {
           log('error', 'evidence.call_refused', { status, trial: trial.id, ...upstreamTrace(upstreamResponse.headers) });
-          settle(status === 200 ? { opening: 'the provider answered with no stream', failed: true } : readRefusal(test, status, body));
+          settle(status === 200 ? { opening: 'the provider answered with no stream', failed: true } : { ...readRefusal(test, status, body), billed: false });
         }, () => broken('the connection failed'));
         return;
       }
@@ -412,7 +413,7 @@ function askOnce(test, trial, log) {
         target, headers: test.headers(trial.sent.length), body: trial.sent, onError: () => broken('the connection failed'), log,
       }, answer);
     } catch {
-      broken('the call could not be made');
+      settle({ opening: 'the call could not be made', failed: true, billed: false });
     }
   });
   return { done, stop };
@@ -473,7 +474,7 @@ function runTest(test, { log, onRecord }) {
   const ask = async ({ trial, run }) => {
     const call = askOnce(test, trial, log);
     running.add(call);
-    const { label = null, named = label, opening = null, raw, usage, served, cost, failed = false, refusal } = await call.done;
+    const { label = null, named = label, opening = null, raw, usage, served, cost, billed, failed = false, refusal } = await call.done;
     running.delete(call);
     if (ended) return;
     if (refusal) {
@@ -486,7 +487,7 @@ function runTest(test, { log, onRecord }) {
       observation: named, opening, raw: [...raw].slice(0, maxRawCharacters).join('').replace(/[\ud800-\udfff]/gu, '\ufffd'), usage, served,
     };
     records.push(record);
-    costs.push({ cost, failed, spent: Object.keys(usage).length > 0 });
+    costs.push({ cost, failed, billed });
     onRecord(record);
     if (usage.output_tokens > limits.outputTokens) {
       passed('outputTokens', `The provider spent more output tokens on a call than the ${limits.outputTokens} limits.outputTokens allows`);
@@ -519,9 +520,10 @@ function summed(records) {
 
 // What the calls came to, whatever they were asked.
 function tallied({ records, costs }, { conditions }) {
-  // No cost rather than a low one: a call that spent tokens at no known price
-  // leaves the sum out.
-  const paid = costs.filter(({ spent }) => spent);
+  // No cost rather than a low one: a call at no known price leaves the sum out,
+  // and one that broke off may be billed all the same. Only a call the provider
+  // turned away, or that was never made, cost nothing.
+  const paid = costs.filter(({ billed }) => billed);
   const known = paid.length > 0 && paid.every(({ cost }) => cost !== null);
   return {
     spent: { usage: summed(records), cost: known ? Math.round(paid.reduce((sum, { cost }) => sum + cost, 0) * 1e12) / 1e12 : null },

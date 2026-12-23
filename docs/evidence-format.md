@@ -82,7 +82,7 @@ Each limit may be left out:
 | `outputTokens`, for each call, at least 16 | 512, and 16,000 under `point` | 128,000 |
 | `seconds`, from the test's first call | 600 | 3,600 |
 
-- **An answer cut short:** The provider gets `outputTokens` as its own limit. An answer that reaches it is cut off, and that call counts as no answer.
+- **An answer cut short:** The provider gets `outputTokens` as its own limit. An answer that is not finished by then is cut off, and that call counts as no answer.
 - **Thinking counts too:** For any level above `none`, raise `outputTokens`, or the model may spend it all before it answers.
 - **A provider that spends more** than `outputTokens` on a call ends the test with an error.
 - **Each call of a test has two minutes.** One that takes longer counts as failed. The one call of `point` has all of `seconds`.
@@ -273,7 +273,7 @@ Every result names the `limits` and the `conditions`, and all but `point` the `h
 
 - **Each answer** has its `trial` and `run`, and the label as `observation`, or an `opening` that says why there is none. Beside them are up to 2,000 characters of the answer as `raw`, its `usage`, and who `served` it.
 - **The last line** has the `category` the rules gave, and `levels`, the agreed label of each trial. `evidence` says in words what decided, and `obligations` lists the checks still open. It also has `calls`, `failedCalls`, `usage` and `cost`, and what every result names.
-- **`cost`** is in US dollars, or `null` when a call has no known price, as on Anthropic's API.
+- **`cost`** is in US dollars, or `null` when a call has no known price, as on Anthropic's API or after a call that broke off. A call the provider turned away, such as at a rate limit, cost nothing.
 - **The order:** the baseline's answers come before any other trial. A program that has seen enough can hang up, and the calls still running are stopped.
 
 **The lists of `point`** are both `null` when the call failed or its answer could not be read, and an `opening` says why. A failed call counts under `failedCalls`, a rate limit included; an unreadable answer does not. The answer is read strictly: a line left out or decided twice, a word beside them, or an end at the limit of `outputTokens` makes it unreadable.
