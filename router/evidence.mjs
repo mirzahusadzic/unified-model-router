@@ -28,7 +28,7 @@ const limitRanges = {
   outputTokens: { least: 16, most: 128_000, unset: 512 },
   seconds: { least: 1, most: 3600, unset: 600 },
 };
-const batteryKeys = ['kind', 'model', 'reasoning', 'output', 'endpoints', 'fallback'];
+const batteryKeys = ['kind', 'model', 'reasoning', 'thinkingBudget', 'output', 'endpoints', 'fallback'];
 const efforts = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 // Headers that would change what is asked without the frame's hash naming it.
 const refusedHeaders = ['x-codex-router-prompt-cache', 'x-codex-router-endpoints', 'x-codex-router-thinking-budget'];
@@ -74,24 +74,37 @@ function readRequest(rawBody) {
   return { mode: body.mode, frame: readFrame(body.frame), limits };
 }
 
+// JavaScript moves a key such as "10" to the front of its object, so a field of
+// that name would not go out where the frame's hash has it.
+function numberedKey(value) {
+  if (value === null || typeof value !== 'object') return undefined;
+  const own = isObject(value) ? Object.keys(value).find(key => /^(?:0|[1-9]\d*)$/.test(key)) : undefined;
+  return own ?? Object.values(value).map(numberedKey).find(key => key !== undefined);
+}
+
 // The frame's battery line: what is asked, and how. Whatever would leave the
-// test open to another model, provider or tool is refused by name.
+// test open to another model, provider or tool is refused by name. Null counts
+// as left out where it does in Gadfly: a thinking budget, the level of thinking,
+// the answer format and the fallback.
 function checkBattery({ battery }) {
   const refuseFrame = message => refuse('evidence_frame', message);
   const notTaken = message => refuse('evidence_unsupported', message);
   if (battery.kind !== 'unified') notTaken(`battery.kind is "unified" here: the router asks the model itself, not ${JSON.stringify(battery.kind)}`);
   if (battery.tools !== undefined) notTaken('battery.tools: the gate sends no tools, since what they return is not in the frame');
   if (battery.trainsOnInputs !== undefined) notTaken('battery.trainsOnInputs: the gate never asks a model that may train on what it reads');
-  if (battery.thinkingBudget !== undefined) notTaken('battery.thinkingBudget: the gate takes a level of thinking, under battery.reasoning');
+  if ((battery.thinkingBudget ?? null) !== null) notTaken('battery.thinkingBudget: the gate takes a level of thinking, under battery.reasoning');
   const unknown = Object.keys(battery).find(key => !batteryKeys.includes(key));
   if (unknown !== undefined) refuseFrame(`battery has the key ${JSON.stringify(unknown)}, which is none of a battery's`);
-  const { model, reasoning, output, endpoints, fallback } = battery;
+  const { model, endpoints } = battery;
+  const [reasoning, output, fallback] = [battery.reasoning, battery.output, battery.fallback].map(value => value ?? undefined);
   if (typeof model !== 'string' || model.trim() === '' || model.length > 256) refuseFrame('battery.model is a model the router serves (GET /v1/models)');
   if (reasoning !== undefined && !efforts.includes(reasoning)) refuseFrame(`battery.reasoning is one of ${efforts.join(', ')}`);
   if (output !== undefined && !(isObject(output) && Object.keys(output).length === 2 && isObject(output.schema)
     && typeof output.label === 'string' && output.label.startsWith('/'))) {
     refuseFrame('battery.output is {schema, label}, label a JSON pointer such as /verdict');
   }
+  const numbered = numberedKey(output?.schema);
+  if (numbered !== undefined) notTaken(`battery.output.schema has the name ${JSON.stringify(numbered)}: a name that is a whole number would not keep its place in the request`);
   if (endpoints !== undefined && !(Array.isArray(endpoints) && endpoints.every(tag => typeof tag === 'string' && !tag.includes(','))
     && parseEndpoints(endpoints.join(',')))) refuseFrame('battery.endpoints lists OpenRouter endpoint tags');
   if (fallback !== undefined && !(fallback === 'none' && model.startsWith('anthropic/'))) {
@@ -177,7 +190,7 @@ function checkSent({ frame, trials, route }) {
   }
   const sent = trials.map(trial => {
     const { text, effort } = onTheWire(trial.sent, route);
-    if (effort !== reasoning) {
+    if (effort !== (reasoning ?? undefined)) {
       refuse('evidence_model', `The router would ask ${model} at the level ${effort}, not ${reasoning}. Name a level it takes.`);
     }
     return text;

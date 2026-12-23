@@ -57,6 +57,15 @@ test('evidence: what only a longer study reads changes the hash and no trial', (
   assert.deepEqual(studied.trials.map(({ id }) => id), plain.trials.map(({ id }) => id));
 });
 
+test('evidence: of the trials not made here, only each anchor cut alone may be declared false', () => {
+  const [{ frame }] = key('frames').frames;
+  const declare = more => () => readFrame({ ...frame, interventions: { ...frame.interventions, ...more } });
+  assert.doesNotThrow(declare({ eachAnchor: false }));
+  for (const name of ['cumulative', 'placement', 'inversion', 'inputInversion']) {
+    assert.throws(declare({ [name]: false }), { code: 'evidence_unsupported' }, name);
+  }
+});
+
 test('evidence: a body nests a hundred levels and no more', () => {
   const nested = depth => Buffer.from(`${'['.repeat(depth)}${']'.repeat(depth)}`);
   assert.doesNotThrow(() => readStrictJson(nested(100)));

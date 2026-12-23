@@ -132,7 +132,7 @@ A frame says what is asked, what the answer should rest on, and what is changed 
 - **A span's `kind`** decides which spans a sham may cut. It is `text` when left out.
 - **A span's `source`** is `{sha256, from}`: the hash of its text, and optionally where the text is from. A text that does not match its hash is refused.
 - **An answer format of your own** goes under `battery.output` as `{schema, label}`: a JSON schema, and a pointer to the label, such as `/verdict`. `judge` still hands over the label alone.
-- **The schema's fields go out in alphabetical order,** and a model writes them in that order. A reason that should come before the label needs a name that sorts before it, such as `because` before `label`.
+- **The schema's fields go out in alphabetical order,** and a model writes them in that order. A reason that should come before the label needs a name that sorts before it, such as `because` before `label`. A name that is a whole number, such as `10`, is refused, since it would not keep its place.
 - **Numbers are whole.** One with a point, an exponent or more than 53 bits is refused, and so is `-0`: two languages would hash them differently.
 
 ---
@@ -241,6 +241,7 @@ The router's own checks come first, as at its other addresses. A wrong token get
 The gate's frame is the frame of [Gadfly](https://github.com/mirzahusadzic/gadfly), as far as this page describes it. The same frame has the same hash and the same trials there, and the same answers get the same verdict.
 
 - **Taken, hashed, and never read:** `standing.most`, `carriage: "all-checks"`, and `battery.fallback: "none"` for Claude, since the gate never falls back.
+- **`null` counts as left out** for `battery.reasoning`, `battery.output`, `battery.fallback` and `battery.thinkingBudget`, and changes the hash.
 - **Refused by name, trials:** each anchor cut alone, cumulative cuts, and turned or moved evidence.
-- **Refused by name, the rest:** several questions, ordered labels, a scope exclusion, `carriage: "listed"`, `holes`, `offers`, `battery.tools`, `battery.thinkingBudget` and `battery.trainsOnInputs`.
+- **Refused by name, the rest:** several questions, ordered labels, a scope exclusion, `carriage: "listed"`, `holes`, `offers`, `battery.tools`, `battery.thinkingBudget`, `battery.trainsOnInputs`, and an answer format with a name that is a whole number.
 - **Its `report` command** reads the lines of `records` as its own, once the last one is taken off.

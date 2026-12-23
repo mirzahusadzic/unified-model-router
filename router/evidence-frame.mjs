@@ -138,7 +138,8 @@ function checkInterventions(frame) {
   const unknown = Object.keys(interventions).find(key => !interventionKeys.includes(key));
   check(unknown === undefined, `interventions names ${JSON.stringify(unknown)}, which is no trial`);
   for (const [key, what] of Object.entries(otherTrials)) {
-    if (interventions[key] !== undefined && interventions[key] !== false) notTaken(`interventions.${key} asks for ${what}`);
+    // Gadfly reads false as a trial left out for this one alone.
+    if (interventions[key] !== undefined && !(key === 'eachAnchor' && interventions[key] === false)) notTaken(`interventions.${key} asks for ${what}`);
   }
   check(interventions.ablation === true, 'interventions.ablation is true: the cut is what tests the evidence');
   check([undefined, true, false].includes(interventions.repeat), 'interventions.repeat is true or false');

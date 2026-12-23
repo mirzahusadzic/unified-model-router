@@ -526,9 +526,21 @@ test('evidence: an answer Claude broke off with a refusal is none, whatever came
   assert.deepEqual([last.verdict, last.reason, last.failedCalls], ['held', 'not_steady', 0]);
 });
 
+test('evidence: null in the battery reads as left out, for the keys that may be', async () => {
+  const left = { reasoning: null, output: null, fallback: null, thinkingBudget: null };
+  const { model } = luna;
+  const [plain, nulls] = await Promise.all([{}, left].map(more => ask({ mode: 'check', frame: { ...frame, battery: { kind: 'unified', model, ...more } } })));
+  assert.deepEqual([nulls.status, nulls.last.inputBytes, nulls.last.conditions.reasoning], [200, plain.last.inputBytes, null], JSON.stringify(nulls.last));
+  assert.notEqual(nulls.last.hash, plain.last.hash);
+  for (const key of ['endpoints', 'trainsOnInputs', 'tools']) {
+    assert.equal((await ask({ mode: 'check', frame: { ...frame, battery: { ...luna, [key]: null } } })).status, 400, key);
+  }
+});
+
 test('evidence: what the router would change, or cannot keep, is refused before any call', async () => {
   const battery = more => ({ frame: { ...frame, battery: { ...luna, ...more } } });
   const only = more => ({ frame: { ...frame, battery: { kind: 'unified', ...more } } });
+  const numbered = { label: '/label', schema: { type: 'object', anyOf: [{ properties: { label: {} } }, { properties: { 10: {}, label: {} } }] } };
   const refused = [
     [only({ model: 'gpt-6-luna' }), 400, 'evidence_model', /Codex's own service/],
     [only({ model: 'deepseek/deepseek-v4.1-flash-1017' }), 400, 'evidence_model', /exactly one/],
@@ -540,6 +552,7 @@ test('evidence: what the router would change, or cannot keep, is refused before 
     [only({ model: 'anthropic/claude-sonnet-5-6', reasoning: 'none' }), 400, 'evidence_model', /at the level low, not none/],
     [battery({ fallback: 'none' }), 400, 'evidence_frame', /never falls back/],
     [battery({ endpoints: ['white space'] }), 400, 'evidence_frame', /endpoint tags/],
+    [battery({ output: numbered }), 400, 'evidence_unsupported', /the name "10"/],
     [{ limits: { calls: 34 } }, 400, 'evidence_limit', /needs 35 calls/],
     [{ limits: { inputBytes: 100 } }, 400, 'evidence_limit', /inputBytes allows 100/],
     [{ limits: { calls: 0 } }, 400, 'evidence_request', /limits\.calls/],
