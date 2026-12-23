@@ -110,9 +110,9 @@ function checkSpans({ body }) {
 }
 
 function checkAnchors(frame) {
-  const ids = frame.body.spans.map(span => span.id);
+  const ids = new Set(frame.body.spans.map(span => span.id));
   check(Array.isArray(frame.anchors) && frame.anchors.length > 0, 'anchors lists one span or more: the evidence that is cut');
-  const missing = frame.anchors.find(anchor => !ids.includes(anchor));
+  const missing = frame.anchors.find(anchor => !ids.has(anchor));
   check(missing === undefined, `anchors names ${JSON.stringify(missing)}, which is no span of the body`);
   check(distinct(frame.anchors), 'anchors names a span twice');
 }
@@ -151,17 +151,18 @@ function checkInterventions(frame) {
   }
   check(interventions.ablation === true, 'interventions.ablation is true: the cut is what tests the evidence');
   check([undefined, true, false].includes(interventions.repeat), 'interventions.repeat is true or false');
-  const ids = spans.map(span => span.id);
+  const kinds = new Map(spans.map(span => [span.id, kindOf(span)]));
+  const anchored = new Set(anchors);
   for (const key of ['bypass', 'control']) {
     const cut = interventions[key];
     if (cut === undefined) continue;
     check(Array.isArray(cut) && cut.length > 0 && distinct(cut), `interventions.${key} lists the spans it cuts, each once`);
-    const missing = cut.find(id => !ids.includes(id));
+    const missing = cut.find(id => !kinds.has(id));
     check(missing === undefined, `interventions.${key} names ${JSON.stringify(missing)}, which is no span of the body`);
-    check(cut.length !== anchors.length || !cut.every(id => anchors.includes(id)),
+    check(cut.length !== anchors.length || !cut.every(id => anchored.has(id)),
       `interventions.${key} cuts exactly the anchors, so it is the ablation again`);
   }
-  checkSham(interventions.sham, spans, anchors);
+  checkSham(interventions.sham, kinds, anchored);
   const { presentation } = interventions;
   if (presentation === undefined) return;
   check(isObject(presentation) && Object.keys(presentation).length > 0 && Object.entries(presentation).every(pair => pair.every(isText)),
@@ -174,16 +175,17 @@ function checkInterventions(frame) {
   check([...spans, ...frame.inputs].some(({ text }) => reword(text) !== text), 'interventions.presentation changes no word of the evidence or the question');
 }
 
-function checkSham(sham, spans, anchors) {
+function checkSham(sham, kinds, anchored) {
   if ([undefined, true, false].includes(sham)) return;
   check(isObject(sham) && only(sham, ['draws', 'kind']) && Number.isInteger(sham.draws) && sham.draws > 0,
     'interventions.sham is true, or {draws, kind} with one draw or more');
   if (sham.kind === undefined) return;
   check(isObject(sham.kind) && Object.keys(sham.kind).length > 0, 'interventions.sham.kind maps an anchor to the kind of span cut in its place');
+  const known = new Set(kinds.values());
   for (const [anchor, kind] of Object.entries(sham.kind)) {
-    check(anchors.includes(anchor), `interventions.sham.kind names ${JSON.stringify(anchor)}, which is no anchor`);
-    check(spans.some(span => kindOf(span) === kind), `interventions.sham.kind names a kind no span has, for "${anchor}"`);
-    check(kindOf(spans.find(span => span.id === anchor)) !== kind, `interventions.sham.kind gives "${anchor}" its own kind, which it has anyway`);
+    check(anchored.has(anchor), `interventions.sham.kind names ${JSON.stringify(anchor)}, which is no anchor`);
+    check(known.has(kind), `interventions.sham.kind names a kind no span has, for "${anchor}"`);
+    check(kinds.get(anchor) !== kind, `interventions.sham.kind gives "${anchor}" its own kind, which it has anyway`);
   }
 }
 const kindOf = span => span.kind ?? 'text';
@@ -284,13 +286,21 @@ export function rewording(mapping) {
   const words = [...table.keys()].sort((a, b) => [...b].length - [...a].length);
   const pattern = new RegExp(`(?<!${word})(?:${words.map(escaped).join('|')})(?!${word})`, 'giu');
   const sign = new RegExp(`^(?!${word}|${space})[^]$`, 'u');
+  // The pattern folds case wider than lower case does, as with `ſ` for `s`; such
+  // a spelling is looked up among all the words, once.
+  const spelled = new Map();
+  const wordsFor = found => {
+    if (!spelled.has(found)) {
+      spelled.set(found, table.get(found.toLowerCase()) ?? table.get(words.find(old => new RegExp(`^${escaped(old)}$`, 'iu').test(found))));
+    }
+    return spelled.get(found);
+  };
   return text => text.replace(pattern, (found, at) => {
     const letters = [...found];
     const before = [...text.slice(Math.max(0, at - 2), at)].at(-1);
     const [after] = text.slice(at + found.length, at + found.length + 2);
     if ((sign.test(letters.at(-1)) && after === letters.at(-1)) || (sign.test(letters[0]) && before === letters[0])) return found;
-    const other = table.get(found.toLowerCase())
-      ?? table.get(words.find(old => new RegExp(`^${escaped(old)}$`, 'iu').test(found)));
+    const other = wordsFor(found);
     const upper = letter => /\p{Uppercase}/u.test(letter);
     if (letters.some(upper) && !/[\p{Lowercase}\p{Lt}]/u.test(found) && letters.filter(letter => /\p{L}/u.test(letter)).length > 1) {
       return other.toUpperCase();
@@ -308,9 +318,11 @@ function shamCuts(frame, seed) {
   const { interventions: { sham, bypass = [] }, anchors, body: { spans } } = frame;
   if (!sham) return [];
   const length = span => [...span.text].length;
+  const anchored = new Set(anchors);
+  const spared = new Set([...anchors, ...bypass]);
   const pools = new Map();
   for (const [at, span] of spans.entries()) {
-    if (anchors.includes(span.id) || bypass.includes(span.id)) continue;
+    if (spared.has(span.id)) continue;
     if (!pools.has(kindOf(span))) pools.set(kindOf(span), []);
     pools.get(kindOf(span)).push({ id: span.id, length: length(span), at });
   }
@@ -319,14 +331,24 @@ function shamCuts(frame, seed) {
   const cuts = [];
   for (let draw = 0; draw < (sham === true ? 1 : sham.draws); draw += 1) {
     const cut = [];
-    for (const anchor of spans.filter(span => anchors.includes(span.id))) {
+    for (const anchor of spans.filter(span => anchored.has(span.id))) {
       const pool = pools.get((sham.kind && Object.hasOwn(sham.kind, anchor.id) ? sham.kind[anchor.id] : null) ?? kindOf(anchor)) ?? [];
       if (pool.length === 0) return cuts;
       const wanted = length(anchor);
-      const best = Math.min(...pool.map(span => Math.abs(span.length - wanted)));
-      const close = pool.filter(span => Math.abs(span.length - wanted) === best);
-      const drawn = close.length === 1 ? close[0]
-        : close.map(span => ({ span, by: random() })).reduce((least, next) => (next.by < least.by ? next : least)).span;
+      let best = Infinity;
+      let close = [];
+      for (const span of pool) {
+        const away = Math.abs(span.length - wanted);
+        if (away < best) [best, close] = [away, []];
+        if (away === best) close.push(span);
+      }
+      let [drawn] = close;
+      let least = Infinity;
+      // One number for each span equally close, whatever it costs: the draws after it depend on it.
+      for (const span of close.length > 1 ? close : []) {
+        const by = random();
+        if (by < least) [least, drawn] = [by, span];
+      }
       pool.splice(pool.indexOf(drawn), 1);
       cut.push(drawn.id);
     }
@@ -349,7 +371,8 @@ export function planTrials(frame) {
   const { hash, seed } = hashFrame(frame);
   const { interventions, anchors, inputs: [question], body: { spans } } = frame;
   const trial = (id, { cut = [], reword = text => text } = {}) => {
-    const kept = spans.filter(span => !cut.includes(span.id)).map(span => [span.id, reword(span.text)]);
+    const gone = new Set(cut);
+    const kept = spans.filter(span => !gone.has(span.id)).map(span => [span.id, reword(span.text)]);
     const text = `${kept.map(([, line]) => line).join('\n')}\n\n---\n\n${reword(question.text)}`;
     return { id, cut, body: digest(kept), prompt: digest(text), text };
   };

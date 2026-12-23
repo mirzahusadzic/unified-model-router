@@ -82,6 +82,41 @@ test('evidence: other wording refuses a word it could not find, which only a cap
   }
 });
 
+// Work is counted, not timed: twice the input may cost about twice, not four times.
+const manySpans = (count, anchors, more = {}) => ({
+  ...key('frames').frames[0].frame, anchors: Array.from({ length: anchors }, (_, at) => `${at}`),
+  body: { spans: Array.from({ length: count }, (_, at) => ({ id: `${at}`, text: 'A line.' })) },
+  inputs: [{ id: 'q', text: 'May it leave?' }], interventions: { ablation: true }, allowed: { ablation: ['yes'] }, ...more,
+});
+test('evidence: a long document with many anchors is checked and cut in one pass', t => {
+  const { includes } = Array.prototype;
+  let steps = 0;
+  t.after(() => { Array.prototype.includes = includes; });
+  Array.prototype.includes = function count(...args) {
+    if (this.length > 50) steps += this.length;
+    return Reflect.apply(includes, this, args);
+  };
+  planTrials(readFrame(manySpans(400, 200, { interventions: { ablation: true, bypass: Array.from({ length: 199 }, (_, at) => `${at}`) } })));
+  assert.equal(steps, 0);
+});
+
+test('evidence: a sham is drawn among more spans than a call takes arguments', () => {
+  const { trials } = planTrials(readFrame(manySpans(130_000, 1, { interventions: { ablation: true, sham: true } })));
+  assert.equal(trials.at(-1).cut.length, 1);
+});
+
+test('evidence: other wording looks a spelling up once, however often it stands there', t => {
+  const { test: original } = RegExp.prototype;
+  let tries = 0;
+  t.mock.method(RegExp.prototype, 'test', function count(text) {
+    tries += this.source.startsWith('^') && this.flags === 'iu' ? 1 : 0;
+    return Reflect.apply(original, this, [text]);
+  });
+  const words = Object.fromEntries(Array.from({ length: 100 }, (_, at) => [`word${at}`, 'other']));
+  assert.equal(rewording({ ...words, i: 'j' })('İ '.repeat(100)), 'J '.repeat(100));
+  assert.ok(tries <= 101, `${tries} tries`);
+});
+
 test('evidence: a body nests a hundred levels and no more', () => {
   const nested = depth => Buffer.from(`${'['.repeat(depth)}${']'.repeat(depth)}`);
   assert.doesNotThrow(() => readStrictJson(nested(100)));
