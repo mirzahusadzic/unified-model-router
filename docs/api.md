@@ -333,22 +333,30 @@ The reply comes back as OpenRouter sent it, in this shape. Each answer stands un
   "model": "google/gemini-decision-2-20261215",
   "provider": "Google",
   "answers": {
-    "parcel": { "type": "choice", "choice": "travelling", "probabilities": { "travelling": 0.97, "delivered": 0.03 } }
+    "parcel": {
+      "type": "choice",
+      "choice": "travelling",
+      "probabilities": { "travelling": 0.97, "delivered": 0.03 },
+      "confidence": 0.97
+    }
   },
-  "usage": { "input_tokens": 41, "output_tokens": 0, "cost": 0.000041 }
+  "usage": { "input_tokens": 41, "output_tokens": 0, "cost": 0.0000041 }
 }
 ```
 
-`choice` is the option the model picked, and `usage.cost` is in US dollars. `probabilities` says how sure it was of each option, where the provider gives it. Read the `type` of an answer first: OpenRouter puts `refusal` there when the provider declined that question.
+`choice` is the option the model picked, and `usage.cost` is in US dollars. `probabilities` says how sure it was of each option, and `confidence` how sure of its pick, where the provider gives them.
+
+Read the `type` of an answer first: OpenRouter puts `refusal` there when the provider declined that question.
 
 #### The body of a question
 
-The body is the one [OpenRouter's decisions API](https://openrouter.ai/docs/guides/features/decisions-schema.md) takes, of up to 64 MiB. The router reads two of its fields:
+The body is the one [OpenRouter's decisions API](https://openrouter.ai/docs/guides/features/decisions-schema.md) takes, of up to 64 MiB. The router reads three of its fields:
 
 | Field      | Type             | What the router does with it                                                                   |
 | ---------- | ---------------- | ---------------------------------------------------------------------------------------------- |
 | `model`    | string, required | Takes `openrouter/google/gemini-decision-2` and `openrouter/openai/gpt-6-luna-decisions` alone |
 | `provider` | object or null   | Adds `data_collection: "deny"`, and refuses any other value there                              |
+| `models`   | none             | Refuses it: OpenRouter's list of models to fall back to could let another one answer           |
 
 - **Every other field** goes on to OpenRouter, such as `state` and `questions`, which can hold several questions under names of your own. An option may have a description in place of `null`; with `null`, the model sees its name alone.
 - **The endpoint** can be left open, and OpenRouter then picks one. To name it, send `X-Codex-Router-Endpoints`, which allows no other, or `provider.order`, but not both. A request with neither the header nor a `provider` gets the operator's own order for that model, if there is one.

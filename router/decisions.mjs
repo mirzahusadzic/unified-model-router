@@ -50,6 +50,9 @@ function readCall({ headers, rawBody, requestId, requestInfo }) {
     };
   }
   requestInfo.model = model;
+  // OpenRouter's name for models to fall back to, which some of its addresses follow.
+  if (body.models !== undefined)
+    return refuse('models could let another model answer, and this address asks the one under model, so leave it out');
   if (provider === null) delete body.provider;
   else if (provider !== undefined && !isObject(provider)) return refuse('provider is an object, or left out');
   const { data_collection: dataCollection = 'deny' } = provider ?? {};

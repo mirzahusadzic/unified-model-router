@@ -94,7 +94,7 @@ const question = {
 // Spaces, a trailing newline and a number written long: what a reader that wrote it again would lose.
 const reply = `{ "id": "gen-dec-1",  "model": "google/gemini-decision-2-20261215", "provider": "Google",
   "answers": { "parcel": { "type": "choice", "choice": "travelling", "probabilities": { "travelling": 0.970, "delivered": 3e-2 } } },
-  "usage": { "input_tokens": 41, "output_tokens": 0, "cost": 0.0000410 } }
+  "usage": { "input_tokens": 41, "output_tokens": 0, "cost": 0.00000410 } }
 `;
 beforeEach(() => {
   calls.length = 0;
@@ -237,6 +237,15 @@ test('decisions: any other model is refused by name before a call', async () => 
     const { status, error } = await ask({ ...question, model });
     assert.deepEqual([status, error.code], [400, 'decisions_model'], model);
     assert.ok([JSON.stringify(model), gemini, luna, '/v1/responses'].every(part => error.message.includes(part)));
+  }
+  assert.equal(calls.length, 0);
+});
+
+test('decisions: a list of other models to fall back to is refused before a call', async () => {
+  for (const models of [[luna], ['openai/gpt-6-luna'], [], null]) {
+    const { status, error } = await ask({ ...question, models });
+    assert.deepEqual([status, error.code], [400, 'decisions_request']);
+    assert.match(error.message, /models could let another model answer/);
   }
   assert.equal(calls.length, 0);
 });
