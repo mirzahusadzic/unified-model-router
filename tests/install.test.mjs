@@ -395,8 +395,8 @@ test('install.mjs warns, without stopping, when Codex differs from the tested ve
     },
   });
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stderr, /tested with Codex 0\.179\.0, but the Codex CLI is 9\.9\.9/);
-  assert.match(result.stderr, /npm install -g @openai\/codex@0\.179\.0/);
+  assert.match(result.stderr, /tested with Codex 0\.180\.0, but the Codex CLI is 9\.9\.9/);
+  assert.match(result.stderr, /npm install -g @openai\/codex@0\.180\.0/);
 });
 
 test(
@@ -414,8 +414,8 @@ test(
     writeExecutable(
       join(bin, 'codex'),
       '#!/bin/sh\nif [ -n "$FAKE_CODEX_STATUS" ]; then exit "$FAKE_CODEX_STATUS"; fi\n' +
-        'if [ "$1" = "--version" ]; then echo "codex-cli 0.179.0"; ' +
-        'elif [ "$1 $2 $3" = "app-server daemon version" ]; then echo \'{"status":"running","appServerVersion":"0.179.0"}\'; fi\n',
+        'if [ "$1" = "--version" ]; then echo "codex-cli 0.180.0"; ' +
+        'elif [ "$1 $2 $3" = "app-server daemon version" ]; then echo \'{"status":"running","appServerVersion":"0.180.0"}\'; fi\n',
     );
     writeExecutable(
       join(bin, 'powershell.exe'),
@@ -585,11 +585,11 @@ function fakeDaemonCodex(directory) {
 const args = process.argv.slice(2).join(' ');
 appendFileSync(process.env.FAKE_CODEX_LOG, args + '\\n');
 if (args === '--version') {
-  console.log('codex-cli 0.179.0');
+  console.log('codex-cli 0.180.0');
 } else if (args === 'app-server daemon version') {
   if (process.env.FAKE_DAEMON !== 'running') process.exit(1);
-  const managed = process.env.FAKE_MANAGED_VERSION || '0.179.0';
-  console.log(JSON.stringify({ status: 'running', managedCodexVersion: managed, appServerVersion: managed, cliVersion: '0.179.0' }));
+  const managed = process.env.FAKE_MANAGED_VERSION || '0.180.0';
+  console.log(JSON.stringify({ status: 'running', managedCodexVersion: managed, appServerVersion: managed, cliVersion: '0.180.0' }));
 } else if (args === 'app-server daemon update --from-cli --yes') {
   process.exit(Number(process.env.FAKE_PIN_STATUS || 0));
 }
@@ -709,7 +709,7 @@ test('install.mjs suggests pinning a daemon on another Codex when it does not pi
   });
   assert.match(
     result.stderr,
-    /^Warning: this router is tested with Codex 0\.179\.0, but the Codex app-server daemon runs 0\.163\.0\. To match it: codex app-server daemon update --from-cli --yes$/m,
+    /^Warning: this router is tested with Codex 0\.180\.0, but the Codex app-server daemon runs 0\.163\.0\. To match it: codex app-server daemon update --from-cli --yes$/m,
   );
   assert.doesNotMatch(result.stderr, /npm install/);
 });
@@ -737,8 +737,8 @@ test('the daemon check fails while the daemon updates itself or runs another Cod
   assert.equal(check().status, 0, check().stderr);
   const drifted = check({ FAKE_MANAGED_VERSION: '0.178.0' });
   assert.equal(drifted.status, 1);
-  assert.match(drifted.stderr, /runs Codex 0\.178\.0, but the CLI is 0\.179\.0/);
-  writeFileSync(join(packageRoot, 'auto-update-version'), '0.179.0-aarch64-apple-darwin');
+  assert.match(drifted.stderr, /runs Codex 0\.178\.0, but the CLI is 0\.180\.0/);
+  writeFileSync(join(packageRoot, 'auto-update-version'), '0.180.0-aarch64-apple-darwin');
   const unpinned = check();
   assert.equal(unpinned.status, 1);
   assert.match(unpinned.stderr, /updates itself instead of following the CLI/);

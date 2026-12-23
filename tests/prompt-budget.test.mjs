@@ -32,7 +32,7 @@ const versionSkip = !installedVersion
     ? `Codex ${installedVersion} is installed; the expectations are for ${testedVersion}`
     : false;
 
-// Reviewed on macOS with Codex 0.179.0. Feature defaults and tools can differ
+// Reviewed on macOS with Codex 0.180.0. Feature defaults and tools can differ
 // by platform, so other platforms skip until their expectations are added.
 const reviewed = {
   darwin: {
@@ -77,6 +77,7 @@ const reviewed = {
     },
     // Features Codex turns on under the installer's configuration.
     features: [
+      'analytics_plan_history',
       'api_key_cyber_access_programs',
       'api_key_model_discovery',
       'auth_elicitation',
@@ -117,9 +118,9 @@ const reviewed = {
       'in_app_local_automation',
       'in_app_updates',
       'in_app_voice',
+      'incremental_exec_tools',
       'incremental_tools',
       'incremental_tools_legacy',
-      'incremental_tools_legacy_gcp',
       'instant_interrupt',
       'item_ids',
       'mcp_connection_sharing',
@@ -146,6 +147,7 @@ const reviewed = {
       'skill_mcp_dependency_install',
       'sleep_tool',
       'sqlite',
+      'statsig_gates',
       'steer',
       'system_proxy_fallback',
       'terminal_resize_reflow',

@@ -135,7 +135,7 @@ test('two public Codex versions are comparable through the same capture', async 
     .map(entry => entry.trim())
     .filter(Boolean);
   if (versions.length < 2) {
-    t.skip('set CODEX_CAPTURE_VERSIONS to two versions, for example "0.177.4,0.179.0", to compare their requests');
+    t.skip('set CODEX_CAPTURE_VERSIONS to two versions, for example "0.179.0,0.180.0", to compare their requests');
     return;
   }
   const runners = versions.slice(0, 2).map(resolveCodexRunner);
