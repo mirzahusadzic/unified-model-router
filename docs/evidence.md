@@ -2,12 +2,13 @@
 
 A program sends a question, its evidence, and the line the answer should rest on. The router asks a model several times, with that line cut and with other things changed. It hands the answer over only when fixed rules find that the answer rested on the line.
 
-Each change is a **trial**. The request that lists the question, the evidence and the trials is a **frame**.
+Each change is a **trial**. The part of a request that lists the question, the evidence and the trials is a **frame**. One more mode, [pointing](#pointing), only helps to find the evidence.
 
 [The evidence gate's format](evidence-format.md) has a whole example, every field, and the replies.
 
-- [When to use it](#when-to-use-it): the three modes, and which one holds an answer back
+- [When to use it](#when-to-use-it): the four modes, and which one holds an answer back
 - [What it promises](#what-it-promises): what the router enforces, what it requests from a provider, and what it only reports
+- [Pointing](#pointing): finding the lines before a frame names them, and what that does not show
 - [How a program learns whether it held](#how-a-program-learns-whether-it-held): the verdict, the conditions, and an older router
 - [When the router cannot keep it](#when-the-router-cannot-keep-it): failed calls, refusals, and a reply that breaks off
 - [What it does not promise](#what-it-does-not-promise): what a released answer still leaves open
@@ -16,13 +17,14 @@ Each change is a **trial**. The request that lists the question, the evidence an
 
 ### When to use it
 
-Use it where a program is about to act on a model's answer. Everywhere else, `POST /v1/responses` carries the answer as before, and nothing about it changes. The gate has an address of its own, `POST /v1/evidence`, and three modes:
+Use it where a program is about to act on a model's answer. Everywhere else, `POST /v1/responses` carries the answer as before, and nothing about it changes. The gate has an address of its own, `POST /v1/evidence`, and four modes:
 
 | Mode | Gives | For |
 | --- | --- | --- |
 | `check` | Whether `judge` could release an answer at all, and the calls it would make; no model is asked | Writing a frame |
 | `judge` | `released` with the answer, or `held` with a reason | A program about to act |
 | `records` | Every answer as it arrives, then what the rules found in them | Seeing why |
+| `point` | The names of the lines that bear on a question, from one call, and no answer | Finding the evidence |
 
 Only `judge` is a gate. `records` shows the first answer before any test has run, so a program that acts on it has skipped the test.
 
@@ -55,12 +57,37 @@ The router enforces the first list below, since it makes every call and holds ev
 
 ---
 
+### Pointing
+
+`point` comes before a frame, where the document is long and nobody has named the evidence yet. It asks a model once, for each line, whether it bears on a question. The program then makes a frame for each line it wants tested, and sends those to `judge`.
+
+With a short list of rules, ten for instance, skip it and make a frame for each rule. That costs more calls, and no rule goes untested.
+
+**The router enforces:**
+
+- **The lines' names come back, and no answer.** Nothing the model wrote is passed on but the lines it chose.
+- **The model sees numbers.** It never sees the name or the kind of a line, since a name such as `decoy` would give something away.
+- **No line is passed over in silence.** The model says true or false for each line that may be named. The reply lists each one under `named` or `notNamed`.
+- **A missing list is never an empty one.** When the call fails or a decision is missing, both lists are `null`, and `opening` says why. An empty `named` means that the model said false for every line.
+
+The rest is as for a test: one model on one route, none that trains on its inputs, the program's limits, and the same requests to a provider. A refusal no retry fixes, or the end of the time, brings an error and no lists.
+
+Where both lists are `null`, the program can send the request again, since no verdict hangs on it. Where `opening` names `limits.outputTokens`, it raises that first.
+
+**It does not promise:**
+
+- **That the model decides rightly.** It can say false for a line that matters, and no trial notices a line nobody named. An answer such as "allowed" needs every rule that could forbid it. So the program looks through `notNamed` first, and makes a frame for any rule it misses.
+- **That a named line is the evidence.** It is a guess to test. Only `judge` shows whether an answer rests on it.
+- **That a second call names the same lines.**
+
+---
+
 ### How a program learns whether it held
 
-- **Before it asks:** `GET /health` lists the modes under `capabilities.evidenceModes`. An older router has no such key, and answers HTTP 404 at the address. A program that relies on the gate must not act then.
-- **From the verdict:** `released` comes with the answer. `held` comes with its reason: a trial had no agreed answer or the repeat differed, or the answer was not shown to rest on its evidence.
+- **Before it asks:** `GET /health` lists the modes it knows under `capabilities.evidenceModes`. An older router has no such key, and answers HTTP 404 at the address. A program that relies on the gate must not act then.
+- **From the verdict,** under `judge`: `released` comes with the answer. `held` comes with its reason: a trial had no agreed answer or the repeat differed, or the answer was not shown to rest on its evidence.
 - **From the failed calls:** `failedCalls` counts the calls that brought no response. Only where there are some is a held request worth sending again; repeating it until it is released would pick the answer by luck.
-- **From the conditions:** Every result repeats the request and its hash. It names the model, the level of thinking, the route, who answered, the data policy, and the router's revision.
+- **From the conditions:** Every result but that of `point` repeats the frame and its hash. All of them name the model, the level of thinking, the route, who answered, the data policy, and the router's revision.
 
 ---
 

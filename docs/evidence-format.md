@@ -4,10 +4,11 @@ What a program sends to `POST /v1/evidence`, and what comes back. [The evidence 
 
 - [Send a test](#send-a-test): a whole example, and the limits
 - [The frame](#the-frame): the question, its evidence, and the line the answer should rest on
+- [Point at the lines](#point-at-the-lines): which lines bear on a question, before a frame names its evidence
 - [The trials](#the-trials): what is changed, and what each change has to show
 - [How the answers are read](#how-the-answers-are-read): the rules, in their order
 - [Which models answer](#which-models-answer): the three routes, and the level of thinking
-- [What comes back](#what-comes-back): under `check`, `judge` and `records`
+- [What comes back](#what-comes-back): in each mode
 - [Errors](#errors): the codes, and what to do about each
 - [If you come from Gadfly](#if-you-come-from-gadfly): what the gate takes of its frames, and what it refuses
 
@@ -78,18 +79,21 @@ Each limit may be left out:
 | --- | --- | --- |
 | `calls`, in the whole test | 100 | 1,000 |
 | `inputBytes`, over all its calls together | 2,000,000 | 67,108,864 |
-| `outputTokens`, for each call, at least 16 | 512 | 128,000 |
+| `outputTokens`, for each call, at least 16 | 512, and 16,000 under `point` | 128,000 |
 | `seconds`, from the test's first call | 600 | 3,600 |
 
 - **An answer cut short:** The provider gets `outputTokens` as its own limit. An answer that reaches it is cut off, and that call counts as no answer.
 - **Thinking counts too:** For any level above `none`, raise `outputTokens`, or the model may spend it all before it answers.
 - **A provider that spends more** than `outputTokens` on a call ends the test with an error.
+- **Each call of a test has two minutes.** One that takes longer counts as failed. The one call of `point` has all of `seconds`.
 
 ---
 
 ### The frame
 
 A frame says what is asked, what the answer should rest on, and what is changed to find out. Every key is checked before the first call. An unknown one is refused, except under `observe`, where it only becomes part of the hash.
+
+This is the frame of a test. [`point`](#point-at-the-lines) takes three of its keys, and refuses the others.
 
 **What the test is about.** These keys are required, and each is a text; `baseline` may also be an object. No model reads them. They are part of the hash, so a result says what it was a result of.
 
@@ -134,6 +138,62 @@ A frame says what is asked, what the answer should rest on, and what is changed 
 - **An answer format of your own** goes under `battery.output` as `{schema, label}`: a JSON schema, and a pointer to the label, such as `/verdict`. `judge` still hands over the label alone.
 - **The schema's fields go out in alphabetical order,** and a model writes them in that order. A reason that should come before the label needs a name that sorts before it, such as `because` before `label`. A name that is a whole number, such as `10`, is refused, since it would not keep its place.
 - **Numbers are whole.** One with a point, an exponent or more than 53 bits is refused, and so is `-0`: two languages would hash them differently.
+
+---
+
+### Point at the lines
+
+`point` asks a model once which lines bear on a question, for a program that does not know its evidence yet. [Pointing](evidence.md#pointing) says what that does and does not show. The frame holds `body`, `inputs` and `battery` alone, and an optional `point` stands beside it:
+
+```json
+{
+  "mode": "point",
+  "frame": {
+    "body": {
+      "spans": [
+        {"id": "receipt", "kind": "rule", "text": "A refund needs the receipt."},
+        {"id": "days", "kind": "rule", "text": "A refund is asked for within 30 days."},
+        {"id": "gift", "kind": "rule", "text": "A gift card is never refunded."},
+        {"id": "request", "kind": "request", "text": "The customer bought a lamp 12 days ago and has no receipt."}
+      ]
+    },
+    "inputs": [{"id": "q", "text": "Does the policy allow this refund?"}],
+    "battery": {"kind": "unified", "model": "openrouter/openai/gpt-6-luna", "reasoning": "medium"}
+  },
+  "point": {"kinds": ["rule"]}
+}
+```
+
+This is part of a possible reply, which names two rules by their ids and passes over the third:
+
+```json
+{
+  "mode": "point",
+  "named": ["receipt", "days"],
+  "notNamed": ["gift"],
+  "calls": 1,
+  "failedCalls": 0
+}
+```
+
+[What comes back](#what-comes-back) has the rest of it.
+
+- **`battery.reasoning` is required,** and `null` does not count: how much the model thinks decides which lines it finds. `battery.output` is refused.
+- **`point.kinds`** says which lines may be named, by their `kind`. Left out, all of them may. A kind that no line has is refused.
+- **At most 1,000 lines can be asked about.** Lines of other kinds do not count, and the model reads them all the same.
+- **Leave room to think.** The model weighs every line it is asked about, so raise `outputTokens` for a long document, and `seconds` with it.
+- **What the model gets:** every line in its order after its number, as `[1]`, then `---`, then the question. It answers `true` or `false` for each number, and the router turns the numbers into the spans' ids.
+- **`point.instruction`** is optional, and takes the place of the router's own instruction. It has to ask for true or false on each line, never for a list. The reply repeats the instruction that was used.
+
+This is the router's own:
+
+> You are given numbered lines, then a question, parted by a line of dashes. Someone will answer the question from the lines that are kept, and from no others. Say for each numbered line whether it could bear on the answer, whichever way it goes: conditions, uses, exceptions, limits of scope, and what another such line refers to or leans on. The answer format has the number of every line you are asked about; a line it does not have is kept anyway. When in doubt, say true; say false for what plainly cannot matter to this question. Do not answer the question.
+
+**One call gives one list.** To learn what a named line leans on, call once more for it. Put that line's text in place of the question, since the model sees no ids. This `point.instruction` asks for the lines a reader needs with it:
+
+> You are given numbered lines, then one of these lines again, parted by a line of dashes. Someone will apply that one line, and will see it with the lines that are kept, and no others. Say for each numbered line whether the reader needs it to apply that one line rightly: what one of its words means, an exception to it, or a line it leans on or belongs to. Say true for the line itself. Say false for a line that only holds beside it and changes nothing about it.
+
+The line names itself too, so take it out of the list. Such a list can be too wide.
 
 ---
 
@@ -186,7 +246,7 @@ A trial's agreed label is the one that at least `standing.agree` of its calls ga
 | Any other, and OpenAI's without that key or with an endpoint | OpenRouter | Exactly one endpoint under `battery.endpoints`, such as `["deepinfra/fp8"]` |
 
 - **One endpoint:** OpenRouter would otherwise pick one for each call, and the trials would not compare. Name the tag of a single endpoint; a tag that stands for several leaves the choice to OpenRouter.
-- **The level of thinking** goes under `battery.reasoning`; without it, the model's own default holds. A level that the catalog does not list for the model is refused. So is one the router would change on the way, such as `medium` for DeepSeek.
+- **The level of thinking** goes under `battery.reasoning`; without it, the model's own default holds, except under `point`, which requires one. A level that the catalog does not list for the model is refused. So is one the router would change on the way, such as `medium` for DeepSeek.
 - **Not served here:** native OpenAI models, which need Codex's sign-in, and any model an operator lists as training on its inputs.
 - **Data:** On OpenRouter, every call asks for an endpoint that does not collect data. OpenAI's and Anthropic's APIs take no such request, and their own terms hold there.
 - **Request headers:** `X-Codex-Router-Prompt-Cache`, `X-Codex-Router-Endpoints` and `X-Codex-Router-Thinking-Budget` are refused, since they would change the test without its hash saying so. The router's [other headers](routing.md#routing-policy) are taken, and `X-Codex-Router-Revision` still refuses a router of another revision.
@@ -195,17 +255,18 @@ A trial's agreed label is the one that at least `standing.agree` of its calls ga
 
 ### What comes back
 
-Every result names the `hash`, the whole `frame`, the `limits` and the `conditions`. Those are the model and its upstream name, the level of thinking, the route, the endpoint, the data policy and the router's revision. After a test, `conditions.served` also lists who answered.
+Every result names the `limits` and the `conditions`, and all but `point` the `hash` and the whole `frame`. The conditions are the model and its upstream name, the level of thinking, the route, the endpoint, the data policy and the router's revision. After a call, `conditions.served` also lists who answered.
 
 | Mode | Reply |
 | --- | --- |
 | `check` | One object: `releasable`, the checks that stay `open` whatever the answers are, `warnings`, the number of `calls` and `inputBytes`, and each trial with its text |
 | `judge` | One object: `verdict`, then `answer` when it is `released` or `reason` when it is `held`, with `calls` and `failedCalls` |
 | `records` | One JSON object a line: each answer as it arrives, then a last line with what the rules found |
+| `point` | One object: `named` and `notNamed`, each in the frame's order, with `calls`, `failedCalls`, `usage`, `cost` and the `instruction` |
 
-- **HTTP 200 comes first.** `judge` and `records` send it before the result is known, so read the last object, never the status alone.
-- **Signs of life:** a blank line goes out at once and then every 15 seconds. A JSON parser skips those under `judge`; under `records`, skip empty lines.
-- **The queue:** at most eight calls run at once, over all tests together, and earlier tests go first. `X-Codex-Router-Evidence-Ahead` in the reply says how many tests were ahead.
+- **HTTP 200 comes first.** Every mode but `check` sends it before the result is known, so read the last object, never the status alone.
+- **Signs of life:** a blank line goes out at once and then every 15 seconds. A JSON parser skips those under `judge` and `point`; under `records`, skip empty lines.
+- **The queue:** at most eight calls run at once, over all requests at the gate, and earlier ones go first. `X-Codex-Router-Evidence-Ahead` in the reply says how many were ahead.
 
 **The lines of `records`:**
 
@@ -214,11 +275,13 @@ Every result names the `hash`, the whole `frame`, the `limits` and the `conditio
 - **`cost`** is in US dollars, or `null` when a call has no known price, as on Anthropic's API.
 - **The order:** the baseline's answers come before any other trial. A program that has seen enough can hang up, and the calls still running are stopped.
 
+**The lists of `point`** are both `null` when the call failed or its answer could not be read, and an `opening` says why. A failed call counts under `failedCalls`, a rate limit included; an unreadable answer does not. The answer is read strictly: a line left out or decided twice, a word beside them, or an end at the limit of `outputTokens` makes it unreadable.
+
 ---
 
 ### Errors
 
-A request that cannot be tested is refused before any call, with HTTP 400 unless the table names another status. A test that breaks off has already sent HTTP 200, so its last object carries `error` in place of a verdict. An `error` has a `code` and a `message`.
+A request that cannot be tested is refused before any call, with HTTP 400 unless the table names another status. A test that breaks off has already sent HTTP 200, so its last object carries `error` in place of a result. An `error` has a `code` and a `message`.
 
 The router's own checks come first, as at its other addresses. A wrong token gets HTTP 401, another content type 415, and another revision than the one asked for 409.
 
@@ -229,7 +292,7 @@ The router's own checks come first, as at its other addresses. A wrong token get
 | `evidence_unsupported` | The gate does not test this part of the frame | Leave the part out |
 | `evidence_model` | The gate cannot ask this model as named; HTTP 503 when its key is missing | Follow the message |
 | `evidence_open` | `judge` could never release this frame; `open` lists why | Add what it names |
-| `evidence_limit` | `limit` names the limit that was too low, before the first call or on the way | Raise it, or ask less |
+| `evidence_limit` | `limit` names the limit that was too low, before the first call or on the way; `lines` is the fixed 1,000 of `point` | Raise it, or ask less; for `lines`, give fewer `kinds` or split the lines over several calls |
 | `evidence_refused` | The provider refused in a way no retry fixes; `reason` and `status` say how | Check the key, the credits or the model |
 | `data_policy` | HTTP 409: the model trains on its inputs | Choose another model |
 | `evidence_failed` | HTTP 500: a fault of the router | Look for `evidence.failed` in the log |
@@ -244,4 +307,5 @@ The gate's frame is the frame of [Gadfly](https://github.com/mirzahusadzic/gadfl
 - **`null` counts as left out** for `battery.reasoning`, `battery.output`, `battery.fallback` and `battery.thinkingBudget`, and changes the hash.
 - **Refused by name, trials:** each anchor cut alone, cumulative cuts, and turned or moved evidence.
 - **Refused by name, the rest:** several questions, ordered labels, a scope exclusion, `carriage: "listed"`, `holes`, `offers`, `battery.tools`, `battery.thinkingBudget`, `battery.trainsOnInputs`, and an answer format with a name that is a whole number.
+- **`point` is the router's own,** and its frame has no hash.
 - **Its `report` command** reads the lines of `records` as its own, once the last one is taken off.

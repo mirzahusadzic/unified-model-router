@@ -5,7 +5,8 @@
 //
 // A frame is Gadfly's (https://github.com/mirzahusadzic/gadfly), as far as the gate
 // takes it: the same frame has the same hash and gives the same trials there.
-// The key in tests/evidence-key/ holds this copy to that.
+// The key in tests/evidence-key/ holds this copy to that. Pointing, at the end,
+// is the router's own.
 import { createHash } from 'node:crypto';
 
 // A frame the gate does not test: `code` is `evidence_frame` for one that says
@@ -100,23 +101,28 @@ function checkSpan(span) {
   check(createHash('sha256').update(span.text).digest('hex') === source.sha256, `The text of span "${span.id}" does not hash to its source`);
 }
 
-function checkBody(frame) {
-  check(isObject(frame.body) && only(frame.body, ['spans']) && Array.isArray(frame.body.spans), 'body holds a list of spans, and nothing else');
-  const { spans } = frame.body;
-  spans.forEach(checkSpan);
-  const ids = spans.map(span => span.id);
-  check(distinct(ids), 'Two spans share an id');
+function checkSpans({ body }) {
+  check(isObject(body) && only(body, ['spans']) && Array.isArray(body.spans), 'body holds a list of spans, and nothing else');
+  body.spans.forEach(checkSpan);
+  check(distinct(body.spans.map(span => span.id)), 'Two spans share an id');
+}
+
+function checkAnchors(frame) {
+  const ids = frame.body.spans.map(span => span.id);
   check(Array.isArray(frame.anchors) && frame.anchors.length > 0, 'anchors lists one span or more: the evidence that is cut');
   const missing = frame.anchors.find(anchor => !ids.includes(anchor));
   check(missing === undefined, `anchors names ${JSON.stringify(missing)}, which is no span of the body`);
   check(distinct(frame.anchors), 'anchors names a span twice');
 }
 
-function checkQuestion(frame) {
-  check(Array.isArray(frame.inputs) && frame.inputs.length > 0 && frame.inputs.every(input => isObject(input)
+function checkQuestion({ inputs }) {
+  check(Array.isArray(inputs) && inputs.length > 0 && inputs.every(input => isObject(input)
     && Object.keys(input).length === 2 && isName(input.id) && isText(input.text)), 'inputs lists {id, text}, both texts, none empty');
-  check(distinct(frame.inputs.map(input => input.id)), 'Two inputs share an id');
-  if (frame.inputs.length > 1) notTaken('This frame asks several questions: send one a frame');
+  check(distinct(inputs.map(input => input.id)), 'Two inputs share an id');
+  if (inputs.length > 1) notTaken('This frame asks several questions: send one a frame');
+}
+
+function checkLabels(frame) {
   const { observe } = frame;
   check(isObject(observe) && Array.isArray(observe.labels) && observe.labels.length > 1 && observe.labels.every(isName)
     && distinct(observe.labels), 'observe.labels lists two labels or more, each one plain name');
@@ -192,8 +198,9 @@ function checkReading(frame) {
   check([undefined, true, false].includes(standing.stable), 'standing.stable is true or false');
   check(standing.most === undefined || (Number.isInteger(standing.most) && standing.most > 0), 'standing.most is a whole number from 1');
   check(!standing.stable || interventions.repeat === true, 'standing.stable reads the repeat as well, and interventions.repeat is not true');
-  check(isObject(battery) && isText(battery.kind), 'battery.kind names what is asked');
+  checkAsked(battery);
 }
+const checkAsked = battery => check(isObject(battery) && isText(battery.kind), 'battery.kind names what is asked');
 
 // Checks a frame, and gives it back as its hash names it: in canonical order,
 // so two frames with one hash can never be asked differently.
@@ -209,8 +216,10 @@ export function readFrame(value) {
   for (const key of ['holes', 'offers']) if (value[key] !== undefined) notTaken(`${key} belongs to a chain of frames`);
   if (value.carriage === 'listed') notTaken('carriage "listed" names a verdict while checks are open');
   check([undefined, 'all-checks'].includes(value.carriage), 'carriage is "all-checks" or left out');
-  checkBody(value);
+  checkSpans(value);
+  checkAnchors(value);
   checkQuestion(value);
+  checkLabels(value);
   checkInterventions(value);
   checkReading(value);
   return JSON.parse(canonical(value));
@@ -380,4 +389,63 @@ export function readLabel(text, frame) {
     value = value[Array.isArray(value) ? Number(key) : key];
   }
   return frame.observe.labels.includes(value) ? { label: value } : { opening: `the answer's '${pointer}' is not one of this frame's labels` };
+}
+
+// ---------------------------------------------------------------------------
+// Pointing: which lines bear on a question, asked before a frame names its
+// evidence. The model says true or false for each number, and the names stay
+// here. Asked for a list of numbers instead, it can write on past the end.
+
+export const pointingInstruction = 'You are given numbered lines, then a question, parted by a line of dashes. Someone will answer the question from the lines that are kept, '
+  + 'and from no others. Say for each numbered line whether it could bear on the answer, whichever way it goes: conditions, uses, exceptions, '
+  + 'limits of scope, and what another such line refers to or leans on. The answer format has the number of every line you are asked about; a '
+  + 'line it does not have is kept anyway. When in doubt, say true; say false for what plainly cannot matter to this question. Do not answer the '
+  + 'question.';
+
+// Checks what `point` sends: a frame with its lines, its question and its
+// battery alone, and beside it which kinds of line may be named and the
+// program's own instruction. Gives the text a model is asked, the instruction,
+// and each line that may be named, by its number.
+export function readPointing(frame, point = {}) {
+  check(isObject(frame), 'frame is a JSON object');
+  const unknown = Object.keys(frame).find(key => !['body', 'inputs', 'battery'].includes(key));
+  check(unknown === undefined, `Under point, a frame holds body, inputs and battery alone, and this one has ${JSON.stringify(unknown)}`);
+  checkSpans(frame);
+  checkQuestion(frame);
+  checkAsked(frame.battery);
+  const { body: { spans }, inputs: [question] } = frame;
+  check(spans.length > 0, 'body.spans lists one line or more');
+  const checkPoint = (holds, message) => { if (!holds) refuse(message, 'evidence_request'); };
+  checkPoint(isObject(point) && only(point, ['kinds', 'instruction']), 'point holds kinds and instruction, each optional');
+  const { kinds, instruction = pointingInstruction } = point;
+  checkPoint(kinds === undefined || (Array.isArray(kinds) && kinds.length > 0 && kinds.every(isText) && distinct(kinds)),
+    'point.kinds lists one or more kinds of line, each once');
+  const missing = kinds?.find(kind => !spans.some(span => kindOf(span) === kind));
+  checkPoint(missing === undefined, `point.kinds names ${JSON.stringify(missing)}, a kind no line has`);
+  checkPoint(typeof instruction === 'string' && !blank.test(instruction), 'point.instruction is a text that is not empty');
+  const lines = spans.map(({ text }, index) => `[${index + 1}] ${text}`);
+  const pointable = new Map(spans.map((span, index) => [index + 1, span]).filter(([, span]) => !kinds || kinds.includes(kindOf(span)))
+    .map(([number, { id }]) => [number, id]));
+  return { text: `${lines.join('\n')}\n\n---\n\n${question.text}`, instruction, pointable };
+}
+
+export const pointingSchema = pointable => ({
+  type: 'object', properties: Object.fromEntries([...pointable.keys()].map(number => [number, { type: 'boolean' }])),
+  required: [...pointable.keys()].map(String), additionalProperties: false,
+});
+
+// The lines an answer names, read as strictly as a request: whatever is not
+// exactly a true or a false for each is an opening, never a shorter list.
+export function readPointed(text, pointable) {
+  let value;
+  try {
+    value = readStrictJson(Buffer.from(text));
+  } catch {
+    return { opening: 'the answer is not JSON, or not strictly so' };
+  }
+  const decided = [...pointable].map(([number, id]) => ({ id, named: value?.[number] }));
+  if (!decided.every(({ named }) => typeof named === 'boolean') || Object.keys(value).length !== pointable.size) {
+    return { opening: 'the answer is not a true or a false for each line that may be named, and nothing else' };
+  }
+  return { named: decided.filter(({ named }) => named).map(({ id }) => id) };
 }

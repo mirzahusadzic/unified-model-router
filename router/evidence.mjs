@@ -1,16 +1,19 @@
 // The evidence gate, `POST /v1/evidence`: asks a model a frame's question
 // several times, with the evidence cut and with other things changed, and
 // hands the answer over only when fixed rules find that it rested on that
-// evidence. evidence-frame.mjs has the format and the trials, and
-// evidence-rules.mjs the rules; this module chooses the route, makes the calls
-// and answers. docs/evidence.md states what it promises.
+// evidence. Under `point` it asks once instead, which lines bear on a question.
+// evidence-frame.mjs has the format and the trials, and evidence-rules.mjs the
+// rules; this module chooses the route, makes the calls and answers.
+// docs/evidence.md states what it promises.
 import { readFileSync } from 'node:fs';
 import { StringDecoder } from 'node:string_decoder';
 import { adaptForUpstream } from './adapt.mjs';
 import { messagesRequest } from './anthropic.mjs';
 import { sseEvents } from './common.mjs';
 import { logEvent, modelCatalogFile } from './config.mjs';
-import { answerFormat, FrameRefusal, planTrials, readFrame, readLabel, readStrictJson } from './evidence-frame.mjs';
+import {
+  answerFormat, FrameRefusal, planTrials, pointingSchema, readFrame, readLabel, readPointed, readPointing, readStrictJson,
+} from './evidence-frame.mjs';
 import { alwaysOpen, carried, judgeAnswers } from './evidence-rules.mjs';
 import { openaiPrices, responseCost } from './openai-pricing.mjs';
 import { judgeRefusal } from './refusals.mjs';
@@ -18,7 +21,7 @@ import { callerInstructions, chooseRoute, parseEndpoints } from './routing.mjs';
 import { finalEvent } from './served-by.mjs';
 import { openUpstream, parseUpstreamError, readUpstreamBody, upstreamHeaders, upstreamTrace } from './upstream.mjs';
 
-export const evidenceModes = ['check', 'judge', 'records'];
+export const evidenceModes = ['check', 'judge', 'records', 'point'];
 export const maxEvidenceBytes = 4 * 1024 * 1024;
 
 // Each limit a program may set, and what holds when it sets none.
@@ -28,6 +31,11 @@ const limitRanges = {
   outputTokens: { least: 16, most: 128_000, unset: 512 },
   seconds: { least: 1, most: 3600, unset: 600 },
 };
+// Pointing thinks about every line, and thinking counts as output.
+const pointingOutputTokens = 16_000;
+// Each line that may be named is a field of the answer. OpenAI takes 5,000, and
+// the answers for this many still leave the default room to think.
+const maxPointable = 1000;
 const batteryKeys = ['kind', 'model', 'reasoning', 'thinkingBudget', 'output', 'endpoints', 'fallback'];
 const efforts = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 // Headers that would change what is asked without the frame's hash naming it.
@@ -36,7 +44,8 @@ const refusedHeaders = ['x-codex-router-prompt-cache', 'x-codex-router-endpoints
 const callsAtOnce = 8;
 const callTimeoutMs = 120_000;
 const signOfLifeMs = 15_000;
-const maxAnswerBytes = 1_000_000;
+// What a call may stream: each token comes as an event of some 250 bytes.
+const maxAnswerBytes = ({ outputTokens }) => Math.max(1_000_000, 500 * outputTokens);
 const maxRawCharacters = 2_000;
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -55,9 +64,10 @@ const refuse = (code, message, { status = 400, ...more } = {}) => { throw new Re
 
 function readRequest(rawBody) {
   const body = readStrictJson(rawBody);
-  const keys = ['mode', 'frame', 'limits'];
+  const pointing = body?.mode === 'point';
+  const keys = ['mode', 'frame', 'limits', ...(pointing ? ['point'] : [])];
   if (!isObject(body) || !Object.keys(body).every(key => keys.includes(key))) {
-    refuse('evidence_request', 'The body is {mode, frame, limits}, and nothing else');
+    refuse('evidence_request', 'The body is {mode, frame, limits}, with point beside them under the mode point, and nothing else');
   }
   if (!evidenceModes.includes(body.mode)) refuse('evidence_request', `mode is one of ${evidenceModes.join(', ')}`);
   const { limits: asked = {} } = body;
@@ -65,12 +75,13 @@ function readRequest(rawBody) {
     refuse('evidence_request', `limits holds ${Object.keys(limitRanges).join(', ')}, each optional`);
   }
   const limits = Object.fromEntries(Object.entries(limitRanges).map(([name, { least, most, unset }]) => {
-    const { [name]: value = unset } = asked;
+    const { [name]: value = pointing && name === 'outputTokens' ? pointingOutputTokens : unset } = asked;
     if (!Number.isInteger(value) || value < least || value > most) {
       refuse('evidence_request', `limits.${name} is a whole number from ${least} to ${most}`);
     }
     return [name, value];
   }));
+  if (pointing) return { mode: body.mode, frame: body.frame, limits, pointed: readPointing(body.frame, body.point) };
   return { mode: body.mode, frame: readFrame(body.frame), limits };
 }
 
@@ -112,6 +123,15 @@ function checkBattery({ battery }) {
   }
 }
 
+// Pointing has no hash to name a level of thinking by, and an answer format of
+// its own.
+function checkPointingBattery({ battery }) {
+  if ((battery.reasoning ?? null) === null) {
+    refuse('evidence_frame', 'battery.reasoning is named under point, with no default: how much the model thinks decides which lines it finds');
+  }
+  if ((battery.output ?? null) !== null) refuse('evidence_unsupported', 'battery.output: under point the answer is a list of lines, in the gate\'s own format');
+}
+
 // Chooses the route once, for every call: no falling back, always the deny
 // data policy, and one endpoint where OpenRouter would pick one a call.
 function chooseTestRoute({ requestId, headers, frame }) {
@@ -127,20 +147,19 @@ function chooseTestRoute({ requestId, headers, frame }) {
     refuse('evidence_model', `${model} runs on Codex's own service, which needs Codex's sign-in. Use openrouter/openai/<model>, which takes the router's key.`);
   }
   if (provider === 'openrouter' && endpoints?.length !== 1) {
-    refuse('evidence_model', `${model} runs on OpenRouter, which picks an endpoint for each call. Name exactly one under battery.endpoints, so that the trials compare.`);
+    refuse('evidence_model', `${model} runs on OpenRouter, which picks an endpoint for each call. Name exactly one under battery.endpoints, so that it is always the same.`);
   }
   if (provider === 'anthropic' && endpoints) refuse('evidence_model', 'battery.endpoints names OpenRouter endpoints, and this model runs on Anthropic\'s API');
   return { ...route, endpoint: endpoints?.[0] ?? null };
 }
 
 // The request a trial's calls send, shaped as the router shapes any other.
-function trialBody({ frame, limits, route }, { text }) {
-  const { battery, observe } = frame;
+function trialBody({ frame: { battery }, limits, route, instruction, schema }, { text }) {
   const body = {
     model: battery.model,
-    instructions: observe.instruction,
+    instructions: instruction,
     input: [{ role: 'user', content: [{ type: 'input_text', text }] }],
-    text: { format: { type: 'json_schema', name: 'observation', schema: answerFormat(frame).schema, strict: true } },
+    text: { format: { type: 'json_schema', name: 'observation', schema, strict: true } },
     max_output_tokens: limits.outputTokens,
     store: false,
     stream: true,
@@ -182,7 +201,7 @@ export function checkOneChange(trials, sent) {
 // Holds the plan to its word before the first call: the router sends the level
 // of thinking the frame names, and one change at a time. Returns the bytes all
 // its calls send.
-function checkSent({ frame, trials, route }) {
+function checkSent({ mode, frame, trials, route, quorum }) {
   const { model, reasoning } = frame.battery;
   const listed = catalogEfforts(model);
   if (reasoning && listed?.length > 0 && !listed.includes(reasoning)) {
@@ -195,30 +214,51 @@ function checkSent({ frame, trials, route }) {
     }
     return text;
   });
-  checkOneChange(trials, sent);
-  return frame.standing.quorum * sent.reduce((sum, text) => sum + Buffer.byteLength(text), 0);
+  if (mode !== 'point') checkOneChange(trials, sent);
+  return quorum * sent.reduce((sum, text) => sum + Buffer.byteLength(text), 0);
 }
 
 function checkCalls(needed, { calls }) {
   if (needed > calls) refuse('evidence_limit', `The test needs ${needed} calls, and limits.calls allows ${calls}`, { limit: 'calls', needed });
 }
 
+// What a frame's test asks: the calls of every trial, each read for its label.
+function planJudging(frame, limits) {
+  const { standing: { quorum }, interventions: { sham }, observe: { instruction } } = frame;
+  // A frame that declares too many shams is refused before they are drawn.
+  checkCalls(quorum * (sham?.draws ?? 0), limits);
+  const { hash, trials } = planTrials(frame);
+  checkCalls(trials.length * quorum, limits);
+  return {
+    hash, trials, quorum, calls: trials.length * quorum, instruction, schema: answerFormat(frame).schema,
+    read: text => readLabel(text, frame), open: alwaysOpen(frame, trials.map(({ id }) => id)), about: { hash, frame },
+  };
+}
+
+// What pointing asks: one call, read for the lines it names.
+function planPointing({ text, instruction, pointable }) {
+  if (pointable.size > maxPointable) {
+    refuse('evidence_limit', `${pointable.size} lines may be named, and point takes ${maxPointable}. Send part of them, or fewer kinds under point.kinds.`,
+      { limit: 'lines', needed: pointable.size });
+  }
+  return {
+    trials: [{ id: 'point', text }], quorum: 1, calls: 1, instruction, schema: pointingSchema(pointable),
+    read: answer => readPointed(answer, pointable), open: [], about: { instruction }, pointable: [...pointable.values()],
+  };
+}
+
 function prepareTest({ requestId, headers, rawBody, revision, requestInfo }) {
-  const { mode, frame, limits } = readRequest(rawBody);
+  const { mode, frame, limits, pointed } = readRequest(rawBody);
   checkBattery(frame);
+  if (pointed) checkPointingBattery(frame);
   requestInfo.model = frame.battery.model;
   const asked = callerInstructions(headers, frame.battery);
   if (asked.error) refuse('evidence_request', asked.error.message);
   const header = refusedHeaders.find(name => headers[name] !== undefined);
-  if (header) refuse('evidence_request', `${header} would change the test without its hash saying so. Say it in the frame's battery.`);
+  if (header) refuse('evidence_request', `${header} would change what is asked without the frame saying so. Say it in the frame's battery.`);
   const route = chooseTestRoute({ requestId, headers, frame });
-  // A frame that declares too many shams is refused before they are drawn.
-  const { standing: { quorum }, interventions: { sham } } = frame;
-  checkCalls(quorum * (sham?.draws ?? 0), limits);
-  const { hash, trials } = planTrials(frame);
-  const test = { mode, frame, limits, route, hash, trials, calls: trials.length * quorum };
-  checkCalls(test.calls, limits);
-  for (const trial of trials) trial.sent = trialBody(test, trial);
+  const test = { mode, frame, limits, route, ...(pointed ? planPointing(pointed) : planJudging(frame, limits)) };
+  for (const trial of test.trials) trial.sent = trialBody(test, trial);
   test.inputBytes = checkSent(test);
   if (test.inputBytes > limits.inputBytes) {
     refuse('evidence_limit', `The test sends ${test.inputBytes} bytes, and limits.inputBytes allows ${limits.inputBytes}`, { limit: 'inputBytes', needed: test.inputBytes });
@@ -229,9 +269,8 @@ function prepareTest({ requestId, headers, rawBody, revision, requestInfo }) {
   } catch (error) {
     refuse('evidence_model', error.message, { status: error.statusCode });
   }
-  test.open = alwaysOpen(frame, trials.map(({ id }) => id));
   test.about = {
-    hash, frame, limits,
+    ...test.about, limits,
     conditions: {
       model: frame.battery.model, upstreamModel: route.upstreamModel, reasoning: frame.battery.reasoning ?? null,
       route: route.target.provider, endpoint: route.endpoint, dataPolicy: 'deny', revision,
@@ -295,10 +334,10 @@ function textDelta(block) {
   }
 }
 
-// Asks once. `done` resolves with { label } or { opening }, what was read and
-// spent beside it, and `failed` where the call brought no whole response, so
-// that what the model said has no part in it; or with { refusal }. `stop` ends
-// the call.
+// Asks once. `done` resolves with { label }, or { named } under `point`, or
+// { opening }, what was read and spent beside it, and `failed` where the call
+// brought no whole response, so that what the model said has no part in it; or
+// with { refusal }. `stop` ends the call.
 function askOnce(test, trial, log) {
   let stop;
   const done = new Promise(resolve => {
@@ -311,7 +350,8 @@ function askOnce(test, trial, log) {
       resolve({ raw: text, usage: {}, served: '', cost: null, ...result });
     };
     const broken = opening => settle({ opening, failed: true });
-    const timer = setTimeout(() => broken('the call passed its timeout'), callTimeoutMs);
+    // Pointing's one call has the whole time of its request.
+    const timer = test.mode === 'point' ? null : setTimeout(() => broken('the call passed its timeout'), callTimeoutMs);
     stop = () => broken('the call was stopped');
     const read = async (event, thinking) => {
       const answered = event.response;
@@ -322,11 +362,13 @@ function askOnce(test, trial, log) {
       // refusal after half an answer shows in the finished one alone.
       text = said || text;
       const seen = { raw: text, usage: wholeCounts(answered.usage), served: servedBy(test, answered.model, thinking), cost: await costOf(test, answered) };
-      if (status === 'completed') return settle({ ...seen, ...readLabel(text, test.frame) });
+      if (status === 'completed') return settle({ ...seen, ...test.read(text) });
       // A provider that broke off says nothing about the answer; one that was
       // cut at its limit, or did not keep to the format, does.
       const failed = status === 'failed' && ['server_error', 'rate_limit_exceeded', 'server_is_overloaded'].includes(answered.error?.code);
-      return settle({ ...seen, opening: `the call ended ${status}`, failed });
+      const spent = answered.incomplete_details?.reason === 'max_output_tokens'
+        ? `: it reached the ${test.limits.outputTokens} output tokens of limits.outputTokens` : '';
+      return settle({ ...seen, opening: `the call ended ${status}${spent}`, failed });
     };
     const answer = (upstreamResponse, { thinking = null } = {}) => {
       const status = upstreamResponse.statusCode;
@@ -344,7 +386,7 @@ function askOnce(test, trial, log) {
       let reading = false;
       upstreamResponse.on('data', chunk => {
         bytes += chunk.length;
-        if (bytes > maxAnswerBytes) settle({ opening: 'the answer exceeded the size cap' });
+        if (bytes > maxAnswerBytes(test.limits)) settle({ opening: 'the answer exceeded the size cap' });
         for (const block of sseEvents(buffered, decoder.write(chunk))) {
           final ??= finalEvent(block);
           text += textDelta(block);
@@ -391,8 +433,7 @@ function fillQueue() {
 // Runs a test's calls. `done` resolves with { records, costs }, or { error }
 // when the test ended before them, or {} when it was stopped.
 function runTest(test, { log, onRecord }) {
-  const { frame, trials, hash, limits } = test;
-  const { quorum } = frame.standing;
+  const { frame, trials, hash, limits, quorum } = test;
   // The first question's answers come before any other, so whoever reads them
   // as they arrive can stop there; then each trial's first call before any
   // trial's second.
@@ -423,7 +464,7 @@ function runTest(test, { log, onRecord }) {
   const ask = async ({ trial, run }) => {
     const call = askOnce(test, trial, log);
     running.add(call);
-    const { label = null, opening = null, raw, usage, served, cost, failed = false, refusal } = await call.done;
+    const { label = null, named = label, opening = null, raw, usage, served, cost, failed = false, refusal } = await call.done;
     running.delete(call);
     if (ended) return;
     if (refusal) {
@@ -433,7 +474,7 @@ function runTest(test, { log, onRecord }) {
     answered.add(trial.prompt);
     const record = {
       frame: hash, input: frame.inputs[0].id, trial: trial.id, run, body: trial.body, prompt: trial.prompt, battery: 'unified',
-      observation: label, opening, raw: [...raw].slice(0, maxRawCharacters).join('').replace(/[\ud800-\udfff]/gu, '\ufffd'), usage, served,
+      observation: named, opening, raw: [...raw].slice(0, maxRawCharacters).join('').replace(/[\ud800-\udfff]/gu, '\ufffd'), usage, served,
     };
     records.push(record);
     costs.push({ cost, failed, spent: Object.keys(usage).length > 0 });
@@ -467,19 +508,38 @@ function summed(records) {
   return usage;
 }
 
-// The last line of a reply: under `judge`, the verdict, and for a held answer
-// nothing its trials could be told by; under `records`, what the rules saw.
-function conclude({ mode, frame, trials, calls, about }, { records, costs }) {
-  const answers = Object.fromEntries(trials.map(({ id }) => [id, records.filter(record => record.trial === id)
-    .sort((a, b) => a.run - b.run).map(record => record.observation)]));
-  const { category, steady, levels, evidence, obligations } = judgeAnswers(frame, answers);
+// What the calls came to, whatever they were asked.
+function tallied({ records, costs }, { conditions }) {
   // No cost rather than a low one: a call that spent tokens at no known price
   // leaves the sum out.
   const paid = costs.filter(({ spent }) => spent);
   const known = paid.length > 0 && paid.every(({ cost }) => cost !== null);
-  const spent = { usage: summed(records), cost: known ? Math.round(paid.reduce((sum, { cost }) => sum + cost, 0) * 1e12) / 1e12 : null };
-  const failedCalls = costs.filter(({ failed }) => failed).length;
-  const conditions = { ...about.conditions, served: [...new Set(records.map(({ served }) => served).filter(Boolean))].sort() };
+  return {
+    spent: { usage: summed(records), cost: known ? Math.round(paid.reduce((sum, { cost }) => sum + cost, 0) * 1e12) / 1e12 : null },
+    failedCalls: costs.filter(({ failed }) => failed).length,
+    conditions: { ...conditions, served: [...new Set(records.map(({ served }) => served).filter(Boolean))].sort() },
+  };
+}
+
+// The reply under `point`: every line that may be named, in one of two lists. A
+// call that brought no list says so, since an empty one would read as "none".
+function concludePointing({ mode, pointable, calls, about }, outcome) {
+  const { spent, failedCalls, conditions } = tallied(outcome, about);
+  const [{ observation: names, opening }] = outcome.records;
+  const lists = names ? { named: names, notNamed: pointable.filter(id => !names.includes(id)) }
+    : { named: null, notNamed: null, opening };
+  return { answer: { mode, ...lists, calls, failedCalls, ...spent, ...about, conditions },
+    summary: { named: lists.named?.length ?? null, failedCalls, ...spent } };
+}
+
+// The last line of a reply: under `judge`, the verdict, and for a held answer
+// nothing its trials could be told by; under `records`, what the rules saw.
+function conclude({ mode, frame, trials, calls, about }, outcome) {
+  const { records } = outcome;
+  const answers = Object.fromEntries(trials.map(({ id }) => [id, records.filter(record => record.trial === id)
+    .sort((a, b) => a.run - b.run).map(record => record.observation)]));
+  const { category, steady, levels, evidence, obligations } = judgeAnswers(frame, answers);
+  const { spent, failedCalls, conditions } = tallied(outcome, about);
   const verdict = category === carried ? { verdict: 'released' } : { verdict: 'held', reason: steady ? 'not_shown' : 'not_steady' };
   const answer = mode === 'records' ? { mode, category, levels, evidence, obligations, calls, failedCalls, ...spent }
     : { mode, ...verdict, ...(category === carried ? { answer: levels.baseline } : {}), calls, failedCalls };
@@ -530,7 +590,7 @@ export async function serveEvidence({ request, response, requestId, requestInfo,
   const run = runTest(test, { log, onRecord: record => { if (mode === 'records') writeLine(record); } });
   response.once('close', run.stop);
   response.writeHead(200, {
-    'content-type': mode === 'judge' ? 'application/json' : 'application/x-ndjson', 'cache-control': 'no-store', 'x-codex-router-evidence-ahead': String(run.ahead),
+    'content-type': mode === 'records' ? 'application/x-ndjson' : 'application/json', 'cache-control': 'no-store', 'x-codex-router-evidence-ahead': String(run.ahead),
   });
   response.write('\n');
   const signs = setInterval(() => response.write('\n'), signOfLifeMs);
@@ -538,7 +598,7 @@ export async function serveEvidence({ request, response, requestId, requestInfo,
   clearInterval(signs);
   const finished = (level, fields) => log(level, 'evidence.finished', { mode, frameSha256: about.hash, calls, durationMs: Date.now() - startedAt, ...fields });
   if (outcome.records) {
-    const { answer, summary } = conclude(test, outcome);
+    const { answer, summary } = (mode === 'point' ? concludePointing : conclude)(test, outcome);
     finished('info', summary);
     writeLine(answer);
   } else if (outcome.error) {

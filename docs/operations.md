@@ -221,7 +221,7 @@ logs | jq -c 'select(.event == "anthropic.refused")
 
 | To find out | Look for |
 | --- | --- |
-| How did a test end? | `evidence.finished`: `mode`, `verdict` (`released`, `held`, or `none` when it broke off), `reason`, `calls`, `failedCalls`, `usage`, `cost`, and duration; never the evidence, the labels or an answer |
+| How did a test end? | `evidence.finished`: `mode`, `verdict` (`released`, `held`, or `none` when it broke off), `reason`, `calls`, `failedCalls`, `usage`, `cost`, and duration; never the evidence, the labels or an answer. Under `point`, `named` counts the lines in place of a verdict, and is `null` when no list came |
 | Why did a call bring no answer? | `evidence.call_refused`: the HTTP status, the trial, and the provider's request ID |
 | Why did a test not begin? | `request.finished` with `path` `/v1/evidence` and its status; the reply names the cause. `evidence.failed` is a fault of the router |
 

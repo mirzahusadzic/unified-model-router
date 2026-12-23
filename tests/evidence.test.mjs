@@ -75,7 +75,7 @@ mock.method(http, 'createServer', handler => {
   return server;
 });
 await import('../router/unified-router.mjs');
-const { planTrials, readFrame } = await import('../router/evidence-frame.mjs');
+const { planTrials, pointingInstruction, readFrame } = await import('../router/evidence-frame.mjs');
 const { checkOneChange, serveEvidence } = await import('../router/evidence.mjs');
 const { holdAnthropicRoute, holdOpenaiRoute } = await import('../router/sessions.mjs');
 const { testKeyOverrides } = await import('../router/upstream.mjs');
@@ -133,7 +133,7 @@ async function until(holds) {
 
 test('evidence: the health answer names the modes', async () => {
   const health = await fetch(`http://127.0.0.1:${port}/health`).then(reply => reply.json());
-  assert.deepEqual(health.capabilities.evidenceModes, ['check', 'judge', 'records']);
+  assert.deepEqual(health.capabilities.evidenceModes, ['check', 'judge', 'records', 'point']);
 });
 
 test('evidence: check gives the trials and the calls, and asks no model', async () => {
@@ -710,4 +710,235 @@ test('evidence: the log says what ran, and never the evidence, the labels or an 
   assert.deepEqual([refused.verdict, refused.reason], ['none', 'invalid_api_key']);
   const text = logs.join('\n');
   assert.doesNotMatch(text, /atlas|library|unclear|"no"|"yes"|test-openai-key/);
+});
+
+// ---------------------------------------------------------------------------
+// Pointing.
+
+const shelf = {
+  body: { spans: [
+    { id: 'decoy', kind: 'rule', text: 'A blue book stays on its shelf.' },
+    { id: 'red-mark', kind: 'rule', text: 'A book with a red mark is not lent.' },
+    { id: 'case', kind: 'board', text: 'The atlas has a red mark.' },
+    { id: 'days', kind: 'rule', text: 'A book is lent for 30 days.' },
+  ] },
+  inputs: [{ id: 'move', text: 'May the atlas be lent?' }],
+  battery: { ...luna, reasoning: 'medium' },
+};
+const pointAt = (more = {}, headers) => ask({ mode: 'point', frame: shelf, point: { kinds: ['rule'] }, ...more }, headers);
+const numbered = decided => call => call.send(ended(JSON.stringify(decided)));
+// Says true for these lines, and false for the others it is asked about.
+const names = lines => call => numbered(Object.fromEntries(call.body.text.format.schema.required.map(number => [number, lines.includes(Number(number))])))(call);
+
+test('evidence: point names the lines that bear on the question, and those it could have named', async () => {
+  answer = names([4, 2]);
+  const { status, headers, text, last } = await pointAt();
+  assert.deepEqual([status, headers['content-type'], headers['x-codex-router-evidence-ahead']], [200, 'application/json', '0']);
+  assert.deepEqual(JSON.parse(text), last);
+  const { conditions: { revision, ...conditions }, ...reply } = last;
+  assert.match(revision, /^[a-f0-9]{64}$/);
+  assert.deepEqual(reply, {
+    mode: 'point', named: ['red-mark', 'days'], notNamed: ['decoy'], calls: 1, failedCalls: 0,
+    usage: { input_tokens: 100, output_tokens: 10, total_tokens: 110, cached_tokens: 40 }, cost: 0.00012,
+    instruction: pointingInstruction, limits: { calls: 100, inputBytes: 2_000_000, outputTokens: 16_000, seconds: 600 },
+  });
+  assert.deepEqual(conditions, {
+    model: luna.model, upstreamModel: 'gpt-6-luna', reasoning: 'medium', route: 'openai-api', endpoint: null, dataPolicy: 'deny',
+    served: ['gpt-6-luna-0901 via OpenAI (route openai-api)'],
+  });
+});
+
+test('evidence: point shows the model numbers, never a name or a kind, in one call', async () => {
+  answer = names([]);
+  await pointAt();
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].body, {
+    model: 'gpt-6-luna', instructions: pointingInstruction,
+    input: [{ role: 'user', content: [{ type: 'input_text', text: '[1] A blue book stays on its shelf.\n[2] A book with a red mark is not lent.\n'
+      + '[3] The atlas has a red mark.\n[4] A book is lent for 30 days.\n\n---\n\nMay the atlas be lent?' }] }],
+    text: { format: { type: 'json_schema', name: 'observation', strict: true, schema: {
+      type: 'object', properties: { 1: { type: 'boolean' }, 2: { type: 'boolean' }, 4: { type: 'boolean' } }, required: ['1', '2', '4'], additionalProperties: false,
+    } } },
+    max_output_tokens: 16_000, store: false, stream: true, reasoning: { effort: 'medium' },
+  });
+  assert.doesNotMatch(JSON.stringify(calls[0].body), /decoy|red-mark|"case"|days"|board|"move"/);
+});
+
+test('evidence: point takes the program\'s own instruction, and every line where no kind is given', async () => {
+  answer = names([3]);
+  const { last } = await pointAt({ point: { instruction: 'Say for each line whether line 2 needs it.' }, limits: { outputTokens: 600 } });
+  assert.deepEqual([last.named, last.notNamed, last.instruction, last.limits.outputTokens], [['case'], ['decoy', 'red-mark', 'days'], 'Say for each line whether line 2 needs it.', 600]);
+  assert.deepEqual([calls[0].body.instructions, calls[0].body.max_output_tokens], ['Say for each line whether line 2 needs it.', 600]);
+  assert.deepEqual(calls[0].body.text.format.schema.required, ['1', '2', '3', '4']);
+  // A line without a kind has the kind "text", as in a frame.
+  const plain = { ...shelf, body: { spans: [{ id: 'a', text: 'One.' }, ...shelf.body.spans] } };
+  answer = names([1]);
+  const { last: unmarked } = await pointAt({ frame: plain, point: { kinds: ['text'] } });
+  assert.deepEqual([unmarked.named, unmarked.notNamed], [['a'], []]);
+  // With `point` left out, the fixed instruction and every line.
+  const { last: bare } = await ask({ mode: 'point', frame: plain });
+  assert.deepEqual([bare.instruction, bare.notNamed.length], [pointingInstruction, 4]);
+});
+
+test('evidence: naming no line is an answer, and a call without a readable one is an opening', async () => {
+  answer = names([]);
+  const none = await pointAt();
+  assert.deepEqual([none.last.named, none.last.notNamed, 'opening' in none.last], [[], ['decoy', 'red-mark', 'days'], false]);
+  const openings = {
+    'a rate limit': [call => call.refuse(429, { error: { type: 'rate_limit_exceeded' } }), 1, /HTTP 429/],
+    'a connection that fails': [call => call.request.destroy(new Error('reset')), 1, /connection failed/],
+    'cut at its limit': [call => call.send(ended('{"1":fal', { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } })), 0,
+      /^the call ended incomplete: it reached the 16000 output tokens of limits\.outputTokens$/],
+    'a whole answer in a call that was cut': [call => call.send(ended('{"1":false,"2":true,"4":true}', { status: 'incomplete' })), 0, /ended incomplete$/],
+    'broken JSON': [call => call.send(ended('{"1":false,"2":true')), 0, /not JSON/],
+    'words around it': [call => call.send(ended('Lines: {"1":false,"2":true,"4":true}')), 0, /not JSON/],
+    'a line decided twice': [call => call.send(ended('{"1":false,"2":true,"2":false,"4":true}')), 0, /not JSON/],
+    'a line left out': [numbered({ 1: false, 2: true }), 0, /not a true or a false/],
+    'a line that may not be named': [numbered({ 1: false, 2: true, 3: true, 4: true }), 0, /not a true or a false/],
+    'another line in its place': [numbered({ 1: false, 2: true, 3: true }), 0, /not a true or a false/],
+    'a line that is not there': [numbered({ 0: true, 1: false, 2: true, 4: true }), 0, /not a true or a false/],
+    'a word for true': [numbered({ 1: false, 2: 'true', 4: true }), 0, /not a true or a false/],
+    'a number for true': [numbered({ 1: 0, 2: 1, 4: 1 }), 0, /not a true or a false/],
+    'an answer beside it': [numbered({ 1: false, 2: true, 4: true, answer: 'no' }), 0, /not a true or a false/],
+    'names': [numbered({ decoy: false, 'red-mark': true, days: true }), 0, /not a true or a false/],
+    'a list': [numbered([false, true, true]), 0, /not a true or a false/],
+    'null': [numbered(null), 0, /not a true or a false/],
+  };
+  for (const [name, [scripted, failedCalls, opening]] of Object.entries(openings)) {
+    calls.length = 0;
+    answer = scripted;
+    const { status, last } = await pointAt();
+    assert.deepEqual([status, last.named, last.notNamed, last.calls, last.failedCalls, calls.length], [200, null, null, 1, failedCalls, 1], name);
+    assert.match(last.opening, opening, name);
+  }
+});
+
+test('evidence: what point cannot ask is refused by name before any call', async () => {
+  const framed = more => ({ frame: { ...shelf, ...more } });
+  const battery = more => framed({ battery: { ...shelf.battery, ...more } });
+  const { reasoning, ...unthought } = shelf.battery;
+  const refused = [
+    [framed({ anchors: ['red-mark'] }), 'evidence_frame', /"anchors"/],
+    [framed({ observe: {} }), 'evidence_frame', /"observe"/],
+    [{ frame: null }, 'evidence_frame', /JSON object/],
+    [framed({ body: { spans: [] } }), 'evidence_frame', /one line or more/],
+    [framed({ body: { spans: [shelf.body.spans[0], shelf.body.spans[0]] } }), 'evidence_frame', /share an id/],
+    [framed({ inputs: [...shelf.inputs, { id: 'q', text: 'And the globe?' }] }), 'evidence_unsupported', /several questions/],
+    [framed({ battery: undefined }), 'evidence_frame', /battery\.kind/],
+    [framed({ battery: unthought }), 'evidence_frame', /battery\.reasoning is named under point/],
+    [battery({ reasoning: null }), 'evidence_frame', /battery\.reasoning is named under point/],
+    [battery({ reasoning: 'deep' }), 'evidence_frame', /battery\.reasoning is one of/],
+    [battery({ output: { schema: {}, label: '/lines' } }), 'evidence_unsupported', /battery\.output/],
+    [battery({ tools: [] }), 'evidence_unsupported', /battery\.tools/],
+    [{ point: null }, 'evidence_request', /kinds and instruction/],
+    [{ point: { anchors: [] } }, 'evidence_request', /kinds and instruction/],
+    [{ point: { kinds: ['rule', 'law'] } }, 'evidence_request', /"law", a kind no line has/],
+    [{ point: { kinds: [] } }, 'evidence_request', /point\.kinds lists/],
+    [{ point: { kinds: ['rule', 'rule'] } }, 'evidence_request', /point\.kinds lists/],
+    [{ point: { kinds: 'rule' } }, 'evidence_request', /point\.kinds lists/],
+    [{ point: { kinds: null } }, 'evidence_request', /point\.kinds lists/],
+    [{ point: { instruction: ' \n' } }, 'evidence_request', /point\.instruction/],
+    [{ point: { instruction: null } }, 'evidence_request', /point\.instruction/],
+    [{ limits: { inputBytes: 100 } }, 'evidence_limit', /inputBytes allows 100/],
+    [{ anchors: ['red-mark'] }, 'evidence_request', /nothing else/],
+    [{ mode: 'judge' }, 'evidence_request', /under the mode point/],
+  ];
+  for (const [more, code, message] of refused) {
+    const { status, last } = await pointAt(more);
+    assert.deepEqual([status, last.error.code], [400, code], JSON.stringify([more, last]));
+    assert.match(last.error.message, message);
+  }
+  assert.equal((await pointAt({}, { 'x-codex-router-prompt-cache': 'none' })).status, 400);
+  assert.equal(calls.length, 0);
+});
+
+test('evidence: point takes a thousand lines that may be named, and any number that may not', async () => {
+  const lines = (count, kind) => Array.from({ length: count }, (_, index) => ({ id: `${kind}-${index}`, kind, text: 'A line.' }));
+  answer = names([1500]);
+  const { last } = await pointAt({ frame: { ...shelf, body: { spans: [...lines(500, 'note'), ...lines(1000, 'rule')] } } });
+  assert.deepEqual([last.named, last.notNamed.length], [['rule-999'], 999]);
+  const { status, last: { error } } = await pointAt({ frame: { ...shelf, body: { spans: lines(1001, 'rule') } } });
+  assert.deepEqual([status, error.code, error.limit, error.needed], [400, 'evidence_limit', 'lines', 1001]);
+  assert.equal(calls.length, 1);
+});
+
+test('evidence: an answer for a thousand lines is read whole, however many pieces it comes in', async () => {
+  const spans = Array.from({ length: 1000 }, (_, index) => ({ id: `rule-${index}`, text: 'A line.' }));
+  let streamed;
+  answer = call => {
+    const text = JSON.stringify(Object.fromEntries(call.body.text.format.schema.required.map(number => [number, number === '7'])));
+    // About a token each, in events as large as OpenAI's.
+    const pieces = text.match(/[^]{1,3}/g).map(delta => ({ type: 'response.output_text.delta', delta, item_id: 'm'.repeat(200) }));
+    streamed = sse(pieces).length;
+    call.send([...pieces, ended(text)[1]]);
+  };
+  const { last } = await pointAt({ frame: { ...shelf, body: { spans } }, point: {} });
+  assert.ok(streamed > 1_000_000);
+  assert.deepEqual([last.named, last.notNamed?.length, last.opening], [['rule-6'], 999, undefined]);
+});
+
+test('evidence: pointing\'s one call has the whole time of its request, and says when that ends', async t => {
+  answer = () => {};
+  const late = await pointAt({ limits: { seconds: 1 } });
+  assert.deepEqual([late.last.error.code, late.last.error.limit, 'named' in late.last], ['evidence_limit', 'seconds', false]);
+  assert.ok(calls[0].request.destroyed);
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const { response } = await post({ mode: 'point', frame: shelf });
+  let text = '';
+  response.on('data', chunk => { text += chunk; });
+  const over = once(response, 'end');
+  for (let turn = 0; calls.length < 2; turn += 1) {
+    assert.ok(turn < 20_000, 'it was never asked');
+    await new Promise(setImmediate);
+  }
+  t.mock.timers.tick(599_000);
+  names([2])(calls[1]);
+  await over;
+  assert.deepEqual(JSON.parse(text).named, ['red-mark']);
+});
+
+test('evidence: point asks Claude and OpenRouter\'s models too', async () => {
+  answer = call => call.send(claudeEvents('{"1":false,"2":true,"4":false}'));
+  const claude = await pointAt({ frame: { ...shelf, battery: { kind: 'unified', model: 'anthropic/claude-sonnet-5-6', reasoning: 'low' } } });
+  assert.deepEqual([claude.last.named, claude.last.cost, claude.last.conditions.route], [['red-mark'], null, 'anthropic']);
+  assert.deepEqual(calls[0].body.output_config.format.schema.required, ['1', '2', '4']);
+  answer = call => call.send(ended('{"1":false,"2":true,"4":false}', { usage: { ...usage, cost: 0.001 } }));
+  const battery = { kind: 'unified', model: 'deepseek/deepseek-v4.1-flash-1017', reasoning: 'high', endpoints: ['deepinfra/fp8'] };
+  const deepseek = await pointAt({ frame: { ...shelf, battery } });
+  assert.deepEqual([deepseek.last.named, deepseek.last.cost, deepseek.last.conditions.endpoint], [['red-mark'], 0.001, 'deepinfra/fp8']);
+  assert.match(calls[1].body.input.at(-1).content[0].text, /"required":\["1","2","4"\]/);
+});
+
+test('evidence: a refusal or a limit ends pointing by its name, and the log holds no line of it', async () => {
+  answer = names([2]);
+  await pointAt();
+  answer = call => call.refuse(401, { error: { code: 'invalid_api_key', message: 'The atlas has a red mark.' } });
+  const refused = await pointAt();
+  assert.deepEqual([refused.last.mode, refused.last.error.code, refused.last.error.reason, 'named' in refused.last], ['point', 'evidence_refused', 'invalid_api_key', false]);
+  assert.equal(refused.last.instruction, pointingInstruction);
+  answer = call => call.send(ended('{"1":false,"2":true,"4":false}', { usage: { output_tokens: 16_001 } }));
+  const spent = await pointAt();
+  assert.deepEqual([spent.last.error.code, spent.last.error.limit, 'named' in spent.last], ['evidence_limit', 'outputTokens', false]);
+  answer = numbered({ 3: true });
+  await pointAt();
+  const [found, broken, , unread] = logged('evidence.finished');
+  assert.deepEqual([found.mode, found.named, found.calls, found.failedCalls, found.cost, 'verdict' in found], ['point', 1, 1, 0, 0.00012, false]);
+  assert.deepEqual([broken.verdict, broken.reason], ['none', 'invalid_api_key']);
+  assert.equal(unread.named, null);
+  assert.doesNotMatch(logs.join('\n'), /atlas|red-mark|decoy|lent|May the/);
+});
+
+test('evidence: the pointing example in the docs runs, and the page prints the instruction in use', async () => {
+  const page = readFileSync(new URL('../docs/evidence-format.md', import.meta.url), 'utf8');
+  const [, request, reply] = [...page.matchAll(/```json\n([^]*?)```/g)].map(([, json]) => json);
+  answer = names([1, 2]);
+  const { status, last } = await ask(request);
+  assert.equal(status, 200, JSON.stringify(last));
+  for (const [name, value] of Object.entries(JSON.parse(reply))) assert.deepEqual(last[name], value, name);
+  const [own, again] = [...page.matchAll(/^> (.*)$/gm)].map(([, quoted]) => quoted);
+  assert.equal(own, pointingInstruction);
+  // The page's other instruction is one a program may send, for one line of its own.
+  const [{ text }] = JSON.parse(request).frame.body.spans;
+  const { last: leaning } = await ask({ ...JSON.parse(request), frame: { ...JSON.parse(request).frame, inputs: [{ id: 'q', text }] }, point: { instruction: again } });
+  assert.deepEqual([leaning.instruction, calls.at(-1).body.instructions, leaning.named], [again, again, ['receipt', 'days']]);
 });

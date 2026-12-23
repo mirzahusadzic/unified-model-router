@@ -69,7 +69,7 @@ if (!health || !['ok', 'openai', 'openrouter', 'clientAuth'].every(key => health
     || capabilities.thinkingOff?.effort !== 'none'
     || !includesAll(capabilities.thinkingOff?.models, ['anthropic/claude-sonnet-5-5'])
     || !includesAll(capabilities.trainingDeclarations, ['declared-training', 'endpoint', 'provider-terms', 'unknown'])
-    || !includesAll(capabilities.evidenceModes, ['check', 'judge', 'records'])
+    || !includesAll(capabilities.evidenceModes, ['check', 'judge', 'records', 'point'])
     || capabilities.modelTraining !== 'training-v1' || health.revision !== revision) {
   throw new Error('Router health, required capabilities or installed source revision do not match; update and restart the router');
 }
