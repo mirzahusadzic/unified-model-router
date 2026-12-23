@@ -334,6 +334,31 @@ test('evidence: tests share eight calls, an earlier one first, and a program is 
   assert.equal(logged('evidence.finished')[0].frameSha256, planTrials(readFrame(frame)).hash);
 });
 
+test('evidence: while eight calls are out, a new test costs no walk through those that wait', async t => {
+  const held = [];
+  const { [Symbol.iterator]: iterate } = Array.prototype;
+  t.after(() => {
+    Array.prototype[Symbol.iterator] = iterate;
+    server.closeAllConnections();
+  });
+  answer = call => held.push(call);
+  const replies = Array.from({ length: 8 }, () => pointAt());
+  await until(() => held.length === 8);
+  let walked = 0;
+  Array.prototype[Symbol.iterator] = function count() {
+    if (typeof this[0]?.next === 'function') walked += this.length;
+    return Reflect.apply(iterate, this, []);
+  };
+  const waiting = Array.from({ length: 12 }, () => pointAt());
+  const { headers } = await post({ mode: 'point', frame: shelf });
+  Array.prototype[Symbol.iterator] = iterate;
+  answer = names([2]);
+  for (const call of held) answer(call);
+  assert.deepEqual((await Promise.all([...replies, ...waiting])).map(({ last }) => last.named), Array.from({ length: 20 }, () => ['red-mark']));
+  assert.ok(Number(headers['x-codex-router-evidence-ahead']) >= 8);
+  assert.equal(walked, 0);
+});
+
 test('evidence: a program that hangs up stops the calls, and its test leaves the queue', async () => {
   answer = () => {};
   const { request, response } = await post({ mode: 'judge', frame });
@@ -883,14 +908,26 @@ test('evidence: what point cannot ask is refused by name before any call', async
   assert.equal(calls.length, 0);
 });
 
-test('evidence: point takes a thousand lines that may be named, and any number that may not', async () => {
+test('evidence: point takes a thousand lines that may be named, and any number that may not', async t => {
   const lines = (count, kind) => Array.from({ length: count }, (_, index) => ({ id: `${kind}-${index}`, kind, text: 'A line.' }));
   answer = names([1500]);
   const { last } = await pointAt({ frame: { ...shelf, body: { spans: [...lines(500, 'note'), ...lines(1000, 'rule')] } } });
   assert.deepEqual([last.named, last.notNamed.length], [['rule-999'], 999]);
+  // Every line named is the most there is to sort into two lists.
+  const { includes } = Array.prototype;
+  let steps = 0;
+  t.after(() => { Array.prototype.includes = includes; });
+  Array.prototype.includes = function count(...args) {
+    if (this.length === 1000) steps += this.length;
+    return Reflect.apply(includes, this, args);
+  };
+  answer = call => numbered(Object.fromEntries(call.body.text.format.schema.required.map(number => [number, true])))(call);
+  const { last: whole } = await pointAt({ frame: { ...shelf, body: { spans: lines(1000, 'rule') } } });
+  Array.prototype.includes = includes;
+  assert.deepEqual([whole.named.length, whole.notNamed, steps], [1000, [], 0]);
   const { status, last: { error } } = await pointAt({ frame: { ...shelf, body: { spans: lines(1001, 'rule') } } });
   assert.deepEqual([status, error.code, error.limit, error.needed], [400, 'evidence_limit', 'lines', 1001]);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
 });
 
 test('evidence: an answer for a thousand lines is read whole, however many pieces it comes in', async () => {

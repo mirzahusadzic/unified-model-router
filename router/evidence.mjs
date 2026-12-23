@@ -427,6 +427,7 @@ const queue = [];
 let out = 0;
 
 function fillQueue() {
+  if (out >= callsAtOnce) return;
   for (const test of [...queue]) {
     for (let call = out < callsAtOnce && test.next(); call; call = out < callsAtOnce && test.next()) {
       out += 1;
@@ -534,7 +535,8 @@ function tallied({ records, costs }, { conditions }) {
 function concludePointing({ mode, pointable, calls, about }, outcome) {
   const { spent, failedCalls, conditions } = tallied(outcome, about);
   const [{ observation: names, opening }] = outcome.records;
-  const lists = names ? { named: names, notNamed: pointable.filter(id => !names.includes(id)) }
+  const chosen = new Set(names);
+  const lists = names ? { named: names, notNamed: pointable.filter(id => !chosen.has(id)) }
     : { named: null, notNamed: null, opening };
   return { answer: { mode, ...lists, calls, failedCalls, ...spent, ...about, conditions },
     summary: { named: lists.named?.length ?? null, failedCalls, ...spent } };
