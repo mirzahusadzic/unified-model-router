@@ -8,6 +8,7 @@ How a program writes a test for `POST /v1/evidence`: what is asked, what is chan
 - [The trials](#the-trials): what is changed, and what each change has to show
 - [How the answers are read](#how-the-answers-are-read): the rules, in their order
 - [When several rules decide](#when-several-rules-decide): one frame for each rule, and what the program does with the answers
+- [Word a question that holds](#word-a-question-that-holds): why an answer wavers, and what to do about it
 - [Which models answer](#which-models-answer): the three routes, and the level of thinking
 - [If you come from Gadfly](#if-you-come-from-gadfly): what the gate takes of its frames, and what it refuses
 
@@ -261,6 +262,84 @@ One test shows that one answer rests on its anchors. An answer such as "the refu
 | Anything else, such as a rule whose answer was held  | Still open    |
 
 A rule that nobody asked about is missing from this table without a trace. [Pointing](evidence.md#pointing) helps to find the rules, and says why the program still looks through the rest.
+
+---
+
+### Word a question that holds
+
+A test holds an answer that changes from call to call, so the wording decides how much is ever released. This advice comes from one board game, read by `openrouter/openai/gpt-6-luna` without thinking. Another model or another text may need something else.
+
+- **Ask about one rule, and have the reason written before the label.** As first answers, before any test, 18 of 22 moves were then right and none wrong. One question for all the rules brought 13 to 15 right and 4 wrong. Neither change was enough alone.
+- **Put every fact in a line, and none in the question.** A trial can cut a line, but never the question. A fact that the question repeats is still there after the bypass, so the answer can stay, and is then held.
+- **Say what to answer when something is missing.** Have the model look first whether the rule and the facts are among the lines, and answer `unclear` if not.
+- **Cut every fact in the bypass,** and always send along the lines that explain the words. These two and the two above were tried at once: the questions that passed the baseline, the ablation and the bypass rose from 31 to 60 of 67.
+- **Count in your program.** Told which square a move leads to, the model was right in 115 of 120 calls. Told only the number rolled, in 55 of 120. So work out a date, a sum or a distance in code, and add the result as a line.
+- **Let a rule say when it does not apply.** One rule was rewritten to say first what its term means, and last which case it does not cover. Its right first answers rose from 55 to 67 of 72. Whether that also releases more was not measured.
+- **Ask only about lines that can decide.** A line that only explains a word forbids nothing, whatever the facts are, so the answer can stay when they are cut. Send such a line along as evidence, and never make it an anchor. This rests on five questions, asked with thinking at `low`; all were held.
+
+A rule in other words is other evidence. Make sure that it still means the same before you act on an answer about it.
+
+These keys take the place of the same ones in the [first example](#send-a-test), and ask about the gift card in this way. It shows the form; no model was measured on it:
+
+```json
+{
+  "body": {
+    "spans": [
+      { "id": "receipt", "kind": "rule", "text": "A refund needs the receipt." },
+      { "id": "days", "kind": "rule", "text": "A refund is asked for within 30 days." },
+      {
+        "id": "gift",
+        "kind": "rule",
+        "text": "A gift card is a card that holds money to spend in the shop. A gift card is never refunded. Goods that were paid for with a gift card are not a gift card."
+      },
+      {
+        "id": "request",
+        "kind": "request",
+        "text": "The customer bought a lamp on 3 March and paid with a gift card. The customer has the receipt."
+      },
+      { "id": "counted", "kind": "request", "text": "Counted out: the request came 19 days after the purchase." }
+    ]
+  },
+  "anchors": ["gift"],
+  "inputs": [{ "id": "q", "text": "Look only at the rule on gift cards. Does it forbid this refund?" }],
+  "observe": {
+    "labels": ["forbids", "does not forbid", "unclear"],
+    "instruction": "Use only the lines given. The question names one rule. Look first whether that rule is among the lines, and whether a request is: if either is missing, answer unclear. Then judge that rule alone; whether another rule forbids the refund does not matter here. Answer forbids if the rule forbids this refund, does not forbid if it does not. Under because, go through what the rule asks, one condition at a time."
+  },
+  "interventions": {
+    "repeat": true,
+    "ablation": true,
+    "sham": { "draws": 2 },
+    "presentation": { "customer": "buyer" },
+    "bypass": ["request", "counted"]
+  },
+  "allowed": { "ablation": ["unclear"], "bypass": ["unclear"] },
+  "battery": {
+    "kind": "unified",
+    "model": "openrouter/openai/gpt-6-luna",
+    "reasoning": "none",
+    "output": {
+      "label": "/label",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "because": { "type": "string" },
+          "label": { "type": "string", "enum": ["forbids", "does not forbid", "unclear"] }
+        },
+        "required": ["because", "label"],
+        "additionalProperties": false
+      }
+    }
+  }
+}
+```
+
+- **The reason** has a field of its own, `because`, whose name [sorts before](#the-frame) `label`. `judge` does not hand it over; `records` shows it under `raw`.
+- **The counted line** is for the question on the 30 days, since every question of a program can send the same lines.
+
+**What did not help.** Every rule was put into cleaner words with the same meaning, all at once, and the facts were told more fully. 57 of 68 questions were released before and 57 after. What helped was to read the wrong answers on one rule, and to mend what the model had misread.
+
+**What is still held.** Over five runs of two games, questions on the four simplest rules were released in 195 of 199 tests. Those on a rule with three conditions were released in 27 of 48, worded the same way. Expect such a question to stay open, and have a person ready for it.
 
 ---
 

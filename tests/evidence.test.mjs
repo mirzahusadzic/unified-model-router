@@ -302,6 +302,24 @@ test('evidence: the example of one rule among several in the docs moves only whe
   }
 });
 
+test('evidence: the example of a question that holds in the docs is a test that can release its answer', async () => {
+  const page = readFileSync(new URL('../docs/evidence-format.md', import.meta.url), 'utf8');
+  const [whole, , , , worded] = [...page.matchAll(/```json\n([^]*?)```/g)].map(([, json]) => JSON.parse(json));
+  const asked = { ...whole.frame, ...worded };
+  const { last: checked } = await ask({ mode: 'check', frame: asked });
+  assert.deepEqual([checked.releasable, checked.warnings, checked.calls], [true, [], 35], JSON.stringify(checked));
+  answer = call => {
+    const text = JSON.stringify(call.body.input);
+    const label = text.includes('never refunded') && text.includes('bought a lamp') ? 'does not forbid' : 'unclear';
+    call.send(ended(JSON.stringify({ because: 'It says so.', label })));
+  };
+  const { last } = await ask({ mode: 'judge', frame: asked });
+  assert.deepEqual([last.verdict, last.answer], ['released', 'does not forbid']);
+  // The reason comes before the label, as the page says.
+  const { properties } = calls.at(-1).body.text.format.schema;
+  assert.deepEqual(Object.keys(properties), ['because', 'label']);
+});
+
 test('evidence: the API page names every code, and every key of every reply', async () => {
   const page = readFileSync(new URL('../docs/api.md', import.meta.url), 'utf8');
   const source =
