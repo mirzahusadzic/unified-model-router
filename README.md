@@ -148,24 +148,24 @@ node install.mjs --verify
 
 #### Keys
 
-| Key | Serves |
-| --- | --- |
+| Key                   | Serves                                                                                                                                                            |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | OpenRouter (required) | DeepSeek, Ultra Spark, Muse, and other OpenRouter models; Claude without an Anthropic key, or as its fallback; web search for models on OpenRouter and for Claude |
-| Anthropic (optional) | Claude on Anthropic's API first; a thread keeps the route it started on ([which key when](docs/routing.md#claudes-two-routes)) |
-| OpenAI API (optional) | OpenAI's models on OpenAI's API for programs other than Codex, which stays on OpenRouter |
-| ChatGPT login | Native OpenAI models |
+| Anthropic (optional)  | Claude on Anthropic's API first; a thread keeps the route it started on ([which key when](docs/routing.md#claudes-two-routes))                                    |
+| OpenAI API (optional) | OpenAI's models on OpenAI's API for programs other than Codex, which stays on OpenRouter                                                                          |
+| ChatGPT login         | Native OpenAI models                                                                                                                                              |
 
 To add the Anthropic key, create one at [platform.claude.com](https://platform.claude.com/), put `ANTHROPIC_API_KEY=<the key>` in `~/.codex/unified-router/openrouter.env`, and rerun `node install.mjs`, which keeps it. An OpenAI API key goes in the same way, as `OPENAI_API_KEY`. Despite its name, the file holds every provider's key, and the router sends each key only to its own provider.
 
 `install.mjs` runs the installer for your platform from [`platform/`](platform/README.md). Common variations:
 
-| To | Run |
-| --- | --- |
-| Replace the stored OpenRouter key; it asks for the new one | `node install.mjs --change-api-key` |
-| Read the key from a file instead of asking | `node install.mjs --api-key-file ~/openrouter.key` |
-| Hide native OpenAI models from `/model` | `CODEX_ROUTER_NATIVE_MODELS=hide node install.mjs` |
-| Keep Codex analytics on | `CODEX_ROUTER_DISABLE_ANALYTICS=0 node install.mjs` |
-| Let shell commands reach the network without asking | `CODEX_ROUTER_SANDBOX_NETWORK=1 node install.mjs` |
+| To                                                         | Run                                                 |
+| ---------------------------------------------------------- | --------------------------------------------------- |
+| Replace the stored OpenRouter key; it asks for the new one | `node install.mjs --change-api-key`                 |
+| Read the key from a file instead of asking                 | `node install.mjs --api-key-file ~/openrouter.key`  |
+| Hide native OpenAI models from `/model`                    | `CODEX_ROUTER_NATIVE_MODELS=hide node install.mjs`  |
+| Keep Codex analytics on                                    | `CODEX_ROUTER_DISABLE_ANALYTICS=0 node install.mjs` |
+| Let shell commands reach the network without asking        | `CODEX_ROUTER_SANDBOX_NETWORK=1 node install.mjs`   |
 
 On an existing Codex configuration, the installer asks before merging into it and backs it up first. By default, it also hides native OpenAI models when Codex's login shows no active ChatGPT plan, turns off Codex analytics, ChatGPT connector tools, and the guardian that sends transcripts to OpenAI for review, and allows 10 parallel agents. `node install.mjs --help` summarizes the options; [Installer settings](docs/setup.md#installer-settings) explains each one with its default.
 
@@ -195,22 +195,22 @@ codex -m anthropic/claude-opus-5-6
 codex -m anthropic/claude-sonnet-5-6
 ```
 
-| Model | Best for |
-| --- | --- |
-| **DeepSeek V4.1 Flash 1017** (default) | Everyday agentic coding with a long context. [Details](docs/setup.md#deepseek-context-window) |
-| **DeepSeek V4.1 Flash 1214** | DeepSeek's newer Flash release, beside the default 1017. [Details](docs/setup.md#deepseek-v41-flash-1214) |
-| **DeepSeek · Ultra Spark** | Strong for code audits, deep reviews, and changes across many files. No endpoint in its session trains on inputs, so it fits private code. [Details](docs/setup.md#ultra-spark-mode) |
-| **DeepSeek · Ultra Spark Ember** | The same with Muse Ember 1.1 workers, for lighter chores at a lower price; no endpoint in its session trains on inputs either. [Details](docs/setup.md#ultra-spark-ember) |
-| **DeepSeek 1214 · Ultra Spark, Ultra Spark Ember** | Both Ultra Spark modes with DeepSeek V4.1 Flash 1214 as the lead. [Details](docs/setup.md#ultra-spark-with-deepseek-1214) |
-| **Muse Spark 1.3** | Muse on private code: its endpoint does not train on inputs, at a higher price. [Details](docs/setup.md#muse-spark-13) |
-| **Muse Ember 1.1** | Fast, inexpensive coding subtasks and agent chores, on an endpoint that does not train on inputs. [Details](docs/setup.md#muse-ember-11) |
-| **GPT-6.2 Sol (OpenRouter)** | Strong for text comprehension and rewriting at `xhigh`. Runs on OpenRouter credit, without a ChatGPT plan; the native model keeps its own name. [Details](docs/setup.md#gpt-62-sol) |
-| **GPT-6.3 Astra (OpenRouter)** | OpenAI's flagship, for the hardest work, such as agentic coding. Runs on OpenRouter credit, without a ChatGPT plan; the native model keeps its own name. [Details](docs/setup.md#gpt-63-astra) |
-| **GPT-6.1 Terra (OpenRouter)** | Everyday coding and writing, and reading screenshots; `none` turns its reasoning off. Runs on OpenRouter credit, without a ChatGPT plan. [Details](docs/setup.md#gpt-61-terra) |
-| **GPT-6 Luna (OpenRouter)** | Fast, inexpensive reading, such as short answers to a strict schema; `none` turns its reasoning off. Runs on OpenRouter credit, without a ChatGPT plan. [Details](docs/setup.md#gpt-6-luna) |
+| Model                                                      | Best for                                                                                                                                                                                                                                                                                            |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **DeepSeek V4.1 Flash 1017** (default)                     | Everyday agentic coding with a long context. [Details](docs/setup.md#deepseek-context-window)                                                                                                                                                                                                       |
+| **DeepSeek V4.1 Flash 1214**                               | DeepSeek's newer Flash release, beside the default 1017. [Details](docs/setup.md#deepseek-v41-flash-1214)                                                                                                                                                                                           |
+| **DeepSeek · Ultra Spark**                                 | Strong for code audits, deep reviews, and changes across many files. No endpoint in its session trains on inputs, so it fits private code. [Details](docs/setup.md#ultra-spark-mode)                                                                                                                |
+| **DeepSeek · Ultra Spark Ember**                           | The same with Muse Ember 1.1 workers, for lighter chores at a lower price; no endpoint in its session trains on inputs either. [Details](docs/setup.md#ultra-spark-ember)                                                                                                                           |
+| **DeepSeek 1214 · Ultra Spark, Ultra Spark Ember**         | Both Ultra Spark modes with DeepSeek V4.1 Flash 1214 as the lead. [Details](docs/setup.md#ultra-spark-with-deepseek-1214)                                                                                                                                                                           |
+| **Muse Spark 1.3**                                         | Muse on private code: its endpoint does not train on inputs, at a higher price. [Details](docs/setup.md#muse-spark-13)                                                                                                                                                                              |
+| **Muse Ember 1.1**                                         | Fast, inexpensive coding subtasks and agent chores, on an endpoint that does not train on inputs. [Details](docs/setup.md#muse-ember-11)                                                                                                                                                            |
+| **GPT-6.2 Sol (OpenRouter)**                               | Strong for text comprehension and rewriting at `xhigh`. Runs on OpenRouter credit, without a ChatGPT plan; the native model keeps its own name. [Details](docs/setup.md#gpt-62-sol)                                                                                                                 |
+| **GPT-6.3 Astra (OpenRouter)**                             | OpenAI's flagship, for the hardest work, such as agentic coding. Runs on OpenRouter credit, without a ChatGPT plan; the native model keeps its own name. [Details](docs/setup.md#gpt-63-astra)                                                                                                      |
+| **GPT-6.1 Terra (OpenRouter)**                             | Everyday coding and writing, and reading screenshots; `none` turns its reasoning off. Runs on OpenRouter credit, without a ChatGPT plan. [Details](docs/setup.md#gpt-61-terra)                                                                                                                      |
+| **GPT-6 Luna (OpenRouter)**                                | Fast, inexpensive reading, such as short answers to a strict schema; `none` turns its reasoning off. Runs on OpenRouter credit, without a ChatGPT plan. [Details](docs/setup.md#gpt-6-luna)                                                                                                         |
 | **Claude Fable 5.2 · Claude Opus 5.6 · Claude Sonnet 5.6** | Hard problems that need Anthropic's models; prompt caching keeps long threads affordable. Runs on Anthropic's API when you add `ANTHROPIC_API_KEY` to the [router settings](docs/setup.md#router-settings), otherwise on OpenRouter. [Details](docs/setup.md#claude-fable-52-opus-56-and-sonnet-56) |
-| **Any `openrouter/<vendor>/<model>`** | Trying another model; [add a catalog entry](docs/setup.md#add-a-model) to list it in `/model`. |
-| **Native OpenAI**, such as `gpt-6.3-astra` | Requires a ChatGPT plan. |
+| **Any `openrouter/<vendor>/<model>`**                      | Trying another model; [add a catalog entry](docs/setup.md#add-a-model) to list it in `/model`.                                                                                                                                                                                                      |
+| **Native OpenAI**, such as `gpt-6.3-astra`                 | Requires a ChatGPT plan.                                                                                                                                                                                                                                                                            |
 
 DeepSeek's own endpoint may train on prompts. After an OpenAI or Claude model, or in an Ultra Spark session, a session's OpenRouter requests go only to endpoints that do not collect data, so your OpenRouter settings must allow one for DeepSeek. A model an operator lists as training-tier never shares a tracked Codex session with them; requests without a session ID are not tracked ([details](docs/routing.md#provider-isolation)).
 

@@ -9,13 +9,13 @@ model traffic. Each suite skips safely when its prerequisites are absent, so
 
 ### Contents
 
-| File | Covers |
-| --- | --- |
-| `codex-capture.mjs` | Shared capture harness, also runnable directly; see `--help` |
-| `codex-capture.test.mjs` | Fresh and resumed request capture, append-only history, provider-switch refusal, baseline comparison, cross-version comparison |
-| `service-lifecycle.mjs` | Scratch install, verify, and ephemeral-router orchestration; `--check` runs it, `--real-smoke` prints release smoke |
-| `service-lifecycle.test.mjs` | Fake-supervisor lookups plus the full scratch lifecycle |
-| `prompt-budget-compat.test.mjs` | Single-model prompt-budget probe for macOS CI with the tested CLI |
+| File                            | Covers                                                                                                                         |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `codex-capture.mjs`             | Shared capture harness, also runnable directly; see `--help`                                                                   |
+| `codex-capture.test.mjs`        | Fresh and resumed request capture, append-only history, provider-switch refusal, baseline comparison, cross-version comparison |
+| `service-lifecycle.mjs`         | Scratch install, verify, and ephemeral-router orchestration; `--check` runs it, `--real-smoke` prints release smoke            |
+| `service-lifecycle.test.mjs`    | Fake-supervisor lookups plus the full scratch lifecycle                                                                        |
+| `prompt-budget-compat.test.mjs` | Single-model prompt-budget probe for macOS CI with the tested CLI                                                              |
 
 ---
 
@@ -29,13 +29,13 @@ node tests/integration/service-lifecycle.mjs --check
 
 Captures, baselines, and version comparisons use environment knobs, all optional:
 
-| Variable | Does |
-| --- | --- |
-| `CODEX_CAPTURE_MODEL`, `CODEX_CAPTURE_PROMPT` | Which model and prompt a capture sends |
-| `CODEX_CAPTURE_OUT` | Directory for normalized captures and diff reports |
-| `CODEX_CAPTURE_BASELINE` | Directory of earlier captures to compare against; differences fail |
-| `CODEX_CAPTURE_VERSIONS` | Two versions to compare, for example `0.177.4,0.179.0`, fetched as public `@openai/codex` packages through npx |
-| `CODEX_CAPTURE_STRICT` | `1` fails a version comparison on any difference; unset only reports it for review |
+| Variable                                      | Does                                                                                                           |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `CODEX_CAPTURE_MODEL`, `CODEX_CAPTURE_PROMPT` | Which model and prompt a capture sends                                                                         |
+| `CODEX_CAPTURE_OUT`                           | Directory for normalized captures and diff reports                                                             |
+| `CODEX_CAPTURE_BASELINE`                      | Directory of earlier captures to compare against; differences fail                                             |
+| `CODEX_CAPTURE_VERSIONS`                      | Two versions to compare, for example `0.177.4,0.179.0`, fetched as public `@openai/codex` packages through npx |
+| `CODEX_CAPTURE_STRICT`                        | `1` fails a version comparison on any difference; unset only reports it for review                             |
 
 The compatibility workflow sets `CODEX_CAPTURE_STRICT=1` for its manual
 multi-version comparison, so request-shape drift fails that job.

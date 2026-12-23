@@ -2,12 +2,12 @@
 
 Run, check, debug, and roll back the router. The router and Codex's app-server daemon are separate processes, and restarting either interrupts its active requests.
 
-| After | Restart |
-| --- | --- |
-| Running the installer | Nothing: it restarts the router and a running Codex daemon, and pins the daemon to the CLI's Codex ([why](setup.md#daemon-updates)) |
-| `--no-service`, `CODEX_ROUTER_RESTART_DAEMON=0`, or a manual configuration change | The Codex daemon: `codex app-server daemon restart` |
-| Changing the router's installed code or service environment by hand | The router; see [Service management](#service-management) |
-| Switching models in a thread on the unified provider | Nothing |
+| After                                                                             | Restart                                                                                                                             |
+| --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Running the installer                                                             | Nothing: it restarts the router and a running Codex daemon, and pins the daemon to the CLI's Codex ([why](setup.md#daemon-updates)) |
+| `--no-service`, `CODEX_ROUTER_RESTART_DAEMON=0`, or a manual configuration change | The Codex daemon: `codex app-server daemon restart`                                                                                 |
+| Changing the router's installed code or service environment by hand               | The router; see [Service management](#service-management)                                                                           |
+| Switching models in a thread on the unified provider                              | Nothing                                                                                                                             |
 
 ---
 
@@ -30,11 +30,11 @@ The verifier does not check upstream keys or model access.
 
 ### Service management
 
-| Platform | Status | Restart | Logs (`info`, `error`) |
-| --- | --- | --- | --- |
-| macOS | `launchctl print "gui/$(id -u)/com.mirza.codex-unified-router"` | `launchctl kickstart -k "gui/$(id -u)/com.mirza.codex-unified-router"` | `~/Library/Logs/codex-unified-router.log`, `~/Library/Logs/codex-unified-router.error.log` |
-| Linux | `systemctl --user status codex-unified-router.service` | `systemctl --user restart codex-unified-router.service` | Both in the user journal: `journalctl --user -u codex-unified-router.service -f` |
-| Windows | None; check the log files | Rerun the installer | `router.log`, `router.error.log` in `%USERPROFILE%\.codex\unified-router` (or `%CODEX_HOME%\unified-router`) |
+| Platform | Status                                                          | Restart                                                                | Logs (`info`, `error`)                                                                                       |
+| -------- | --------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| macOS    | `launchctl print "gui/$(id -u)/com.mirza.codex-unified-router"` | `launchctl kickstart -k "gui/$(id -u)/com.mirza.codex-unified-router"` | `~/Library/Logs/codex-unified-router.log`, `~/Library/Logs/codex-unified-router.error.log`                   |
+| Linux    | `systemctl --user status codex-unified-router.service`          | `systemctl --user restart codex-unified-router.service`                | Both in the user journal: `journalctl --user -u codex-unified-router.service -f`                             |
+| Windows  | None; check the log files                                       | Rerun the installer                                                    | `router.log`, `router.error.log` in `%USERPROFILE%\.codex\unified-router` (or `%CODEX_HOME%\unified-router`) |
 
 - **Linux after logout:** `loginctl enable-linger "$USER"` keeps the user service running, if your system policy allows it.
 - **Windows startup:** the installer puts `Codex Unified Router.vbs` in the current user's Startup folder; it starts a hidden supervisor from `unified-router/start-router.cmd`.
@@ -43,10 +43,10 @@ The verifier does not check upstream keys or model access.
 
 ### Install without automatic startup
 
-| Command | Does |
-| --- | --- |
-| `node install.mjs --no-service` | Writes the configuration and router files, without registering or starting a service |
-| `node install.mjs --verify --no-service` | Checks those files |
+| Command                                  | Does                                                                                 |
+| ---------------------------------------- | ------------------------------------------------------------------------------------ |
+| `node install.mjs --no-service`          | Writes the configuration and router files, without registering or starting a service |
+| `node install.mjs --verify --no-service` | Checks those files                                                                   |
 
 Both still need Codex and an OpenRouter key; pass `--api-key-file` when no terminal is available for the prompt.
 
@@ -56,11 +56,11 @@ Both still need Codex and an OpenRouter key; pass `--api-key-file` when no termi
 
 The router writes one JSON object per line, on every platform. Logs never include request or response bodies, authorization headers, API keys, the router token, cookies, or environment values.
 
-| `CODEX_ROUTER_LOG_LEVEL` | Records |
-| --- | --- |
-| `error` (default) | Errors, on standard error |
-| `info` | Also successful requests and timings, on standard output |
-| `debug` | Accepted, for future diagnostic detail |
+| `CODEX_ROUTER_LOG_LEVEL` | Records                                                  |
+| ------------------------ | -------------------------------------------------------- |
+| `error` (default)        | Errors, on standard error                                |
+| `info`                   | Also successful requests and timings, on standard output |
+| `debug`                  | Accepted, for future diagnostic detail                   |
 
 - **Where to set it:** `unified-router/openrouter.env`, which the installer keeps, or the service environment, which it regenerates.
 - **Correlation:** one request's events share a `requestId`; upstream events add `generationId`, `providerName`, `upstreamRequestId`, and `cloudflareRayId` when the headers are present.
@@ -123,11 +123,11 @@ Each table answers a question with the event and fields to look for, and each ex
 
 ##### Router
 
-| To find out | Look for |
-| --- | --- |
-| Did the router start, with which keys and code? | `router.ready`: listener address, which keys are set, the running source `revision` |
-| Why did the router stop? | `router.shutdown`: the signal |
-| Why did the router fail to start? | `router.listen_failed`: host, port, and `errorCode`, such as `EADDRINUSE` when another process holds the port, or `ERR_SOCKET_BAD_PORT` for an invalid port; the service starts the router again until the port is free |
+| To find out                                     | Look for                                                                                                                                                                                                                |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Did the router start, with which keys and code? | `router.ready`: listener address, which keys are set, the running source `revision`                                                                                                                                     |
+| Why did the router stop?                        | `router.shutdown`: the signal                                                                                                                                                                                           |
+| Why did the router fail to start?               | `router.listen_failed`: host, port, and `errorCode`, such as `EADDRINUSE` when another process holds the port, or `ERR_SOCKET_BAD_PORT` for an invalid port; the service starts the router again until the port is free |
 
 ```sh
 logs | jq -c 'select(.event == "router.ready")
@@ -137,16 +137,16 @@ logs | jq -c 'select(.event == "router.ready")
 
 ##### Requests
 
-| To find out | Look for |
-| --- | --- |
-| What went upstream? | `request.forwarded`: route, model, attempt, payload SHA-256, byte length, input item count, routing policy |
-| Did the router change the request? | `request.forwarded`: `structuredOutputAdapted` (DeepSeek JSON mode), `promptCachingAdded` (Claude's `cache_control`), `effortUpdates` (Claude effort changes placed in the conversation), `untrustedContext` (Codex's untrusted context sent as user messages; see [Routing and compatibility](routing.md#routing-and-compatibility)), `webSearchOverride`, `stateReset` (OpenRouter response state), and `historyRepairs` |
-| Which endpoints and data policy applied? | `request.forwarded`: `providerOrder` and `dataCollection` |
-| What did the caller's headers ask for? | `request.forwarded`: `promptCache`, `requestDataPolicy`, `fallback`, and `routingPolicy`, each `default` when not sent, and `thinkingBudget` |
-| Which tool records were repaired? | `history.repaired`: invalid, duplicate, unanswered, or orphaned tool records, and native tool declarations, before an OpenRouter request |
-| Why was a request for a retired model not forwarded? | `model.retired` (`error` level): the model the caller asked for; Codex received a `[router diagnostic]` naming its replacements |
-| Were numbers in tool arguments rewritten? | `tool_arguments.normalized`: the tool whose whole-number floats became integers |
-| How did the request end, and how long did it take? | `request.finished`: local HTTP status (`error` level when `status >= 400`) and total duration; `request.aborted`: the client disconnected first |
+| To find out                                          | Look for                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| What went upstream?                                  | `request.forwarded`: route, model, attempt, payload SHA-256, byte length, input item count, routing policy                                                                                                                                                                                                                                                                                                                 |
+| Did the router change the request?                   | `request.forwarded`: `structuredOutputAdapted` (DeepSeek JSON mode), `promptCachingAdded` (Claude's `cache_control`), `effortUpdates` (Claude effort changes placed in the conversation), `untrustedContext` (Codex's untrusted context sent as user messages; see [Routing and compatibility](routing.md#routing-and-compatibility)), `webSearchOverride`, `stateReset` (OpenRouter response state), and `historyRepairs` |
+| Which endpoints and data policy applied?             | `request.forwarded`: `providerOrder` and `dataCollection`                                                                                                                                                                                                                                                                                                                                                                  |
+| What did the caller's headers ask for?               | `request.forwarded`: `promptCache`, `requestDataPolicy`, `fallback`, and `routingPolicy`, each `default` when not sent, and `thinkingBudget`                                                                                                                                                                                                                                                                               |
+| Which tool records were repaired?                    | `history.repaired`: invalid, duplicate, unanswered, or orphaned tool records, and native tool declarations, before an OpenRouter request                                                                                                                                                                                                                                                                                   |
+| Why was a request for a retired model not forwarded? | `model.retired` (`error` level): the model the caller asked for; Codex received a `[router diagnostic]` naming its replacements                                                                                                                                                                                                                                                                                            |
+| Were numbers in tool arguments rewritten?            | `tool_arguments.normalized`: the tool whose whole-number floats became integers                                                                                                                                                                                                                                                                                                                                            |
+| How did the request end, and how long did it take?   | `request.finished`: local HTTP status (`error` level when `status >= 400`) and total duration; `request.aborted`: the client disconnected first                                                                                                                                                                                                                                                                            |
 
 ```sh
 logs | jq -c 'select(.event == "request.forwarded")
@@ -156,11 +156,11 @@ logs | jq -c 'select(.event == "request.forwarded")
 
 ##### Upstream
 
-| To find out | Look for |
-| --- | --- |
-| How fast did the upstream answer? | `upstream.response_started`: status and time to headers; `upstream.response_finished`: final status and total duration; both with trace identifiers, at `error` level when `status >= 400` |
+| To find out                                | Look for                                                                                                                                                                                                                                                            |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| How fast did the upstream answer?          | `upstream.response_started`: status and time to headers; `upstream.response_finished`: final status and total duration; both with trace identifiers, at `error` level when `status >= 400`                                                                          |
 | How many tokens, and how many were cached? | `upstream.usage` (`info` level only): the provider's own counts, such as `input_tokens`, `input_tokens_details.cached_tokens`, `cache_write_tokens`, `output_tokens`, and OpenRouter's `cost` in credits; `cached_tokens` over `input_tokens` is the cache hit rate |
-| Did the connection fail? | `upstream.error`: `errorCode` and duration |
+| Did the connection fail?                   | `upstream.error`: `errorCode` and duration                                                                                                                                                                                                                          |
 
 ```sh
 logs | jq -c 'select(.event == "upstream.usage")
@@ -169,13 +169,13 @@ logs | jq -c 'select(.event == "upstream.usage")
 
 ##### Web search
 
-| To find out | Look for |
-| --- | --- |
-| Did a search run, and what did it cost? | `web_search.executed`: result count, failure, duration, and OpenRouter's `cost`; never the query |
-| Did the response continue after the search? | `web_search.continuation`: its status; `web_search.continuation_failed`: it broke off, or answered nothing (`NO_ANSWER`), and Codex received a `[router diagnostic]` |
-| Did a step reach the search limit? | `web_search.limit_reached`: a step asked for more than eight, and `notRun` calls got the limit notice instead; `web_search.limit_ended`: it asked again with no other call pending, and Codex received a `[router diagnostic]` |
-| Why did the stream stop being rewritten? | `web_search.stream_passthrough`: an oversized event switched it to plain pass-through |
-| Were saved results lost? | `web_search.persist_failed`: not saved; `web_search.load_failed`: not read at startup, so earlier searches show as no longer available |
+| To find out                                 | Look for                                                                                                                                                                                                                       |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Did a search run, and what did it cost?     | `web_search.executed`: result count, failure, duration, and OpenRouter's `cost`; never the query                                                                                                                               |
+| Did the response continue after the search? | `web_search.continuation`: its status; `web_search.continuation_failed`: it broke off, or answered nothing (`NO_ANSWER`), and Codex received a `[router diagnostic]`                                                           |
+| Did a step reach the search limit?          | `web_search.limit_reached`: a step asked for more than eight, and `notRun` calls got the limit notice instead; `web_search.limit_ended`: it asked again with no other call pending, and Codex received a `[router diagnostic]` |
+| Why did the stream stop being rewritten?    | `web_search.stream_passthrough`: an oversized event switched it to plain pass-through                                                                                                                                          |
+| Were saved results lost?                    | `web_search.persist_failed`: not saved; `web_search.load_failed`: not read at startup, so earlier searches show as no longer available                                                                                         |
 
 ```sh
 logs | jq -c 'select(.event == "web_search.executed")
@@ -184,12 +184,12 @@ logs | jq -c 'select(.event == "web_search.executed")
 
 ##### OpenRouter
 
-| To find out | Look for |
-| --- | --- |
-| Why was a step rejected? | `openrouter.request_rejected`: a pre-stream 400 or 413 from OpenRouter or Anthropic's API (`provider`), with payload hash, input count, generation and request identifiers, `contextOverflow`, and the response body's hash, never the body |
-| What did the retry send? | `openrouter.recovery_attempt`: payload hash, compaction strategy, counts of retained, dropped, and dropped encrypted-reasoning items, and `omissionNotice` |
+| To find out                                          | Look for                                                                                                                                                                                                                                                                                             |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Why was a step rejected?                             | `openrouter.request_rejected`: a pre-stream 400 or 413 from OpenRouter or Anthropic's API (`provider`), with payload hash, input count, generation and request identifiers, `contextOverflow`, and the response body's hash, never the body                                                          |
+| What did the retry send?                             | `openrouter.recovery_attempt`: payload hash, compaction strategy, counts of retained, dropped, and dropped encrypted-reasoning items, and `omissionNotice`                                                                                                                                           |
 | Why did Codex get a diagnostic instead of an answer? | `openrouter.fallback_completion`: the retry failed too; `openrouter.refused`: HTTP 401, 402, 403, or 404, with `dataPolicy` true when the request carried the deny and no endpoint that does not collect data was available, and `modelBlocked` true when your OpenRouter guardrails block the model |
-| Why is a captured body missing? | `openrouter.rejection_capture_failed`: it could not be written; `openrouter.rejection_capture_refused`: its Windows location is not the private router directory |
+| Why is a captured body missing?                      | `openrouter.rejection_capture_failed`: it could not be written; `openrouter.rejection_capture_refused`: its Windows location is not the private router directory                                                                                                                                     |
 
 ```sh
 logs | jq -c 'select(.event // "" | startswith("openrouter."))'
@@ -197,12 +197,12 @@ logs | jq -c 'select(.event // "" | startswith("openrouter."))'
 
 ##### Anthropic
 
-| To find out | Look for |
-| --- | --- |
+| To find out                         | Look for                                                                                                                                                                                                                                                                                                                          |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Did Claude fall back to OpenRouter? | `anthropic.refused`: `reason` (`billing` for spent credits or your spend limit, `enforced_spend_limit_reached`, or another error type), `fallback`, and `continuation` for the step after a web search; Claude requests then use OpenRouter for an hour, all of them when `held` is `account`, or that model's when it is `model` |
-| Why did Claude stop? | `anthropic.stop`: `stopReason`, and a refusal's `category`; `anthropic.stream_error`: an error in the middle of the stream, and the failure code Codex received |
-| Was earlier thinking dropped? | `anthropic.thinking_dropped`: block count and reasons, such as compaction or a model switch |
-| Is the key a sign-in token? | `anthropic.sign_in_token_ignored`: the router does not use it |
+| Why did Claude stop?                | `anthropic.stop`: `stopReason`, and a refusal's `category`; `anthropic.stream_error`: an error in the middle of the stream, and the failure code Codex received                                                                                                                                                                   |
+| Was earlier thinking dropped?       | `anthropic.thinking_dropped`: block count and reasons, such as compaction or a model switch                                                                                                                                                                                                                                       |
+| Is the key a sign-in token?         | `anthropic.sign_in_token_ignored`: the router does not use it                                                                                                                                                                                                                                                                     |
 
 ```sh
 logs | jq -c 'select(.event == "anthropic.refused")
@@ -211,28 +211,28 @@ logs | jq -c 'select(.event == "anthropic.refused")
 
 ##### OpenAI's API
 
-| To find out | Look for |
-| --- | --- |
+| To find out                                    | Look for                                                                                                                                                                                                                                                                     |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Did an OpenAI request fall back to OpenRouter? | `openai.refused`: `reason` (`insufficient_quota` for spent credits, `invalid_api_key`, or another error code), and `fallback`; requests that may take OpenAI's API then use OpenRouter for an hour, all of them when `held` is `account`, or that model's when it is `model` |
-| Which route did a request take? | `request.forwarded`: `provider` is `openai-api` on OpenAI's API, `openrouter` on OpenRouter |
-| Why has a response from OpenAI's API no cost? | `openai.prices_unavailable`: OpenRouter's price list could not be read, and `held` says whether earlier prices stay in use; another service tier or a hosted tool other than web search also leaves the cost out |
+| Which route did a request take?                | `request.forwarded`: `provider` is `openai-api` on OpenAI's API, `openrouter` on OpenRouter                                                                                                                                                                                  |
+| Why has a response from OpenAI's API no cost?  | `openai.prices_unavailable`: OpenRouter's price list could not be read, and `held` says whether earlier prices stay in use; another service tier or a hosted tool other than web search also leaves the cost out                                                             |
 
 ##### Evidence gate
 
-| To find out | Look for |
-| --- | --- |
-| How did a test end? | `evidence.finished`: `mode`, `verdict` (`released`, `held`, or `none` when it broke off), `reason`, `calls`, `skippedCalls`, `failedCalls`, `usage`, `cost`, and duration; never the evidence, the labels or an answer. Under `point`, `named` counts the lines in place of a verdict, and is `null` when no list came |
-| Why did a call bring no answer? | `evidence.call_refused`: the HTTP status, the trial, and the provider's request ID |
-| Why did a test not begin? | `request.finished` with `path` `/v1/evidence` and its status; the reply names the cause. `evidence.failed` is a fault of the router |
+| To find out                     | Look for                                                                                                                                                                                                                                                                                                               |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| How did a test end?             | `evidence.finished`: `mode`, `verdict` (`released`, `held`, or `none` when it broke off), `reason`, `calls`, `skippedCalls`, `failedCalls`, `usage`, `cost`, and duration; never the evidence, the labels or an answer. Under `point`, `named` counts the lines in place of a verdict, and is `null` when no list came |
+| Why did a call bring no answer? | `evidence.call_refused`: the HTTP status, the trial, and the provider's request ID                                                                                                                                                                                                                                     |
+| Why did a test not begin?       | `request.finished` with `path` `/v1/evidence` and its status; the reply names the cause. `evidence.failed` is a fault of the router                                                                                                                                                                                    |
 
 ##### Sessions
 
-| To find out | Look for |
-| --- | --- |
+| To find out                              | Look for                                                                                                                                                                                                                                                                                                                                                |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Why was a request refused with HTTP 409? | `session.provider_isolation`: the recorded and requested sides; `data_policy.refused`: a training-tier model under the deny data policy; `session.subagent_model_mismatch`: an Ultra Spark lead's spawned thread asked for a model other than its worker model; `session.isolation_unknown`: a training-tier model while the isolation records are lost |
-| Were session sides lost? | `session.isolation_persist_failed`: not saved; `session.isolation_load_failed`: not read at startup, so every session without a record counts as protected; `session.isolation_lost`: the same at a later start (see Troubleshooting) |
-| Were session routes lost? | `claude.routes_persist_failed`, `claude.routes_load_failed`, `openai.routes_persist_failed`, `openai.routes_load_failed`: the same for the routes of Claude's and OpenAI's models, so sessions pick their route again |
-| Were Claude's effort records lost? | `claude.efforts_persist_failed`, `claude.efforts_load_failed`: the same for effort changes, so a thread's next change restarts its cache |
+| Were session sides lost?                 | `session.isolation_persist_failed`: not saved; `session.isolation_load_failed`: not read at startup, so every session without a record counts as protected; `session.isolation_lost`: the same at a later start (see Troubleshooting)                                                                                                                   |
+| Were session routes lost?                | `claude.routes_persist_failed`, `claude.routes_load_failed`, `openai.routes_persist_failed`, `openai.routes_load_failed`: the same for the routes of Claude's and OpenAI's models, so sessions pick their route again                                                                                                                                   |
+| Were Claude's effort records lost?       | `claude.efforts_persist_failed`, `claude.efforts_load_failed`: the same for effort changes, so a thread's next change restarts its cache                                                                                                                                                                                                                |
 
 ```sh
 logs | jq -c 'select(.event == "session.provider_isolation")
@@ -241,15 +241,15 @@ logs | jq -c 'select(.event == "session.provider_isolation")
 
 #### Rejected steps
 
-| Rejection | What happens |
-| --- | --- |
-| Pre-stream 400 for a context-window overflow, or HTTP 413 | No retry. Codex receives a streamed `response.failed` with `context_length_exceeded` and compacts, as for a native model; `openrouter.request_rejected` records `contextOverflow: true`. |
-| Any other pre-stream 400 | One retry without encrypted reasoning items, which are bound to the provider that produced them. A history over 80 items or 1 MiB is also trimmed, as below. No retry when neither changes the request. |
-| The retry is rejected too | Codex receives a completed response with the diagnostic below. The rejection stays in the error log, never as model output. |
-| A pre-stream 400 from Anthropic's API | The same rules; the retry leaves out Claude's thinking, and the diagnostic names Anthropic. |
-| An Anthropic refusal no retry fixes, such as spent credits | The request moves to OpenRouter; see [Claude's two routes](routing.md#claudes-two-routes). |
-| An OpenAI API refusal no retry fixes | The request moves to OpenRouter; see [OpenAI's two routes](routing.md#openais-two-routes). |
-| Any other error from OpenAI's API or the native backend | Passes through as sent. |
+| Rejection                                                  | What happens                                                                                                                                                                                            |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pre-stream 400 for a context-window overflow, or HTTP 413  | No retry. Codex receives a streamed `response.failed` with `context_length_exceeded` and compacts, as for a native model; `openrouter.request_rejected` records `contextOverflow: true`.                |
+| Any other pre-stream 400                                   | One retry without encrypted reasoning items, which are bound to the provider that produced them. A history over 80 items or 1 MiB is also trimmed, as below. No retry when neither changes the request. |
+| The retry is rejected too                                  | Codex receives a completed response with the diagnostic below. The rejection stays in the error log, never as model output.                                                                             |
+| A pre-stream 400 from Anthropic's API                      | The same rules; the retry leaves out Claude's thinking, and the diagnostic names Anthropic.                                                                                                             |
+| An Anthropic refusal no retry fixes, such as spent credits | The request moves to OpenRouter; see [Claude's two routes](routing.md#claudes-two-routes).                                                                                                              |
+| An OpenAI API refusal no retry fixes                       | The request moves to OpenRouter; see [OpenAI's two routes](routing.md#openais-two-routes).                                                                                                              |
+| Any other error from OpenAI's API or the native backend    | Passes through as sent.                                                                                                                                                                                 |
 
 A trimmed retry keeps these parts of the history, and a `[router note]` tells the model that earlier items were omitted:
 
@@ -371,11 +371,11 @@ cp -p "$backup_dir/config.toml" "$HOME/.codex/config.toml"
 cp -p "$backup_dir/models.json" "$HOME/.codex/models.json"
 ```
 
-| File in the backup | Restore |
-| --- | --- |
-| `config.toml`, `models.json` | Always; on Windows or with a custom `CODEX_HOME`, copy them into that Codex home |
-| `unified-openrouter.config.toml` | If you use the OpenRouter-only profile |
-| `deepseek.config.toml.retired` | As `deepseek.config.toml`, only if you still use the old `--profile deepseek` setup |
+| File in the backup               | Restore                                                                             |
+| -------------------------------- | ----------------------------------------------------------------------------------- |
+| `config.toml`, `models.json`     | Always; on Windows or with a custom `CODEX_HOME`, copy them into that Codex home    |
+| `unified-openrouter.config.toml` | If you use the OpenRouter-only profile                                              |
+| `deepseek.config.toml.retired`   | As `deepseek.config.toml`, only if you still use the old `--profile deepseek` setup |
 
 - **Router threads:** threads keep their provider, and since 0.166.0 Codex refuses to continue one under another. Continue a router thread with `-c model_provider=unified` while the router runs, or start a new thread.
 - **Back to before the router:** remove the generated counterpart of each file missing from the backup. Once the restored configuration no longer refers to `unified-router/`, move that folder aside; the stored key, local token, isolation records, and service files go with it.
@@ -386,22 +386,22 @@ cp -p "$backup_dir/models.json" "$HOME/.codex/models.json"
 
 ### Troubleshooting
 
-| Symptom | Check |
-| --- | --- |
-| Something broke after a Codex update | Compare `codex --version` and `codex app-server daemon version` with the tested version in [Codex version](setup.md#codex-version). Install it with `npm install -g @openai/codex@0.179.0`, then rerun `node install.mjs`, which also pins the daemon. |
-| A new model is missing from `/model` | Rerun the installer to rebuild the catalog, then restart Codex. |
-| OpenAI models are missing from `/model` | They are hidden without an active ChatGPT plan; install with `CODEX_ROUTER_NATIVE_MODELS=show` to list them anyway. |
-| Ultra Spark does not spawn workers | Select an Ultra Spark entry, such as `ultra-spark-private/deepseek-v4.1-flash-1214` ("· Ultra Spark") or `ultra-spark/deepseek-v4.1-flash-1214` ("· Ultra Spark Ember"), or the same with `1017`, in a new thread, and rerun the installer so the catalog carries the current policy. Small single-step tasks run without workers by design. |
-| HTTP 409 `data_policy` | The request sent `X-Codex-Router-Data-Policy: deny` with a training-tier model; choose a model outside the training tier. |
-| HTTP 409 `provider_isolation` | The session already used the other side: OpenAI, Claude, or Ultra Spark, or a model listed as training-tier, as a thread from before Ultra Spark Ember did with Contributor workers. Start a new thread; see [Provider isolation](routing.md#provider-isolation). |
-| Muse requests fail before reaching a model | Check that your OpenRouter guardrails allow the Muse provider, Meta, for Muse Spark 1.3 and Muse Ember 1.1. A request for the retired `openrouter/meta/muse-spark-1.3-contributor` ends in a router diagnostic; switch to `openrouter/meta/muse-ember-1.1`. |
-| A thread still uses the previous provider | [Activate the unified provider](setup.md#activate-the-provider) and start a new thread. |
-| The local endpoint is unavailable | Check the service status and the router's error log. |
+| Symptom                                                                     | Check                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Something broke after a Codex update                                        | Compare `codex --version` and `codex app-server daemon version` with the tested version in [Codex version](setup.md#codex-version). Install it with `npm install -g @openai/codex@0.179.0`, then rerun `node install.mjs`, which also pins the daemon.                                                                                                                                                     |
+| A new model is missing from `/model`                                        | Rerun the installer to rebuild the catalog, then restart Codex.                                                                                                                                                                                                                                                                                                                                            |
+| OpenAI models are missing from `/model`                                     | They are hidden without an active ChatGPT plan; install with `CODEX_ROUTER_NATIVE_MODELS=show` to list them anyway.                                                                                                                                                                                                                                                                                        |
+| Ultra Spark does not spawn workers                                          | Select an Ultra Spark entry, such as `ultra-spark-private/deepseek-v4.1-flash-1214` ("· Ultra Spark") or `ultra-spark/deepseek-v4.1-flash-1214` ("· Ultra Spark Ember"), or the same with `1017`, in a new thread, and rerun the installer so the catalog carries the current policy. Small single-step tasks run without workers by design.                                                               |
+| HTTP 409 `data_policy`                                                      | The request sent `X-Codex-Router-Data-Policy: deny` with a training-tier model; choose a model outside the training tier.                                                                                                                                                                                                                                                                                  |
+| HTTP 409 `provider_isolation`                                               | The session already used the other side: OpenAI, Claude, or Ultra Spark, or a model listed as training-tier, as a thread from before Ultra Spark Ember did with Contributor workers. Start a new thread; see [Provider isolation](routing.md#provider-isolation).                                                                                                                                          |
+| Muse requests fail before reaching a model                                  | Check that your OpenRouter guardrails allow the Muse provider, Meta, for Muse Spark 1.3 and Muse Ember 1.1. A request for the retired `openrouter/meta/muse-spark-1.3-contributor` ends in a router diagnostic; switch to `openrouter/meta/muse-ember-1.1`.                                                                                                                                                |
+| A thread still uses the previous provider                                   | [Activate the unified provider](setup.md#activate-the-provider) and start a new thread.                                                                                                                                                                                                                                                                                                                    |
+| The local endpoint is unavailable                                           | Check the service status and the router's error log.                                                                                                                                                                                                                                                                                                                                                       |
 | `session.isolation_load_failed` or `session.isolation_lost` after a restart | The router could not read `unified-router/session-sides.json`, so it protects every session without a record, and refuses the training tier there. Stop the router, restore the file from a backup or remove it, and start the router again. Removing it forgets every session's side: continue protected threads only on an Ultra Spark lead, whose requests always carry the deny, or start new threads. |
-| The installer or verifier reports another router process answering | A router outside the service holds port 18766, and the service's own copy keeps failing with `router.listen_failed`. Stop the process the verifier names, then rerun the installer. |
-| HTTP 401 about the router token | The client has an older configuration: rerun the installer, restart other open Codex windows, and start a new thread. |
-| OpenRouter returns HTTP 401 | Replace the stored key with `node install.mjs --change-api-key`, or `--api-key-file <path>` without a terminal. |
-| Structured output from DeepSeek misses a field or is wrapped in another key | DeepSeek gets the schema as an instruction, not an enforced format: validate the JSON in the caller, and check `structuredOutputAdapted` in `request.forwarded`. Frequent wrapping in a key named after the response format means an older installed router: rerun the installer. |
-| Switching to OpenAI produces a reasoning-content error | Update and restart the installed router so history normalization is active. |
-| OpenRouter rejects a step | Codex should stay in the thread with a `[router diagnostic]`, or compact after a context-window error; run `/compact` if it does not. Follow `openrouter.request_rejected`, `openrouter.recovery_attempt`, and `openrouter.fallback_completion` by `requestId`, and [capture the body](#capture-rejected-requests) before reproducing if you need it. |
-| Replies are slow | Check upstream header timings and request durations. Headers can arrive before model output, so these do not measure first-token latency. |
+| The installer or verifier reports another router process answering          | A router outside the service holds port 18766, and the service's own copy keeps failing with `router.listen_failed`. Stop the process the verifier names, then rerun the installer.                                                                                                                                                                                                                        |
+| HTTP 401 about the router token                                             | The client has an older configuration: rerun the installer, restart other open Codex windows, and start a new thread.                                                                                                                                                                                                                                                                                      |
+| OpenRouter returns HTTP 401                                                 | Replace the stored key with `node install.mjs --change-api-key`, or `--api-key-file <path>` without a terminal.                                                                                                                                                                                                                                                                                            |
+| Structured output from DeepSeek misses a field or is wrapped in another key | DeepSeek gets the schema as an instruction, not an enforced format: validate the JSON in the caller, and check `structuredOutputAdapted` in `request.forwarded`. Frequent wrapping in a key named after the response format means an older installed router: rerun the installer.                                                                                                                          |
+| Switching to OpenAI produces a reasoning-content error                      | Update and restart the installed router so history normalization is active.                                                                                                                                                                                                                                                                                                                                |
+| OpenRouter rejects a step                                                   | Codex should stay in the thread with a `[router diagnostic]`, or compact after a context-window error; run `/compact` if it does not. Follow `openrouter.request_rejected`, `openrouter.recovery_attempt`, and `openrouter.fallback_completion` by `requestId`, and [capture the body](#capture-rejected-requests) before reproducing if you need it.                                                      |
+| Replies are slow                                                            | Check upstream header timings and request durations. Headers can arrive before model output, so these do not measure first-token latency.                                                                                                                                                                                                                                                                  |

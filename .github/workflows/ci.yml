@@ -35,7 +35,7 @@ jobs:
           for file in install.mjs router/*.mjs scripts/*.mjs tests/*.mjs tests/integration/*.mjs; do
             node --check "$file"
           done
-      - name: Check code formatting
+      - name: Check formatting
         if: runner.os == 'Linux' && matrix.node == 24
         run: npx --yes prettier@3.10.3 --check .
       - name: Run regression tests

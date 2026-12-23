@@ -9,31 +9,31 @@ Small loopback Responses API router for local clients; Codex is the first one, s
 - Docs: `README.md` (install, use), `docs/setup.md` (configuration, models, limits), `docs/routing.md` (routing, Claude's routes, web search, isolation, credentials), `docs/operations.md` (services, logs, troubleshooting, rollback), `docs/evidence.md` (the evidence gate's promise), `docs/evidence-format.md` (its request, trials, rules and replies), `CONTRIBUTING.md` (layout, scripts).
 - Dev: Node.js 20+, no dependencies, no build. `node --test` runs offline, without credentials, against fake upstreams.
 
-| Task | Source |
-| --- | --- |
-| Request handling, recovery flow, diagnostics, health | `router/unified-router.mjs` |
-| Caller headers, choice of a request's route | `router/routing.mjs` |
-| Evidence gate: its address, calls and queue | `router/evidence.mjs` |
-| Evidence gate: the frame's format and its trials | `router/evidence-frame.mjs` |
-| Evidence gate: the rules that judge, and when a test needs no further call | `router/evidence-rules.mjs` |
-| Routes, upstream headers and transport, error bodies, usage tap | `router/upstream.mjs` |
-| History normalization, request shaping per upstream, recovery payloads | `router/adapt.mjs` |
-| Router-run web search, stream rewriter | `router/web-search.mjs` |
-| Served-by report: final-event step, generation lookup on request | `router/served-by.mjs` |
-| Cost of OpenAI API responses, from OpenRouter's price list | `router/openai-pricing.mjs` |
-| What a refusal means and what the caller gets | `router/refusals.mjs` |
-| Provider isolation, Claude routes, Ultra Spark worker pins | `router/sessions.mjs` |
-| Router settings, keys, logging | `router/config.mjs` |
-| Helpers the router's modules share, source revision | `router/common.mjs` |
-| Claude on Anthropic's API: Messages translation, refusals | `router/anthropic.mjs` |
-| OpenRouter models | `catalog/<vendor>/*.json`; their license notice in `REUSE.toml` |
-| Shared OpenRouter prompts | `prompts/openrouter-instructions.md`, `prompts/openrouter-persistent.md` |
-| Ultra Spark delegation policies | `prompts/ultra-spark-private.md` (Muse Spark 1.3 workers), `prompts/ultra-spark.md` (Muse Ember 1.1 workers, Ultra Spark Ember) |
-| Catalog generation, prompt rendering | `scripts/build-catalog.mjs`, `scripts/openrouter-prompts.mjs` |
-| Managed Codex settings, TOML handling | `scripts/merge-config.mjs`, `scripts/toml-lines.mjs` |
-| Installation, service startup | `install.mjs` (entry), `platform/unix/install.sh`, `platform/windows/install.ps1`; the service's process lookup in `platform/*/service-pids.*` |
-| Codex daemon restart and pinning | `scripts/codex-daemon.mjs` |
-| Tested Codex version | `testedCodexVersion` in `install.mjs`, plus the docs' references; see [Upgrade Codex](#upgrade-codex) |
+| Task                                                                       | Source                                                                                                                                         |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Request handling, recovery flow, diagnostics, health                       | `router/unified-router.mjs`                                                                                                                    |
+| Caller headers, choice of a request's route                                | `router/routing.mjs`                                                                                                                           |
+| Evidence gate: its address, calls and queue                                | `router/evidence.mjs`                                                                                                                          |
+| Evidence gate: the frame's format and its trials                           | `router/evidence-frame.mjs`                                                                                                                    |
+| Evidence gate: the rules that judge, and when a test needs no further call | `router/evidence-rules.mjs`                                                                                                                    |
+| Routes, upstream headers and transport, error bodies, usage tap            | `router/upstream.mjs`                                                                                                                          |
+| History normalization, request shaping per upstream, recovery payloads     | `router/adapt.mjs`                                                                                                                             |
+| Router-run web search, stream rewriter                                     | `router/web-search.mjs`                                                                                                                        |
+| Served-by report: final-event step, generation lookup on request           | `router/served-by.mjs`                                                                                                                         |
+| Cost of OpenAI API responses, from OpenRouter's price list                 | `router/openai-pricing.mjs`                                                                                                                    |
+| What a refusal means and what the caller gets                              | `router/refusals.mjs`                                                                                                                          |
+| Provider isolation, Claude routes, Ultra Spark worker pins                 | `router/sessions.mjs`                                                                                                                          |
+| Router settings, keys, logging                                             | `router/config.mjs`                                                                                                                            |
+| Helpers the router's modules share, source revision                        | `router/common.mjs`                                                                                                                            |
+| Claude on Anthropic's API: Messages translation, refusals                  | `router/anthropic.mjs`                                                                                                                         |
+| OpenRouter models                                                          | `catalog/<vendor>/*.json`; their license notice in `REUSE.toml`                                                                                |
+| Shared OpenRouter prompts                                                  | `prompts/openrouter-instructions.md`, `prompts/openrouter-persistent.md`                                                                       |
+| Ultra Spark delegation policies                                            | `prompts/ultra-spark-private.md` (Muse Spark 1.3 workers), `prompts/ultra-spark.md` (Muse Ember 1.1 workers, Ultra Spark Ember)                |
+| Catalog generation, prompt rendering                                       | `scripts/build-catalog.mjs`, `scripts/openrouter-prompts.mjs`                                                                                  |
+| Managed Codex settings, TOML handling                                      | `scripts/merge-config.mjs`, `scripts/toml-lines.mjs`                                                                                           |
+| Installation, service startup                                              | `install.mjs` (entry), `platform/unix/install.sh`, `platform/windows/install.ps1`; the service's process lookup in `platform/*/service-pids.*` |
+| Codex daemon restart and pinning                                           | `scripts/codex-daemon.mjs`                                                                                                                     |
+| Tested Codex version                                                       | `testedCodexVersion` in `install.mjs`, plus the docs' references; see [Upgrade Codex](#upgrade-codex)                                          |
 
 ---
 
@@ -86,7 +86,7 @@ The tested version is `testedCodexVersion` in `install.mjs`. An unpinned daemon 
 
 - Router behavior change: focused regression test in `tests/unified-router.test.mjs`, then `node --test`, which also checks the rendered prompts in catalog entries.
 - Test posture: [test posture](docs/test-posture.md) maps contracts, platform checks, and live gaps. The Ubuntu and macOS legs on Node 22 and 24 enforce 100% line, branch, and function coverage over `install.mjs`, `router/*.mjs`, and `scripts/*.mjs`, and the Ubuntu Node 24 leg fails if one of those files is missing from the report; Node 20 runs plain tests.
-- Code edits: `npx prettier@3.10.3 --write .`, which the Ubuntu Node 24 leg checks. `.prettierignore` keeps it to `.mjs` files, since the catalog, the answer key and the docs have layouts of their own.
+- Code and docs edits: `npx prettier@3.10.3 --write .`, which the Ubuntu Node 24 leg checks. `.prettierignore` keeps it to the `.mjs` and `.md` files outside `prompts/`: models read the prompts as they stand, and the catalog and the answer key have layouts of their own.
 - Shell edits: `bash -n` on each changed script. CI (`.github/workflows/ci.yml`) also checks JavaScript and PowerShell syntax and the model JSON.
 - Docs: README brief, details in `docs/`; docs-only changes need link and fact checks, not a full test run. Shape: top-level sections are `###` headings under a `---` rule, since GitHub underlines `#` and `##`; section leads of two or three sentences at most; tables only for tabular data, run-in lists otherwise; explanation before a code block, no comments inside; at most one alert per section; each link once per page.
 - Commits: a Conventional Commits subject of at most 72 characters, a blank line, then a body hard-wrapped at 72; check with `git log --format=%B origin/main..main | awk 'length > 72'`. Messages stay objective and about this project: they describe the router's change, not the programs that call it.

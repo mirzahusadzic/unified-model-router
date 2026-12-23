@@ -19,12 +19,12 @@ Each change is a **trial**. The part of a request that lists the question, the e
 
 Use it where a program is about to act on a model's answer. Everywhere else, `POST /v1/responses` carries the answer as before, and nothing about it changes. The gate has an address of its own, `POST /v1/evidence`, and four modes:
 
-| Mode | Gives | For |
-| --- | --- | --- |
-| `check` | Whether `judge` could release an answer at all, and the most calls it could make; no model is asked | Writing a frame |
-| `judge` | `released` with the answer, or `held` with a reason | A program about to act |
-| `records` | Every answer as it arrives, then what the rules found in them | Seeing why |
-| `point` | The names of the lines that bear on a question, from one call, and no answer | Finding the evidence |
+| Mode      | Gives                                                                                               | For                    |
+| --------- | --------------------------------------------------------------------------------------------------- | ---------------------- |
+| `check`   | Whether `judge` could release an answer at all, and the most calls it could make; no model is asked | Writing a frame        |
+| `judge`   | `released` with the answer, or `held` with a reason                                                 | A program about to act |
+| `records` | Every answer as it arrives, then what the rules found in them                                       | Seeing why             |
+| `point`   | The names of the lines that bear on a question, from one call, and no answer                        | Finding the evidence   |
 
 Only `judge` is a gate. `records` shows the first answer before any test has run, so a program that acts on it has skipped the test.
 

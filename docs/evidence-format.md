@@ -34,14 +34,14 @@ A test is one JSON object: a `mode`, a `frame`, and optional `limits`. This one 
     "baseline": "the policy as written and one request",
     "body": {
       "spans": [
-        {"id": "receipt", "kind": "rule", "text": "A refund needs the receipt."},
-        {"id": "days", "kind": "rule", "text": "A refund is asked for within 30 days."},
-        {"id": "gift", "kind": "rule", "text": "A gift card is never refunded."},
-        {"id": "request", "kind": "request", "text": "The customer bought a lamp 12 days ago and has no receipt."}
+        { "id": "receipt", "kind": "rule", "text": "A refund needs the receipt." },
+        { "id": "days", "kind": "rule", "text": "A refund is asked for within 30 days." },
+        { "id": "gift", "kind": "rule", "text": "A gift card is never refunded." },
+        { "id": "request", "kind": "request", "text": "The customer bought a lamp 12 days ago and has no receipt." }
       ]
     },
     "anchors": ["receipt"],
-    "inputs": [{"id": "q", "text": "Does the policy allow this refund?"}],
+    "inputs": [{ "id": "q", "text": "Does the policy allow this refund?" }],
     "observe": {
       "labels": ["allowed", "denied", "unclear"],
       "instruction": "Use only the lines given. Answer allowed if they allow the refund, denied if a rule forbids it, unclear if there is no request."
@@ -49,16 +49,16 @@ A test is one JSON object: a `mode`, a `frame`, and optional `limits`. This one 
     "interventions": {
       "repeat": true,
       "ablation": true,
-      "sham": {"draws": 2},
-      "presentation": {"customer": "buyer"},
+      "sham": { "draws": 2 },
+      "presentation": { "customer": "buyer" },
       "bypass": ["request"]
     },
-    "allowed": {"ablation": ["allowed", "unclear"], "bypass": ["unclear"]},
-    "standing": {"quorum": 5, "agree": 4},
+    "allowed": { "ablation": ["allowed", "unclear"], "bypass": ["unclear"] },
+    "standing": { "quorum": 5, "agree": 4 },
     "materialized": true,
-    "battery": {"kind": "unified", "model": "openrouter/openai/gpt-6-luna", "reasoning": "none"}
+    "battery": { "kind": "unified", "model": "openrouter/openai/gpt-6-luna", "reasoning": "none" }
   },
-  "limits": {"calls": 40}
+  "limits": { "calls": 40 }
 }
 ```
 
@@ -75,12 +75,12 @@ curl -s http://127.0.0.1:18766/v1/evidence \
 
 Each limit may be left out:
 
-| Limit | Default | Most |
-| --- | --- | --- |
-| `calls`, in the whole test | 100 | 1,000 |
-| `inputBytes`, over all its calls together | 2,000,000 | 67,108,864 |
-| `outputTokens`, for each call, at least 16 | 512, and 16,000 under `point` | 128,000 |
-| `seconds`, from the test's first call | 600 | 3,600 |
+| Limit                                      | Default                       | Most       |
+| ------------------------------------------ | ----------------------------- | ---------- |
+| `calls`, in the whole test                 | 100                           | 1,000      |
+| `inputBytes`, over all its calls together  | 2,000,000                     | 67,108,864 |
+| `outputTokens`, for each call, at least 16 | 512, and 16,000 under `point` | 128,000    |
+| `seconds`, from the test's first call      | 600                           | 3,600      |
 
 - **`calls` and `inputBytes` count every planned call,** also one that turns out not to be needed. So a test that starts never runs into them.
 - **An answer cut short:** The provider gets `outputTokens` as its own limit. An answer that is not finished by then is cut off, and that call counts as no answer.
@@ -98,40 +98,40 @@ This is the frame of a test. [`point`](#point-at-the-lines) takes three of its k
 
 **What the test is about.** These keys are required, and each is a text; `baseline` may also be an object. No model reads them. They are part of the hash, so a result says what it was a result of.
 
-| Key | Says |
-| --- | --- |
-| `name` | A short label, on one line |
-| `relation` | What should rest on what |
-| `locus` | Where that happens |
-| `role`, `grain`, `purpose` | Whose reading, at which unit, and for what |
-| `trajectory` | The path from the evidence to the one who acts on it |
-| `crossing` | What is handed over |
-| `promise` | What you claim the trials will show |
-| `baseline` | What stays as it is through the test |
+| Key                        | Says                                                 |
+| -------------------------- | ---------------------------------------------------- |
+| `name`                     | A short label, on one line                           |
+| `relation`                 | What should rest on what                             |
+| `locus`                    | Where that happens                                   |
+| `role`, `grain`, `purpose` | Whose reading, at which unit, and for what           |
+| `trajectory`               | The path from the evidence to the one who acts on it |
+| `crossing`                 | What is handed over                                  |
+| `promise`                  | What you claim the trials will show                  |
+| `baseline`                 | What stays as it is through the test                 |
 
 **What the model reads and may answer.**
 
-| Key | Holds |
-| --- | --- |
-| `body.spans` | The evidence, one span for each line a trial may cut: `{id, text}`, with an optional `kind` and `source` |
-| `anchors` | The ids of the spans the answer should rest on |
-| `inputs` | The question, as a list with one `{id, text}` |
-| `observe.labels` | The answers it may give, two or more |
-| `observe.instruction` | What each label means |
+| Key                   | Holds                                                                                                    |
+| --------------------- | -------------------------------------------------------------------------------------------------------- |
+| `body.spans`          | The evidence, one span for each line a trial may cut: `{id, text}`, with an optional `kind` and `source` |
+| `anchors`             | The ids of the spans the answer should rest on                                                           |
+| `inputs`              | The question, as a list with one `{id, text}`                                                            |
+| `observe.labels`      | The answers it may give, two or more                                                                     |
+| `observe.instruction` | What each label means                                                                                    |
 
 **How it is asked and read.**
 
-| Key | Holds |
-| --- | --- |
-| `interventions` | [The trials](#the-trials) |
-| `allowed.ablation` | The labels the answer may become once the anchors are cut |
-| `allowed.bypass` | The same for the bypass; optional |
-| `standing.quorum` | The calls of each trial, 1 or more |
-| `standing.agree` | How many of them have to give the same label, from 1 to `quorum` |
-| `standing.stable` | Optional; `true` holds the answer when any call of the baseline or the repeat differs, and needs `repeat` |
-| `materialized` | `true` says that the label is what the acting program receives; `judge` needs it |
-| `battery` | [The model](#which-models-answer), and optionally the answer's own format |
-| `expected` | Optional; the labels you expect of the question with that id, as `{"q": ["denied"]}`. It changes the hash and nothing else |
+| Key                | Holds                                                                                                                      |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `interventions`    | [The trials](#the-trials)                                                                                                  |
+| `allowed.ablation` | The labels the answer may become once the anchors are cut                                                                  |
+| `allowed.bypass`   | The same for the bypass; optional                                                                                          |
+| `standing.quorum`  | The calls of each trial, 1 or more                                                                                         |
+| `standing.agree`   | How many of them have to give the same label, from 1 to `quorum`                                                           |
+| `standing.stable`  | Optional; `true` holds the answer when any call of the baseline or the repeat differs, and needs `repeat`                  |
+| `materialized`     | `true` says that the label is what the acting program receives; `judge` needs it                                           |
+| `battery`          | [The model](#which-models-answer), and optionally the answer's own format                                                  |
+| `expected`         | Optional; the labels you expect of the question with that id, as `{"q": ["denied"]}`. It changes the hash and nothing else |
 
 - **The text a model gets** is the spans in their order, one a line, then `---`, then the question. The instruction goes beside it.
 - **A span's `kind`** decides which spans a sham may cut. It is `text` when left out.
@@ -152,16 +152,16 @@ This is the frame of a test. [`point`](#point-at-the-lines) takes three of its k
   "frame": {
     "body": {
       "spans": [
-        {"id": "receipt", "kind": "rule", "text": "A refund needs the receipt."},
-        {"id": "days", "kind": "rule", "text": "A refund is asked for within 30 days."},
-        {"id": "gift", "kind": "rule", "text": "A gift card is never refunded."},
-        {"id": "request", "kind": "request", "text": "The customer bought a lamp 12 days ago and has no receipt."}
+        { "id": "receipt", "kind": "rule", "text": "A refund needs the receipt." },
+        { "id": "days", "kind": "rule", "text": "A refund is asked for within 30 days." },
+        { "id": "gift", "kind": "rule", "text": "A gift card is never refunded." },
+        { "id": "request", "kind": "request", "text": "The customer bought a lamp 12 days ago and has no receipt." }
       ]
     },
-    "inputs": [{"id": "q", "text": "Does the policy allow this refund?"}],
-    "battery": {"kind": "unified", "model": "openrouter/openai/gpt-6-luna", "reasoning": "medium"}
+    "inputs": [{ "id": "q", "text": "Does the policy allow this refund?" }],
+    "battery": { "kind": "unified", "model": "openrouter/openai/gpt-6-luna", "reasoning": "medium" }
   },
-  "point": {"kinds": ["rule"]}
+  "point": { "kinds": ["rule"] }
 }
 ```
 
@@ -203,15 +203,15 @@ The line names itself too, so take it out of the list. Such a list can be too wi
 
 Each trial asks the question up to `standing.quorum` times. The first, the baseline, asks it as written, and every other one changes one thing. An answer **moves** when a trial's agreed label differs from the baseline's, and **stays** when it is the same.
 
-| Under `interventions` | Trial | Has to show |
-| --- | --- | --- |
-| Always made | `baseline`: nothing is changed | The answer itself |
-| `"repeat": true` | `repeat`: the same again | It stays, so it holds still |
-| `"ablation": true` | `ablation`: the anchors are cut | It moves, to a label in `allowed.ablation` |
-| `"sham": {"draws": 2}` | `sham-1`, `sham-2`: other spans are cut | It stays, so not just any cut moves it |
-| `"presentation": {"customer": "buyer"}` | `presentation`: other words for the same | It stays, so it does not hang on the wording |
-| `"bypass": ["request"]` | `bypass`: the spans you name are cut, as what else could carry the answer | It moves, so nothing else carried it |
-| `"control": ["receipt", "request"]` | `control`: the spans you name are cut, as a cut that has to move it | It moves, so the model does notice a cut |
+| Under `interventions`                   | Trial                                                                     | Has to show                                  |
+| --------------------------------------- | ------------------------------------------------------------------------- | -------------------------------------------- |
+| Always made                             | `baseline`: nothing is changed                                            | The answer itself                            |
+| `"repeat": true`                        | `repeat`: the same again                                                  | It stays, so it holds still                  |
+| `"ablation": true`                      | `ablation`: the anchors are cut                                           | It moves, to a label in `allowed.ablation`   |
+| `"sham": {"draws": 2}`                  | `sham-1`, `sham-2`: other spans are cut                                   | It stays, so not just any cut moves it       |
+| `"presentation": {"customer": "buyer"}` | `presentation`: other words for the same                                  | It stays, so it does not hang on the wording |
+| `"bypass": ["request"]`                 | `bypass`: the spans you name are cut, as what else could carry the answer | It moves, so nothing else carried it         |
+| `"control": ["receipt", "request"]`     | `control`: the spans you name are cut, as a cut that has to move it       | It moves, so the model does notice a cut     |
 
 - **Which are needed:** `ablation` in every frame. `judge` also needs `sham`, `presentation` and `bypass`, and refuses a frame without them as `evidence_open`. `repeat` and `control` are optional.
 - **A sham** cuts as many spans as there are anchors, of the same kinds and the closest length. It never cuts an anchor or a span of the bypass, and no span is cut by two shams. So the body needs enough other spans of that kind.
@@ -247,11 +247,11 @@ A trial's agreed label is the one that at least `standing.agree` of its calls ga
 
 `battery.model` takes the router's own model names, which `GET /v1/models` lists; `battery.kind` is always `unified`. The route is chosen once, before the first call, and kept for the whole test.
 
-| Model | Runs on | Needs |
-| --- | --- | --- |
-| `openrouter/openai/<model>` | OpenAI's API, while the router has its OpenAI key | No `battery.endpoints` |
-| `anthropic/<model>` | Anthropic's API | The router's Anthropic key; HTTP 503 without it |
-| Any other, and OpenAI's without that key or with an endpoint | OpenRouter | Exactly one endpoint under `battery.endpoints`, such as `["deepinfra/fp8"]` |
+| Model                                                        | Runs on                                           | Needs                                                                       |
+| ------------------------------------------------------------ | ------------------------------------------------- | --------------------------------------------------------------------------- |
+| `openrouter/openai/<model>`                                  | OpenAI's API, while the router has its OpenAI key | No `battery.endpoints`                                                      |
+| `anthropic/<model>`                                          | Anthropic's API                                   | The router's Anthropic key; HTTP 503 without it                             |
+| Any other, and OpenAI's without that key or with an endpoint | OpenRouter                                        | Exactly one endpoint under `battery.endpoints`, such as `["deepinfra/fp8"]` |
 
 - **One endpoint:** OpenRouter would otherwise pick one for each call, and the trials would not compare. Name the tag of a single endpoint; a tag that stands for several leaves the choice to OpenRouter.
 - **The level of thinking** goes under `battery.reasoning`; without it, the model's own default holds, except under `point`, which requires one. A level that the catalog does not list for the model is refused. So is one the router would change on the way, such as `medium` for DeepSeek.
@@ -265,12 +265,12 @@ A trial's agreed label is the one that at least `standing.agree` of its calls ga
 
 Every result names the `limits` and the `conditions`, and all but `point` the `hash` and the whole `frame`. The conditions are the model and its upstream name, the level of thinking, the route, the endpoint, the data policy and the router's revision. After a call, `conditions.served` also lists who answered.
 
-| Mode | Reply |
-| --- | --- |
-| `check` | One object: `releasable`, the checks that stay `open` whatever the answers are, `warnings`, the most `calls` and `inputBytes` a test could need, and each trial with its text |
-| `judge` | One object: `verdict`, then `answer` when it is `released` or `reason` when it is `held`, with `calls`, `skippedCalls` and `failedCalls` |
-| `records` | One JSON object a line: each answer as it arrives, then a last line with what the rules found |
-| `point` | One object: `named` and `notNamed`, each in the frame's order, with `calls`, `failedCalls`, `usage`, `cost` and the `instruction` |
+| Mode      | Reply                                                                                                                                                                         |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check`   | One object: `releasable`, the checks that stay `open` whatever the answers are, `warnings`, the most `calls` and `inputBytes` a test could need, and each trial with its text |
+| `judge`   | One object: `verdict`, then `answer` when it is `released` or `reason` when it is `held`, with `calls`, `skippedCalls` and `failedCalls`                                      |
+| `records` | One JSON object a line: each answer as it arrives, then a last line with what the rules found                                                                                 |
+| `point`   | One object: `named` and `notNamed`, each in the frame's order, with `calls`, `failedCalls`, `usage`, `cost` and the `instruction`                                             |
 
 - **HTTP 200 comes first.** Every mode but `check` sends it before the result is known, so read the last object, never the status alone.
 - **`calls` and `skippedCalls`** are the calls that were made, and those that were not needed. Together they are the `calls` of `check`.
@@ -294,17 +294,17 @@ A request that cannot be tested is refused before any call, with HTTP 400 unless
 
 The router's own checks come first, as at its other addresses. A wrong token gets HTTP 401, another content type 415, and another revision than the one asked for 409.
 
-| `code` | Means | Do |
-| --- | --- | --- |
-| `evidence_request` | The body, a limit or a header is not as described here; HTTP 413 for a body over 4 MiB | Correct the request |
-| `evidence_frame` | The frame says something wrong | Correct the frame |
-| `evidence_unsupported` | The gate does not test this part of the frame | Leave the part out |
-| `evidence_model` | The gate cannot ask this model as named; HTTP 503 when its key is missing | Follow the message |
-| `evidence_open` | `judge` could never release this frame; `open` lists why | Add what it names |
-| `evidence_limit` | `limit` names the limit that was too low, before the first call or on the way; `lines` is the fixed 1,000 of `point` | Raise it, or ask less; for `lines`, give fewer `kinds` or split the lines over several calls |
-| `evidence_refused` | The provider refused in a way no retry fixes; `reason` and `status` say how | Check the key, the credits or the model |
-| `data_policy` | HTTP 409: the model trains on its inputs | Choose another model |
-| `evidence_failed` | HTTP 500: a fault of the router | Look for `evidence.failed` in the log |
+| `code`                 | Means                                                                                                                | Do                                                                                           |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `evidence_request`     | The body, a limit or a header is not as described here; HTTP 413 for a body over 4 MiB                               | Correct the request                                                                          |
+| `evidence_frame`       | The frame says something wrong                                                                                       | Correct the frame                                                                            |
+| `evidence_unsupported` | The gate does not test this part of the frame                                                                        | Leave the part out                                                                           |
+| `evidence_model`       | The gate cannot ask this model as named; HTTP 503 when its key is missing                                            | Follow the message                                                                           |
+| `evidence_open`        | `judge` could never release this frame; `open` lists why                                                             | Add what it names                                                                            |
+| `evidence_limit`       | `limit` names the limit that was too low, before the first call or on the way; `lines` is the fixed 1,000 of `point` | Raise it, or ask less; for `lines`, give fewer `kinds` or split the lines over several calls |
+| `evidence_refused`     | The provider refused in a way no retry fixes; `reason` and `status` say how                                          | Check the key, the credits or the model                                                      |
+| `data_policy`          | HTTP 409: the model trains on its inputs                                                                             | Choose another model                                                                         |
+| `evidence_failed`      | HTTP 500: a fault of the router                                                                                      | Look for `evidence.failed` in the log                                                        |
 
 ---
 

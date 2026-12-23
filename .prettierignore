@@ -1,4 +1,7 @@
-# Code alone: the catalog, the answer key and the docs keep their own layout.
+# Code and docs. The catalog and the answer key keep their own layout, and the
+# prompts are texts that models read.
 *
 !*/
 !*.mjs
+!*.md
+/prompts/

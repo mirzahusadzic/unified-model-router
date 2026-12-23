@@ -47,40 +47,40 @@ node install.mjs
 - **Platform scripts:** `install.mjs` runs `platform/unix/install.sh` or `platform/windows/install.ps1` and translates its flags; run directly, the Windows script spells them `-Force`, `-NoService`, `-ChangeApiKey`, and `-ApiKeyFile`.
 - **Verifier:** run it with the same `CODEX_ROUTER_DISABLE_APPS`, `CODEX_ROUTER_DISABLE_GUARDIAN`, `CODEX_ROUTER_DISABLE_ANALYTICS`, `CODEX_ROUTER_AGENT_THREADS`, `CODEX_ROUTER_SANDBOX_NETWORK`, and `CODEX_ROUTER_PIN_DAEMON` values.
 
-| Setting | Values | Effect |
-| --- | --- | --- |
-| `--verify` | flag | Verifies an existing installation instead of installing; accepts `--no-service`. |
-| `--force` | flag | Merges into an existing configuration without asking. Needed only where no terminal is available for the question, such as in scripts. |
-| `--no-service` | flag | Writes configuration and router files without starting a service or restarting the Codex daemon. |
-| `--change-api-key` | flag | Asks for a new OpenRouter key, hidden as you type, and replaces the stored one. Needs a terminal; use `--api-key-file` in scripts. |
-| `--api-key-file <path>` | file path; also `--api-key-file=<path>` | Reads the OpenRouter key from the file, which must contain one key line, and replaces any stored key. Without it, the first install asks for the key without echoing it, and later installs reuse the stored key. |
-| `OPENROUTER_API_KEY` | API key | Also supplies or replaces the key, for automation that cannot use a file. Prefer the prompt or `--api-key-file`: environment variables can leak to other processes and logs. |
-| `CODEX_HOME` | path; default `~/.codex` | Codex home directory to configure. |
-| `CODEX_ROUTER_NATIVE_MODELS` | `auto` (default), `show`, `hide` | Whether native OpenAI models appear in `/model`. See [Native OpenAI models](#native-openai-models). |
-| `CODEX_ROUTER_DISABLE_APPS` | `1` (default), `0` | `1` turns off Codex's ChatGPT connector tools; `0` leaves them to you. See [ChatGPT apps](#chatgpt-apps). |
-| `CODEX_ROUTER_DISABLE_GUARDIAN` | `1` (default), `0` | `1` turns off Codex's guardian, which sends the agent transcript to OpenAI to review some actions; `0` leaves it to you. See [Codex guardian](#codex-guardian). |
-| `CODEX_ROUTER_DISABLE_ANALYTICS` | `1` (default), `0` | `1` turns off Codex analytics; `0` leaves them to you. See [Codex analytics](#codex-analytics). |
-| `CODEX_ROUTER_AGENT_THREADS` | `10` (default), `1`–`999`, `0` | Spawned-agent limit per session; `0` leaves it to Codex. See [Spawned-agent limit](#spawned-agent-limit). |
-| `CODEX_ROUTER_SANDBOX_NETWORK` | `0` (default), `1` | `1` lets shell commands in Codex's sandbox reach the network without asking; `0` leaves it to you. See [Sandbox network access](#sandbox-network-access). |
-| `CODEX_ROUTER_RESTART_DAEMON` | `1` (default), `0` | `0` skips restarting a running Codex app-server daemon. See [Activate the provider](#activate-the-provider). |
-| `CODEX_ROUTER_PIN_DAEMON` | `1` (default), `0` | `1` pins the Codex app-server daemon to the CLI's Codex, so it stops updating itself; `0` leaves its updates to Codex. See [Daemon updates](#daemon-updates). |
+| Setting                          | Values                                  | Effect                                                                                                                                                                                                            |
+| -------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--verify`                       | flag                                    | Verifies an existing installation instead of installing; accepts `--no-service`.                                                                                                                                  |
+| `--force`                        | flag                                    | Merges into an existing configuration without asking. Needed only where no terminal is available for the question, such as in scripts.                                                                            |
+| `--no-service`                   | flag                                    | Writes configuration and router files without starting a service or restarting the Codex daemon.                                                                                                                  |
+| `--change-api-key`               | flag                                    | Asks for a new OpenRouter key, hidden as you type, and replaces the stored one. Needs a terminal; use `--api-key-file` in scripts.                                                                                |
+| `--api-key-file <path>`          | file path; also `--api-key-file=<path>` | Reads the OpenRouter key from the file, which must contain one key line, and replaces any stored key. Without it, the first install asks for the key without echoing it, and later installs reuse the stored key. |
+| `OPENROUTER_API_KEY`             | API key                                 | Also supplies or replaces the key, for automation that cannot use a file. Prefer the prompt or `--api-key-file`: environment variables can leak to other processes and logs.                                      |
+| `CODEX_HOME`                     | path; default `~/.codex`                | Codex home directory to configure.                                                                                                                                                                                |
+| `CODEX_ROUTER_NATIVE_MODELS`     | `auto` (default), `show`, `hide`        | Whether native OpenAI models appear in `/model`. See [Native OpenAI models](#native-openai-models).                                                                                                               |
+| `CODEX_ROUTER_DISABLE_APPS`      | `1` (default), `0`                      | `1` turns off Codex's ChatGPT connector tools; `0` leaves them to you. See [ChatGPT apps](#chatgpt-apps).                                                                                                         |
+| `CODEX_ROUTER_DISABLE_GUARDIAN`  | `1` (default), `0`                      | `1` turns off Codex's guardian, which sends the agent transcript to OpenAI to review some actions; `0` leaves it to you. See [Codex guardian](#codex-guardian).                                                   |
+| `CODEX_ROUTER_DISABLE_ANALYTICS` | `1` (default), `0`                      | `1` turns off Codex analytics; `0` leaves them to you. See [Codex analytics](#codex-analytics).                                                                                                                   |
+| `CODEX_ROUTER_AGENT_THREADS`     | `10` (default), `1`–`999`, `0`          | Spawned-agent limit per session; `0` leaves it to Codex. See [Spawned-agent limit](#spawned-agent-limit).                                                                                                         |
+| `CODEX_ROUTER_SANDBOX_NETWORK`   | `0` (default), `1`                      | `1` lets shell commands in Codex's sandbox reach the network without asking; `0` leaves it to you. See [Sandbox network access](#sandbox-network-access).                                                         |
+| `CODEX_ROUTER_RESTART_DAEMON`    | `1` (default), `0`                      | `0` skips restarting a running Codex app-server daemon. See [Activate the provider](#activate-the-provider).                                                                                                      |
+| `CODEX_ROUTER_PIN_DAEMON`        | `1` (default), `0`                      | `1` pins the Codex app-server daemon to the CLI's Codex, so it stops updating itself; `0` leaves its updates to Codex. See [Daemon updates](#daemon-updates).                                                     |
 
 #### Codex version
 
 The router is tested with Codex **0.179.0**, and newer versions can change what it relies on. `node install.mjs` warns, without stopping, when the CLI or the running daemon differs; `codex app-server daemon version` shows both.
 
-| Codex | Changed for the router |
-| --- | --- |
-| 0.163.0 | Renamed the `session_id` header to `session-id` |
-| 0.164.0 | Began recording native models' tool declarations in thread history |
-| 0.166.0 | Refuses to continue a thread under a provider other than the one it was created with |
+| Codex   | Changed for the router                                                                                                                                                |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.163.0 | Renamed the `session_id` header to `session-id`                                                                                                                       |
+| 0.164.0 | Began recording native models' tool declarations in thread history                                                                                                    |
+| 0.166.0 | Refuses to continue a thread under a provider other than the one it was created with                                                                                  |
 | 0.176.0 | Moved the goal tools and `request_user_input` into the `goals` and `message_user` tool namespaces, and `spawn_agent`'s model list into a new `list_agent_models` tool |
 
-| To | Do |
-| --- | --- |
-| Install the tested version | `npm install -g @openai/codex@0.179.0` |
-| Change Codex versions | Install the CLI version you want, rerun `node install.mjs`, which rebuilds the catalog from its bundled models and pins the daemon to it, then run `node install.mjs --verify` |
-| Go back to an earlier version | Use its `codex-<version>` tag, the last router commit verified with it; see [Return to an earlier Codex version](operations.md#return-to-an-earlier-codex-version) |
+| To                            | Do                                                                                                                                                                             |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Install the tested version    | `npm install -g @openai/codex@0.179.0`                                                                                                                                         |
+| Change Codex versions         | Install the CLI version you want, rerun `node install.mjs`, which rebuilds the catalog from its bundled models and pins the daemon to it, then run `node install.mjs --verify` |
+| Go back to an earlier version | Use its `codex-<version>` tag, the last router commit verified with it; see [Return to an earlier Codex version](operations.md#return-to-an-earlier-codex-version)             |
 
 ##### Daemon updates
 
@@ -90,13 +90,13 @@ The shared app-server daemon keeps its own copy of Codex under `packages/app-ser
 codex app-server daemon update --from-cli --yes
 ```
 
-| Case | The installer |
-| --- | --- |
-| Default | Pins the daemon: it runs the CLI's version, never updates itself, and changes only when you update the CLI and rerun the installer. Pinning restarts a running daemon. |
-| `--no-service`, `CODEX_ROUTER_RESTART_DAEMON=0` while the daemon runs, or Codex running the installer | Skips pinning and prints the command to run instead |
-| The daemon is stopped | Pins it without starting it |
-| Codex has not installed the daemon yet | Does not pin it, and says so, as does the verifier; rerun the installer after Codex first starts it |
-| Pinning fails, for example without a packaged CLI such as the npm package | Warns and restarts the daemon instead |
+| Case                                                                                                  | The installer                                                                                                                                                          |
+| ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Default                                                                                               | Pins the daemon: it runs the CLI's version, never updates itself, and changes only when you update the CLI and rerun the installer. Pinning restarts a running daemon. |
+| `--no-service`, `CODEX_ROUTER_RESTART_DAEMON=0` while the daemon runs, or Codex running the installer | Skips pinning and prints the command to run instead                                                                                                                    |
+| The daemon is stopped                                                                                 | Pins it without starting it                                                                                                                                            |
+| Codex has not installed the daemon yet                                                                | Does not pin it, and says so, as does the verifier; rerun the installer after Codex first starts it                                                                    |
+| Pinning fails, for example without a packaged CLI such as the npm package                             | Warns and restarts the daemon instead                                                                                                                                  |
 
 - **Verifier:** fails while the daemon updates itself or runs a different version from the CLI.
 - **Unpin:** install with `CODEX_ROUTER_PIN_DAEMON=0`, run `codex app-server daemon update` to return to production updates, and run the verifier with the same setting.
@@ -110,11 +110,11 @@ When `config.toml` or `unified-openrouter.config.toml` exists without router set
 
 #### Automatic startup
 
-| Platform | The router runs under |
-| --- | --- |
-| macOS | launchd |
-| Linux | `systemd --user`; without a working user service session, the installer prints a manual startup command |
-| Windows | A hidden Startup-folder supervisor |
+| Platform | The router runs under                                                                                   |
+| -------- | ------------------------------------------------------------------------------------------------------- |
+| macOS    | launchd                                                                                                 |
+| Linux    | `systemd --user`; without a working user service session, the installer prints a manual startup command |
+| Windows  | A hidden Startup-folder supervisor                                                                      |
 
 To manage the service, see [Service management](operations.md#service-management).
 
@@ -147,16 +147,16 @@ ANTHROPIC_API_KEY=<Anthropic API key>
 OPENAI_API_KEY=<OpenAI API key>
 ```
 
-| Variable | Default | Effect |
-| --- | --- | --- |
-| `OPENROUTER_API_KEY` | set by the installer | OpenRouter key. To replace it, run `node install.mjs --change-api-key`. |
-| `CODEX_ROUTER_TOKEN` | generated by the installer | Local token that Codex sends with each request. Do not edit; the installer keeps it in sync with the Codex configuration. |
-| `ANTHROPIC_API_KEY` | unset | Anthropic API key, never a Claude sign-in token. With it, Claude runs on Anthropic's API. Add it to the file yourself; the installer keeps it. |
-| `OPENAI_API_KEY` | unset | OpenAI API key. With it, OpenAI's models run on OpenAI's API for programs other than Codex. Add it to the file yourself; the installer keeps it. |
-| `CODEX_ROUTER_LOG_LEVEL` | `error` | `error`, `info`, or `debug`. See [Structured logs](operations.md#structured-logs). |
-| `CODEX_ROUTER_REJECTED_REQUEST_DIR` | unset | Directory for private copies of the request bodies OpenRouter or Anthropic's API rejected, and up to 256 KiB of each response body. On Windows, only `unified-router` itself is accepted. See [Capture rejected requests](operations.md#capture-rejected-requests). |
-| `CODEX_ROUTER_PROVIDER_ORDER` | unset | Preferred OpenRouter endpoints per model. See [OpenRouter endpoint preferences](#openrouter-endpoint-preferences). |
-| `CODEX_ROUTER_TRAINING_MODELS` | unset | Comma-separated upstream slugs to add to the training tier; OpenAI and Claude models and Ultra Spark keep their own side. See [Provider isolation](routing.md#provider-isolation). |
+| Variable                            | Default                    | Effect                                                                                                                                                                                                                                                              |
+| ----------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OPENROUTER_API_KEY`                | set by the installer       | OpenRouter key. To replace it, run `node install.mjs --change-api-key`.                                                                                                                                                                                             |
+| `CODEX_ROUTER_TOKEN`                | generated by the installer | Local token that Codex sends with each request. Do not edit; the installer keeps it in sync with the Codex configuration.                                                                                                                                           |
+| `ANTHROPIC_API_KEY`                 | unset                      | Anthropic API key, never a Claude sign-in token. With it, Claude runs on Anthropic's API. Add it to the file yourself; the installer keeps it.                                                                                                                      |
+| `OPENAI_API_KEY`                    | unset                      | OpenAI API key. With it, OpenAI's models run on OpenAI's API for programs other than Codex. Add it to the file yourself; the installer keeps it.                                                                                                                    |
+| `CODEX_ROUTER_LOG_LEVEL`            | `error`                    | `error`, `info`, or `debug`. See [Structured logs](operations.md#structured-logs).                                                                                                                                                                                  |
+| `CODEX_ROUTER_REJECTED_REQUEST_DIR` | unset                      | Directory for private copies of the request bodies OpenRouter or Anthropic's API rejected, and up to 256 KiB of each response body. On Windows, only `unified-router` itself is accepted. See [Capture rejected requests](operations.md#capture-rejected-requests). |
+| `CODEX_ROUTER_PROVIDER_ORDER`       | unset                      | Preferred OpenRouter endpoints per model. See [OpenRouter endpoint preferences](#openrouter-endpoint-preferences).                                                                                                                                                  |
+| `CODEX_ROUTER_TRAINING_MODELS`      | unset                      | Comma-separated upstream slugs to add to the training tier; OpenAI and Claude models and Ultra Spark keep their own side. See [Provider isolation](routing.md#provider-isolation).                                                                                  |
 
 - **Comments:** put them on their own lines; a `#` after a value becomes part of the value.
 - **Left to the installer:** the service environment also sets `CODEX_ROUTER_ENV_FILE`, `CODEX_MODEL_CATALOG`, and `CODEX_ROUTER_PORT` (`18766`), which the managed Codex configuration expects.
@@ -256,11 +256,11 @@ CODEX_ROUTER_DISABLE_ANALYTICS=0 node install.mjs
 
 Codex's bundled models are native OpenAI models and need a ChatGPT plan. Hidden ones stay usable by name, such as `codex -m gpt-6.3-astra`; rerun the installer after your plan changes.
 
-| `CODEX_ROUTER_NATIVE_MODELS` | `/model` lists native models |
-| --- | --- |
-| `auto` (default) | Unless Codex's login (`auth.json`, read locally) is missing or its plan has lapsed. The plan claims date from Codex's last token refresh, so an unclear result keeps them listed. |
-| `show` | Always |
-| `hide` | Never |
+| `CODEX_ROUTER_NATIVE_MODELS` | `/model` lists native models                                                                                                                                                      |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auto` (default)             | Unless Codex's login (`auth.json`, read locally) is missing or its plan has lapsed. The plan claims date from Codex's last token refresh, so an unclear result keeps them listed. |
+| `show`                       | Always                                                                                                                                                                            |
+| `hide`                       | Never                                                                                                                                                                             |
 
 To list them whatever the plan, install with:
 
@@ -318,24 +318,24 @@ codex --profile unified-openrouter \
 
 ### Models
 
-| Model | Slug | Context | Notes |
-| --- | --- | --- | --- |
-| **DeepSeek V4.1 Flash 1017** (default) | `deepseek/deepseek-v4.1-flash-1017` | 960,000 tokens | The default, through many endpoints; see [DeepSeek context window](#deepseek-context-window) |
-| **DeepSeek V4.1 Flash 1214** | `deepseek/deepseek-v4.1-flash-1214` | 960,000 tokens | DeepSeek's newer Flash release; DeepSeek's own endpoint for it may train on its inputs; see [DeepSeek V4.1 Flash 1214](#deepseek-v41-flash-1214) |
-| **DeepSeek V4.1 Flash 1017 · Ultra Spark** | `ultra-spark-private/deepseek-v4.1-flash-1017` | 960,000 tokens | Delegates to Muse Spark 1.3 workers, off endpoints that train; see [Ultra Spark mode](#ultra-spark-mode) |
-| **DeepSeek V4.1 Flash 1017 · Ultra Spark Ember** | `ultra-spark/deepseek-v4.1-flash-1017` | 960,000 tokens | Delegates to Muse Ember 1.1 workers, off endpoints that train; see [Ultra Spark Ember](#ultra-spark-ember) |
-| **DeepSeek V4.1 Flash 1214 · Ultra Spark** | `ultra-spark-private/deepseek-v4.1-flash-1214` | 960,000 tokens | Ultra Spark with a 1214 lead; see [Ultra Spark with DeepSeek 1214](#ultra-spark-with-deepseek-1214) |
-| **DeepSeek V4.1 Flash 1214 · Ultra Spark Ember** | `ultra-spark/deepseek-v4.1-flash-1214` | 960,000 tokens | Ultra Spark Ember with a 1214 lead; see [Ultra Spark with DeepSeek 1214](#ultra-spark-with-deepseek-1214) |
-| **Muse Spark 1.3** | `openrouter/meta/muse-spark-1.3` | 1,048,576 tokens | Its endpoint does not train on its inputs; see [Muse Spark 1.3](#muse-spark-13) |
-| **Muse Ember 1.1** | `openrouter/meta/muse-ember-1.1` | 1,048,576 tokens | A lightweight Muse; its endpoint does not train on its inputs; see [Muse Ember 1.1](#muse-ember-11) |
-| **GPT-6.2 Sol (OpenRouter)** | `openrouter/openai/gpt-6.2-sol` | 272,000 up to 872,000 tokens | Billed to OpenRouter credit, beside the native model; see [GPT-6.2 Sol](#gpt-62-sol) |
-| **GPT-6.3 Astra (OpenRouter)** | `openrouter/openai/gpt-6.3-astra` | 272,000 up to 872,000 tokens | Billed to OpenRouter credit, beside the native model; see [GPT-6.3 Astra](#gpt-63-astra) |
-| **GPT-6.1 Terra (OpenRouter)** | `openrouter/openai/gpt-6.1-terra` | 272,000 up to 872,000 tokens | Billed to OpenRouter credit, beside the native model; see [GPT-6.1 Terra](#gpt-61-terra) |
-| **GPT-6 Luna (OpenRouter)** | `openrouter/openai/gpt-6-luna` | 272,000 up to 872,000 tokens | Billed to OpenRouter credit, beside the native model; see [GPT-6 Luna](#gpt-6-luna) |
-| **Claude Fable 5.2** | `anthropic/claude-fable-5-2` | 1,000,000 tokens | Anthropic's API or OpenRouter, as for Sonnet; see [Claude Fable 5.2](#claude-fable-52) |
-| **Claude Opus 5.6** | `anthropic/claude-opus-5-6` | 1,000,000 tokens | Anthropic's API or OpenRouter, as for Sonnet |
-| **Claude Sonnet 5.6** | `anthropic/claude-sonnet-5-6` | 1,000,000 tokens | Anthropic's API or OpenRouter; see [Claude Fable 5.2, Opus 5.6 and Sonnet 5.6](#claude-fable-52-opus-56-and-sonnet-56) |
-| Native OpenAI models | for example `gpt-6.3-astra` | bundled limits | Require a ChatGPT plan |
+| Model                                            | Slug                                           | Context                      | Notes                                                                                                                                            |
+| ------------------------------------------------ | ---------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **DeepSeek V4.1 Flash 1017** (default)           | `deepseek/deepseek-v4.1-flash-1017`            | 960,000 tokens               | The default, through many endpoints; see [DeepSeek context window](#deepseek-context-window)                                                     |
+| **DeepSeek V4.1 Flash 1214**                     | `deepseek/deepseek-v4.1-flash-1214`            | 960,000 tokens               | DeepSeek's newer Flash release; DeepSeek's own endpoint for it may train on its inputs; see [DeepSeek V4.1 Flash 1214](#deepseek-v41-flash-1214) |
+| **DeepSeek V4.1 Flash 1017 · Ultra Spark**       | `ultra-spark-private/deepseek-v4.1-flash-1017` | 960,000 tokens               | Delegates to Muse Spark 1.3 workers, off endpoints that train; see [Ultra Spark mode](#ultra-spark-mode)                                         |
+| **DeepSeek V4.1 Flash 1017 · Ultra Spark Ember** | `ultra-spark/deepseek-v4.1-flash-1017`         | 960,000 tokens               | Delegates to Muse Ember 1.1 workers, off endpoints that train; see [Ultra Spark Ember](#ultra-spark-ember)                                       |
+| **DeepSeek V4.1 Flash 1214 · Ultra Spark**       | `ultra-spark-private/deepseek-v4.1-flash-1214` | 960,000 tokens               | Ultra Spark with a 1214 lead; see [Ultra Spark with DeepSeek 1214](#ultra-spark-with-deepseek-1214)                                              |
+| **DeepSeek V4.1 Flash 1214 · Ultra Spark Ember** | `ultra-spark/deepseek-v4.1-flash-1214`         | 960,000 tokens               | Ultra Spark Ember with a 1214 lead; see [Ultra Spark with DeepSeek 1214](#ultra-spark-with-deepseek-1214)                                        |
+| **Muse Spark 1.3**                               | `openrouter/meta/muse-spark-1.3`               | 1,048,576 tokens             | Its endpoint does not train on its inputs; see [Muse Spark 1.3](#muse-spark-13)                                                                  |
+| **Muse Ember 1.1**                               | `openrouter/meta/muse-ember-1.1`               | 1,048,576 tokens             | A lightweight Muse; its endpoint does not train on its inputs; see [Muse Ember 1.1](#muse-ember-11)                                              |
+| **GPT-6.2 Sol (OpenRouter)**                     | `openrouter/openai/gpt-6.2-sol`                | 272,000 up to 872,000 tokens | Billed to OpenRouter credit, beside the native model; see [GPT-6.2 Sol](#gpt-62-sol)                                                             |
+| **GPT-6.3 Astra (OpenRouter)**                   | `openrouter/openai/gpt-6.3-astra`              | 272,000 up to 872,000 tokens | Billed to OpenRouter credit, beside the native model; see [GPT-6.3 Astra](#gpt-63-astra)                                                         |
+| **GPT-6.1 Terra (OpenRouter)**                   | `openrouter/openai/gpt-6.1-terra`              | 272,000 up to 872,000 tokens | Billed to OpenRouter credit, beside the native model; see [GPT-6.1 Terra](#gpt-61-terra)                                                         |
+| **GPT-6 Luna (OpenRouter)**                      | `openrouter/openai/gpt-6-luna`                 | 272,000 up to 872,000 tokens | Billed to OpenRouter credit, beside the native model; see [GPT-6 Luna](#gpt-6-luna)                                                              |
+| **Claude Fable 5.2**                             | `anthropic/claude-fable-5-2`                   | 1,000,000 tokens             | Anthropic's API or OpenRouter, as for Sonnet; see [Claude Fable 5.2](#claude-fable-52)                                                           |
+| **Claude Opus 5.6**                              | `anthropic/claude-opus-5-6`                    | 1,000,000 tokens             | Anthropic's API or OpenRouter, as for Sonnet                                                                                                     |
+| **Claude Sonnet 5.6**                            | `anthropic/claude-sonnet-5-6`                  | 1,000,000 tokens             | Anthropic's API or OpenRouter; see [Claude Fable 5.2, Opus 5.6 and Sonnet 5.6](#claude-fable-52-opus-56-and-sonnet-56)                           |
+| Native OpenAI models                             | for example `gpt-6.3-astra`                    | bundled limits               | Require a ChatGPT plan                                                                                                                           |
 
 #### DeepSeek context window
 
@@ -350,12 +350,12 @@ codex -m deepseek/deepseek-v4.1-flash-1017
 > [!WARNING]
 > DeepSeek's own endpoint may train on prompts and completions, according to OpenRouter's data policy. OpenRouter can route a DeepSeek model there where it lists that endpoint, as it does for 1214, and Codex sends file contents and command output with each step. For code you are not willing to share, use an [Ultra Spark](#ultra-spark-mode) model, or exclude such endpoints in your OpenRouter privacy settings.
 
-| Catalog setting | Value | Meaning |
-| --- | --- | --- |
-| `context_window` | `960000` | Configured context window in tokens. |
-| `max_context_window` | `960000` | Maximum context window declared by this entry. |
-| `effective_context_window_percent` | `95` | Effective budget of **912,000 tokens** (`960,000 × 95%`). |
-| `auto_compact_token_limit` | `null` | No explicit compaction threshold supplied by the catalog. |
+| Catalog setting                    | Value    | Meaning                                                   |
+| ---------------------------------- | -------- | --------------------------------------------------------- |
+| `context_window`                   | `960000` | Configured context window in tokens.                      |
+| `max_context_window`               | `960000` | Maximum context window declared by this entry.            |
+| `effective_context_window_percent` | `95`     | Effective budget of **912,000 tokens** (`960,000 × 95%`). |
+| `auto_compact_token_limit`         | `null`   | No explicit compaction threshold supplied by the catalog. |
 
 - **The budget** covers the whole conversation context, including instructions, messages, and tool results; it is not a maximum output length. These are the project's configured limits, not a live measurement of upstream capacity, and native OpenAI models keep their bundled limits.
 - **After an OpenAI or Claude model:** DeepSeek runs only on endpoints that do not collect data; `CODEX_ROUTER_PROVIDER_ORDER` can put the ones you prefer first.
