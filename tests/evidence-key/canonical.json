@@ -1,0 +1,18 @@
+{
+"midwife": "0.20.1",
+"about": "JSON values, their one canonical text, and its SHA-256. Keys sort by code point, not by UTF-16 unit.",
+"cases": [
+{"json": "{\"b\": 1, \"a\": {\"d\": [], \"c\": {}}, \"B\": null, \"\\u00e9\": true, \"e\": false}", "canonical": "{\"B\":null,\"a\":{\"c\":{},\"d\":[]},\"b\":1,\"e\":false,\"é\":true}", "sha256": "2210a255cda1854e80aebb6688d5f9e5553fa70e158f49ef9d912a826f1a4c63"},
+{"json": "[\"\", \" \", \"a\\tb\\nc\\rd\\be\\ff\\\"g\\\\h/i\"]", "canonical": "[\"\",\" \",\"a\\tb\\nc\\rd\\be\\ff\\\"g\\\\h/i\"]", "sha256": "fc96b540779ddb4b237a6bd4477e248b91a908d304ea27d27b42fe2ee0ae492d"},
+{"json": "\"\\u0000\\u0001\\u001f\\u007f\\u0080\\u2028\\u2029\\ufeff\"", "canonical": "\"\\u0000\\u0001\\u001f  ﻿\"", "sha256": "fa5537bf92fe7d09fba3726358dc1dea9235e87d9ab8538b98f3ef93a704ed2b"},
+{"json": "\"\\u010covje\\u010de, ne ljuti se\"", "canonical": "\"Čovječe, ne ljuti se\"", "sha256": "43b4a191f350ae8f747523bde06ccfaf39853e6e458935d6637c6d879f69668d"},
+{"json": "\"e\\u0301 is not \\u00e9\"", "canonical": "\"é is not é\"", "sha256": "62b288919683e8f1b8dea2ed10d79c86f54fea808e57981926fddd933aebb264"},
+{"json": "{\"\\ud83c\\udfb2\": \"above U+FFFF\", \"\\uff21\": \"below it, yet after it in UTF-16\", \"z\": 1}", "canonical": "{\"z\":1,\"Ａ\":\"below it, yet after it in UTF-16\",\"🎲\":\"above U+FFFF\"}", "sha256": "9f6dd6d3cebf30b6a7588ff1f3fcceaec87ad8951386fa45dc42477fdc190e8c"},
+{"json": "{\"10\": 1, \"9\": 2, \"1\": 3, \"-1\": 4}", "canonical": "{\"-1\":4,\"1\":3,\"10\":1,\"9\":2}", "sha256": "f1611fafa4a430bd884f3889d766b1eb3fd257f44507c969c2878d38b0553a1e"},
+{"json": "[0, -1, 9007199254740991, -9007199254740991]", "canonical": "[0,-1,9007199254740991,-9007199254740991]", "sha256": "d1f4b91349edc7ebd49ff1de73304f618c38a7456b5e36df82573d372466fff6"},
+{"json": "{\"a\": \"<&>'\", \"\": \"an empty key\"}", "canonical": "{\"\":\"an empty key\",\"a\":\"<&>'\"}", "sha256": "f3fdfd34359c470d1ceafcfc2caa256f9e1b9944fcee231bc46af6403a4d766a"},
+{"json": "{\"why\": 1, \"label\": 2, \"because\": 3}", "canonical": "{\"because\":3,\"label\":2,\"why\":1}", "sha256": "c34a5b65e091841fb2529d0ec1ec855ebc2c7cca1ebe710ca1b851ad9b273251"},
+{"json": "\"\\ud83d\\udc68\\u200d\\ud83d\\udc69\\u200d\\ud83d\\udc67\"", "canonical": "\"👨‍👩‍👧\"", "sha256": "ea4ce376a40e13d414579146c4615c431fc7a2844b9f7a0ea8556dae62da4b50"},
+{"json": "{\"__proto__\": 1, \"constructor\": 2, \"toString\": 3}", "canonical": "{\"__proto__\":1,\"constructor\":2,\"toString\":3}", "sha256": "fe85211a79358aa5ffec05f526934e733795ae1b40f26d5ce326347aa9f1cb8f"}
+]
+}

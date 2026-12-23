@@ -1,0 +1,36 @@
+{
+"midwife": "0.20.1",
+"about": "What the other wording makes of a text: whole words, one pass, capitals kept. The map is given as the frame gives it.",
+"unicode": "15.1.0",
+"cases": [
+{"map": {"library": "reading house"}, "text": "The library. A Library, the LIBRARY, libraries, library's, my_library, library2, (library)", "gives": "The reading house. A Reading house, the READING HOUSE, libraries, reading house's, my_library, library2, (reading house)"},
+{"map": {"a": "b", "b": "a"}, "text": "a b A B ab a-b a.b", "gives": "b a B A ab b-a b.a"},
+{"map": {"red mark": "blue stamp", "mark": "sign"}, "text": "a red mark, a mark, a Red Mark, a RED MARK, red  mark", "gives": "a blue stamp, a sign, a Blue stamp, a BLUE STAMP, red  sign"},
+{"map": {"20%": "a fifth", "C++": "Rust", "%": "percent"}, "text": "20% of C++, 120%, 20%%, C+++, 5 %, 5%, (20%), c++", "gives": "a fifth of Rust, 120%, 20%%, C+++, 5 percent, 5%, (a fifth), Rust"},
+{"map": {"$5": "five"}, "text": "$5 $$5 $50 a$5 US$5 $5$", "gives": "five $$5 $50 a$5 US$5 five$"},
+{"map": {"č": "ch", "ljuti": "smije", "žaba": "riba"}, "text": "Čovječe, ne ljuti se. Ljuti. LJUTI. č Č žaba ŽABA Žaba žabac", "gives": "Čovječe, ne smije se. Smije. SMIJE. ch Ch riba RIBA Riba žabac"},
+{"map": {"straße": "weg"}, "text": "straße Straße STRASSE STRAßE strasse", "gives": "weg Weg STRASSE Weg strasse"},
+{"map": {"weg": "straße"}, "text": "weg Weg WEG", "gives": "straße Straße STRASSE"},
+{"map": {"i": "j"}, "text": "i I İ ı í i̇", "gives": "j J J j í j̇"},
+{"map": {"istanbul": "ankara"}, "text": "istanbul Istanbul ISTANBUL İstanbul", "gives": "ankara Ankara ANKARA Ankara"},
+{"map": {"s": "z"}, "text": "s S ſ ß", "gives": "z Z z ß"},
+{"map": {"k": "q"}, "text": "k K K", "gives": "q Q Q"},
+{"map": {"σοφος": "λογος", "λόγος": "νόμος"}, "text": "σοφος σοφοσ ΣΟΦΟΣ λόγος ΛΌΓΟΣ Λόγος", "gives": "λογος λογος ΛΟΓΟΣ νόμος ΝΌΜΟΣ Νόμος"},
+{"map": {"ǆ": "x"}, "text": "ǆ ǅ Ǆ", "gives": "x x X"},
+{"map": {"дом": "лес"}, "text": "дом Дом ДОМ домик", "gives": "лес Лес ЛЕС домик"},
+{"map": {"图书馆": "学校"}, "text": "图书馆 图书馆很大 (图书馆) 在图书馆", "gives": "学校 图书馆很大 (学校) 在图书馆"},
+{"map": {"é": "e"}, "text": "é é É café", "gives": "e é E café"},
+{"map": {"cafe": "bar"}, "text": "cafe café Cafe", "gives": "bar baŕ Bar"},
+{"map": {"🎲": "die", "die": "🎲"}, "text": "🎲 🎲🎲 a🎲 die Die DIE dies", "gives": "die 🎲🎲 a🎲 🎲 🎲 🎲 dies"},
+{"map": {"٣": "3", "3": "٣"}, "text": "٣ 3 33 ٣٣ a3", "gives": "3 ٣ 33 ٣٣ a3"},
+{"map": {"x": "\\1 $& $1 \\g<0>"}, "text": "x X (x)", "gives": "\\1 $& $1 \\g<0> \\1 $& $1 \\g<0> (\\1 $& $1 \\g<0>)"},
+{"map": {"(a)": "[b]", "a.c": "dot"}, "text": "(a) (A) ((a)) a.c abc a.c.", "gives": "[b] [b] ((a)) dot abc dot."},
+{"map": {"it": "x"}, "text": "it It IT it’s it it it​it it﻿it itit", "gives": "x X X x’s x x x​x x﻿x xx"},
+{"map": {"-": "minus"}, "text": "a - b a-b -- - -1", "gives": "a minus b a-b -- minus -1"},
+{"map": {"ﬁ": "fi", "fi": "ﬁ"}, "text": "ﬁ fi Fi FI ﬁn", "gives": "fi ﬁ FI FI ﬁn"},
+{"map": {"ᾳ": "a"}, "text": "ᾳ ᾼ ΑΙ", "gives": "a a ΑΙ"},
+{"map": {"_": "u"}, "text": "_ __ a_b _a", "gives": "u __ a_b _a"},
+{"map": {" gap ": "|"}, "text": "a gap b gap c", "gives": "a gap b gap c"},
+{"map": {" gap ": "|"}, "text": " gap ", "gives": "|"}
+]
+}
