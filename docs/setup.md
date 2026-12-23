@@ -252,6 +252,14 @@ CODEX_ROUTER_DISABLE_ANALYTICS=0 node install.mjs
 
 `/feedback` still sends a report only when you submit one.
 
+Since 0.180.0, Codex also asks OpenAI at start which of its features to switch on. The request holds an installation ID, Codex's version, your language and system, and your ChatGPT account when you are signed in; it holds no prompts, files, or model choices.
+
+Turning analytics off stops the reports on these switches, but not the request. This stops the request as well, once Codex restarts:
+
+```sh
+codex features disable statsig_gates
+```
+
 #### Native OpenAI models
 
 Codex's bundled models are native OpenAI models and need a ChatGPT plan. Hidden ones stay usable by name, such as `codex -m gpt-6.3-astra`; rerun the installer after your plan changes.
@@ -268,7 +276,7 @@ To list them whatever the plan, install with:
 CODEX_ROUTER_NATIVE_MODELS=show node install.mjs
 ```
 
-Approvals need no plan: `approvals_reviewer` defaults to `user`, so you answer prompts yourself. `auto_review` hands them to `codex-auto-review`, a native OpenAI model that fails without a plan; full access is not needed to work without one.
+Approvals need no plan: with the router, `approvals_reviewer` defaults to `user`, so you answer prompts yourself. `auto_review` hands them to `codex-auto-review`, a native OpenAI model that fails without a plan; full access is not needed to work without one.
 
 #### Spawned-agent limit
 
