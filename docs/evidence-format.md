@@ -8,7 +8,7 @@ How a program writes a test for `POST /v1/evidence`: what is asked, what is chan
 - [The trials](#the-trials): what is changed, and what each change has to show
 - [How the answers are read](#how-the-answers-are-read): the rules, in their order
 - [When several rules decide](#when-several-rules-decide): one frame for each rule, and what the program does with the answers
-- [Word a question that holds](#word-a-question-that-holds): why an answer wavers, and what to do about it
+- [Word a question that holds](#word-a-question-that-holds): why an answer wavers, what to do about it, and how many lines to send
 - [Which models answer](#which-models-answer): the three routes, and the level of thinking
 - [If you come from Gadfly](#if-you-come-from-gadfly): what the gate takes of its frames, and what it refuses
 
@@ -184,6 +184,8 @@ This is the router's own:
 
 The line names itself too, so take it out of the list. Such a list can be too wide.
 
+**It can shorten a question, too.** Luna at `medium` saw one claim and 21 lines, some quoted from a law and some about a case, and named the lines the claim needs. Luna without thinking then read only those, for ten claims in turn, and answered as expected in 30 of 30 runs. That was measured with Gadfly, before the router had `point`.
+
 ---
 
 ### The trials
@@ -267,7 +269,7 @@ A rule that nobody asked about is missing from this table without a trace. So wi
 
 ### Word a question that holds
 
-A test holds an answer that changes from call to call, so the wording decides how much is ever released. This advice comes from one board game, read by `openrouter/openai/gpt-6-luna` without thinking. Another model or another text may need something else.
+A test holds an answer that changes from call to call, so the wording decides how much is ever released. This advice comes from one board game, and that on [how many lines to send](#how-many-lines-to-send) from cases held against the text of a law, all read by `openrouter/openai/gpt-6-luna` without thinking. Another model or another text may need something else.
 
 - **Ask about one rule, and have the reason written before the label.** As first answers, before any test, 18 of 22 moves were then right and none wrong. One question for all the rules brought 13 to 15 right and 4 wrong. Neither change was enough alone.
 - **Put every fact in a line, and none in the question.** A trial can cut a line, but never the question. A fact that the question repeats is still there after the bypass, so the answer can stay, and is then held.
@@ -343,6 +345,17 @@ These keys take the place of the same ones in the [first example](#send-a-test),
 **A new wording is a second try.** One program worded three held questions anew, and all three were released. Asked again word for word, two of the three would have been released as well. So decide how many wordings a question gets before you send the first, and count the answers from a later one apart.
 
 **What is still held.** Over five runs of two games, questions on the four simplest rules were released in 195 of 199 tests. Those on a rule with three conditions were released in 27 of 48, worded the same way. Expect such a question to stay open, and have a person ready for it.
+
+#### How many lines to send
+
+Give a question the lines it rests on and the lines that explain their words, and no others. In the counts below, a case is open when no firm answer came out.
+
+- **Lines that belong to other questions can do harm.** One claim that takes five steps was read right in 16 of 36 calls with all 21 lines, and in 35 with only the 10 lines its steps rest on. The steps were within reach: made false at any one of four of them, the claim was read right in all 36 calls, with every line there.
+- **The harm showed in long claims only.** Of ten claims, eight were read right in at least 35 of 36 calls with all 21 lines. The two others take several steps, and came to 16 and 2. With only the lines a model had pointed at, both came to 35.
+- **One line a question is narrow enough.** Over 26 real cases, one question for each line brought 20 right, 5 open and 1 wrong. One for each purpose inside a line brought 21 right, 1 open and 4 wrong, so split a line further only where you have measured it.
+- **A narrow question can be sure and wrong.** Over 30 real cases, one claim over all the lines a model had pointed at brought 22 right, 8 open and none wrong, and one question for each of those lines 27 right, none open and 3 wrong. All three said "no" where the answer fixed beforehand was "yes". Where a wrong "no" is costly, have a person look at it.
+
+**What this does not show.** None of this went through the gate, and no "no" was tested by cutting its lines, so the gate might have released the three wrong ones. On the 30 cases, more changed than the number of lines: the shape of the question did too, and a program joined the answers. The one claim had also been improved on those same cases.
 
 ---
 
