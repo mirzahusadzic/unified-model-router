@@ -379,15 +379,15 @@ A reply is passed on only when it has arrived whole. Hanging up before that canc
 
 #### Errors of a question
 
-| HTTP | `error.code`         | Means                                                                                     |
-| ---- | -------------------- | ----------------------------------------------------------------------------------------- |
-| 400  | `decisions_request`  | The body or a header is not as described here                                             |
-| 400  | `decisions_model`    | The model is not one of the two; ask any other at `POST /v1/responses`                    |
-| 409  | `data_policy`        | The operator lists the model as one that trains on its inputs                             |
-| 413  | `decisions_request`  | The body is over 64 MiB                                                                   |
-| 502  | `openrouter_refused` | OpenRouter refused for good: the key, the credits, or no endpoint that fits               |
-| 502  |                      | The connection to OpenRouter failed, or its reply broke off; the call may still be billed |
-| 503  | `decisions_model`    | The router has no OpenRouter key                                                          |
+| HTTP | `error.code`         | Means                                                                                                        |
+| ---- | -------------------- | ------------------------------------------------------------------------------------------------------------ |
+| 400  | `decisions_request`  | The body or a header is not as described here                                                                |
+| 400  | `decisions_model`    | The model is not one of the two; ask any other at `POST /v1/responses`                                       |
+| 409  | `data_policy`        | The operator lists the model as one that trains on its inputs                                                |
+| 413  | `decisions_request`  | The body is over 64 MiB                                                                                      |
+| 502  | `openrouter_refused` | OpenRouter refused for good: the key, the credits, or no endpoint that fits                                  |
+| 502  |                      | The connection to OpenRouter failed, or its reply broke off or was over 16 MiB; the call may still be billed |
+| 503  | `decisions_model`    | The router has no OpenRouter key                                                                             |
 
 `openrouter_refused` comes with two more keys, and asking again would not help until the cause is gone:
 
@@ -513,13 +513,13 @@ The real cost is far lower, since English text has four or five bytes to a token
 
 `judge` gives the category, and hands over the answer for `carried` alone.
 
-| Key                 | Type           | Holds                                                                                                                                                                          |
-| ------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `category`          | string         | `carried`, `cooled`, `coupled but misaligned` or `unresolved`, by [the rules](evidence-format.md#how-the-answers-are-read)                                                     |
-| `answer`            | string         | The label the model agreed on; only when `carried`                                                                                                                             |
-| `designatedOpening` | string         | The label the answer stayed at, where it is [the one](evidence-format.md#the-designated-opening) the frame names for a question without its evidence; never beside an `answer` |
-| `raw`               | string         | All that the model wrote in the baseline's first call with the agreed label; only with a `designatedOpening`, and not for a decision model                                     |
-| `probabilities`     | object or null | The probability a decision model gave each label in the baseline's call, from 0 to 1; `null` when the provider sent none. Only with an `answer` or a `designatedOpening`       |
+| Key                 | Type           | Holds                                                                                                                                                                                                                    |
+| ------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `category`          | string         | `carried`, `cooled`, `coupled but misaligned` or `unresolved`, by [the rules](evidence-format.md#how-the-answers-are-read)                                                                                               |
+| `answer`            | string         | The label the model agreed on; only when `carried`                                                                                                                                                                       |
+| `designatedOpening` | string         | The label the answer stayed at, where it is [the one](evidence-format.md#the-designated-opening) the frame names for a question without its evidence; never beside an `answer`                                           |
+| `raw`               | string         | All that the model wrote in the baseline's first call with the agreed label; only with a `designatedOpening`, and not for a decision model                                                                               |
+| `probabilities`     | object or null | The probability a decision model gave each label in the baseline's call, as the provider sent it: from 0 to 1, without a label it left out, and `null` when it sent none. Only with an `answer` or a `designatedOpening` |
 
 A carried answer, without its `frame`:
 
