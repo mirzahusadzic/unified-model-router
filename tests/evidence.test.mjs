@@ -352,6 +352,8 @@ test('evidence: the API page names every code, and every key of every reply', as
   await take({ mode: 'judge', frame: opens });
   answer = chooses(byRule);
   for (const mode of ['judge', 'records']) await take({ mode, frame: gemini });
+  answer = call => call.refuse(200, decided(byRule(formOf(call)), { model: `model-${calls.length}` }));
+  await take({ mode: 'judge', frame: gemini });
   answer = call => call.refuse(401, { error: { message: 'Bad key', code: 'invalid_api_key' } });
   await take({ mode: 'judge', frame });
   // A frame, its trials' levels and a provider's counts have names of their own.
@@ -376,6 +378,7 @@ test('evidence: the API page names every code, and every key of every reply', as
     'opening',
     'notNamed',
     'served',
+    'models',
     'reason',
   ])
     assert.ok(answered.has(name), `no reply here has ${name}`);
@@ -967,6 +970,40 @@ test('evidence: an answer that is cut off or unreadable is no failed call', asyn
   }
 });
 
+test('evidence: replies that name two models end the test, with no answer', async () => {
+  // Labels that would be carried, so the names alone make the difference.
+  const byTurn = (names, send) => {
+    let turn = 0;
+    return call => send(call, names[turn++ % names.length]);
+  };
+  const streamed = (call, model) => call.send(ended(labelled(usual(call)), { model }));
+  const chosen = (call, model) => call.refuse(200, decided(byRule(formOf(call)), { model }));
+  for (const [asked, send] of [
+    [frame, streamed],
+    [gemini, chosen],
+  ]) {
+    for (const mode of ['judge', 'records']) {
+      const where = `${asked.battery.model}, ${mode}`;
+      answer = byTurn(['model-b', 'model-a'], send);
+      const { status, last, lines } = await ask({ mode, frame: asked });
+      assert.deepEqual(
+        [status, last.error?.code, last.error?.models],
+        [200, 'evidence_served', ['model-a', 'model-b']],
+        where,
+      );
+      assert.match(last.error.message, /model-a and model-b/, where);
+      assert.equal(logged('evidence.finished').at(-1).reason, 'evidence_served', where);
+      for (const key of ['answer', 'category', 'levels', 'probabilities', 'raw']) assert.ok(!(key in last), where);
+      // Under records, what arrived stays: the last line before the error is the second name's.
+      if (mode === 'records') assert.match(lines.at(-2).served, /^model-[ab] via /, where);
+      // One name is one model, and a reply without a name says nothing against it.
+      answer = byTurn(['model-a', ''], send);
+      const { last: one } = await ask({ mode, frame: asked });
+      assert.equal(one.category, 'carried', where);
+    }
+  }
+});
+
 test('evidence: an answer whose pieces alone arrived is read from them', async () => {
   answer = call =>
     call.send([
@@ -1542,7 +1579,7 @@ test('evidence: a decision model is asked through the decisions API, once a form
     endpoint: 'google-vertex/global',
     dataPolicy: 'deny',
     zdr: false,
-    served: ['google/gemini-decision-2-20261215 via google-vertex/global (route openrouter)'],
+    served: ['google/gemini-decision-2-20261215 via google-vertex/global (route openrouter; provider Google)'],
   });
 });
 
@@ -1594,7 +1631,7 @@ test('evidence: under records a decision model says how sure it was of every ans
     probabilities: weighed('no'),
     raw: JSON.stringify(decided('no').answers.label),
     usage: { input_tokens: 90, output_tokens: 0 },
-    served: 'google/gemini-decision-2-20261215 via google-vertex/global (route openrouter)',
+    served: 'google/gemini-decision-2-20261215 via google-vertex/global (route openrouter; provider Google)',
   });
   assert.deepEqual(
     lines.slice(0, -1).map(({ probabilities }) => probabilities.no),
@@ -1616,6 +1653,21 @@ test('evidence: under records a decision model says how sure it was of every ans
       [(await judge({ frame: gemini })).last].map(reply => [reply.answer, reply.probabilities]),
       [['no', null]],
     );
+  }
+});
+
+test('evidence: the provider a decision model names stands beside the endpoint asked for', async () => {
+  const via = 'google/gemini-decision-2-20261215 via google-vertex/global (route openrouter';
+  for (const [provider, served] of [
+    ['Google', `${via}; provider Google)`],
+    ['Another Lab', `${via}; provider Another Lab)`],
+    [undefined, `${via})`],
+    ['', `${via})`],
+    [7, `${via})`],
+  ]) {
+    answer = chooses(byRule, { provider });
+    const { last } = await judge({ frame: gemini });
+    assert.deepEqual([last.category, last.conditions.served], ['carried', [served]], String(provider));
   }
 });
 

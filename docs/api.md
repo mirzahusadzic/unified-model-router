@@ -463,17 +463,19 @@ Every call on OpenRouter asks for an endpoint that does not collect data. This k
 | `limits`     | object | The four limits that held                                                         |
 | `conditions` | object | What was asked, and where, below                                                  |
 
-| Under `conditions` | Type           | Holds                                                                                                                      |
-| ------------------ | -------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `model`            | string         | The name in the frame                                                                                                      |
-| `upstreamModel`    | string         | The name the provider gets                                                                                                 |
-| `reasoning`        | string or null | The level of thinking in the frame; `null` when it names none                                                              |
-| `route`            | string         | `openai-api`, `anthropic` or `openrouter`                                                                                  |
-| `endpoint`         | string or null | The one OpenRouter endpoint; `null` on the other routes                                                                    |
-| `dataPolicy`       | string         | Always `deny`                                                                                                              |
-| `zdr`              | boolean        | Whether the test asked for an endpoint that keeps no data                                                                  |
-| `revision`         | string         | The router's, as `/health` gives it                                                                                        |
-| `served`           | list           | Who answered, once each, such as `gpt-6-luna-0901 via OpenAI (route openai-api)`; not under `check`, nor beside an `error` |
+| Under `conditions` | Type           | Holds                                                                                                                                     |
+| ------------------ | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `model`            | string         | The name in the frame                                                                                                                     |
+| `upstreamModel`    | string         | The name the provider gets                                                                                                                |
+| `reasoning`        | string or null | The level of thinking in the frame; `null` when it names none                                                                             |
+| `route`            | string         | `openai-api`, `anthropic` or `openrouter`                                                                                                 |
+| `endpoint`         | string or null | The one OpenRouter endpoint; `null` on the other routes                                                                                   |
+| `dataPolicy`       | string         | Always `deny`                                                                                                                             |
+| `zdr`              | boolean        | Whether the test asked for an endpoint that keeps no data                                                                                 |
+| `revision`         | string         | The router's, as `/health` gives it                                                                                                       |
+| `served`           | list           | Who answered, once each, such as `gpt-6-luna-0901 via OpenAI (route openai-api)`, as told below; not under `check`, nor beside an `error` |
+
+**Who answered.** `served` begins with the model the reply names. After `via` comes OpenAI, Anthropic or, on OpenRouter, the endpoint you asked for. A decision model's reply also names its provider, as in `google/gemini-decision-2-20261215 via google-vertex/global (route openrouter; provider Google)`.
 
 All but `check` also count their calls:
 
@@ -615,6 +617,7 @@ A request that cannot be tested is refused before any call, with HTTP 400 unless
 | `evidence_open`        | The frame can never be `carried`                                                       | Add what `obligations` names              |
 | `evidence_limit`       | A limit was too low, before the first call or on the way                               | Raise it, or ask less; `lines` is fixed   |
 | `evidence_refused`     | The provider refused in a way no retry fixes                                           | Check the key, the credits or the model   |
+| `evidence_served`      | The replies named two models, so their answers do not compare                          | Send it again, or name another endpoint   |
 | `data_policy`          | HTTP 409: the model trains on its inputs                                               | Choose another model                      |
 | `evidence_failed`      | HTTP 500: a fault of the router                                                        | Look for `evidence.failed` in the log     |
 
@@ -628,6 +631,7 @@ Some have more beside `code` and `message`:
 | `evidence_refused` | `reason`      | string | What the provider called it, such as `invalid_api_key`                                                           |
 | `evidence_refused` | `status`      | number | The provider's own HTTP status                                                                                   |
 | `evidence_refused` | `route`       | string | Where it was refused, as `conditions.route`                                                                      |
+| `evidence_served`  | `models`      | list   | The two names                                                                                                    |
 
 For `lines`, name fewer `kinds` in each call and make several. Every call still reads the whole document, and only lines of those kinds count.
 

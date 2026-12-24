@@ -564,9 +564,17 @@ async function costOf({ route: { target, upstreamModel } }, answered) {
   return Number.isFinite(answered.usage?.cost) ? answered.usage.cost : null;
 }
 
-function servedBy({ route: { target, endpoint } }, model, thinking) {
-  const provider = { anthropic: 'Anthropic', 'openai-api': 'OpenAI' }[target.provider] ?? endpoint;
-  return `${typeof model === 'string' && model ? `${model} via ` : ''}${provider} (route ${target.provider}${thinking ? `; thinking ${thinking}` : ''})`;
+const nameIn = value => (typeof value === 'string' && value ? value : null);
+
+// What a reply says of who answered: the model it names, and the same in words.
+// OpenRouter's part there is the endpoint the frame asked for, since a stream
+// names no provider. A decision model's reply does, and that name stands beside it.
+function servedBy({ route: { target, endpoint } }, reply, thinking) {
+  const model = nameIn(reply.model);
+  const asked = { anthropic: 'Anthropic', 'openai-api': 'OpenAI' }[target.provider] ?? endpoint;
+  const provider = nameIn(reply.provider);
+  const how = [`route ${target.provider}`, thinking && `thinking ${thinking}`, provider && `provider ${provider}`];
+  return { model, served: `${model ? `${model} via ` : ''}${asked} (${how.filter(Boolean).join('; ')})` };
 }
 
 // A refused call: the same request would be refused again, which ends the test,
@@ -605,12 +613,12 @@ async function readDecision(test, body) {
   } catch {
     return { opening: 'the reply is not JSON', failed: true };
   }
-  const { model, usage, answers } = isObject(reply) ? reply : {};
+  const { model, provider, usage, answers } = isObject(reply) ? reply : {};
   // What a call cost is no count, though a price of nothing is a whole number.
   const { cost, cost_details: parts, ...counts } = isObject(usage) ? usage : {};
   const seen = {
     usage: wholeCounts(counts),
-    served: servedBy(test, model),
+    ...servedBy(test, { model, provider }),
     cost: await costOf(test, { usage: { cost } }),
   };
   const answer = answers?.label;
@@ -652,7 +660,7 @@ function askOnce(test, trial, log) {
       const seen = {
         raw: text,
         usage: wholeCounts(answered.usage),
-        served: servedBy(test, answered.model, thinking),
+        ...servedBy(test, { model: answered.model }, thinking),
         cost: await costOf(test, answered),
       };
       if (status === 'completed') return settle({ ...seen, ...test.read(text) });
@@ -777,6 +785,8 @@ function runTest(test, { log, onRecord }) {
   const running = new Set();
   const records = [];
   const costs = [];
+  // The models the replies name. A test compares one model's answers.
+  const models = new Set();
   // What the first question's calls said, whole: a record holds only its beginning.
   const whole = [];
   let calls = 0;
@@ -806,6 +816,7 @@ function runTest(test, { log, onRecord }) {
       probabilities = null,
       raw,
       usage,
+      model = null,
       served,
       cost,
       billed,
@@ -843,7 +854,17 @@ function runTest(test, { log, onRecord }) {
     state.room = wanted(state.answers, standing);
     state.over = enough(trial.id, state.answers, standing);
     decided ||= mode === 'judge' && neverSteady(answers, standing);
-    if (usage.output_tokens > limits.outputTokens) {
+    if (model) models.add(model);
+    if (models.size > 1) {
+      const names = [...models].sort();
+      finish({
+        error: {
+          code: 'evidence_served',
+          models: names,
+          message: `The replies name two models, ${names.join(' and ')}, so their answers do not compare`,
+        },
+      });
+    } else if (usage.output_tokens > limits.outputTokens) {
       passed(
         'outputTokens',
         `The provider spent more output tokens on a call than the ${limits.outputTokens} limits.outputTokens allows`,
@@ -1061,7 +1082,7 @@ export async function serveEvidence({ request, response, requestId, requestInfo,
     finished('info', summary);
     writeLine(answer);
   } else if (outcome.error) {
-    finished('error', { reason: outcome.error.reason ?? outcome.error.limit });
+    finished('error', { reason: outcome.error.reason ?? outcome.error.limit ?? outcome.error.code });
     writeLine({ mode, error: outcome.error, ...about });
   } else finished('info', { reason: 'stopped' });
   response.end();

@@ -131,7 +131,7 @@ The router enforces the first list below, since it makes every call and holds ev
 - **Only calls that cannot matter are left out.** A trial ends once no further answer could change its label. `judge` ends the whole test once the answer wavers so much that `unresolved` is certain. The category is the one all the calls would have given.
 - **The number of calls gives no answer away.** It shows how evenly the answers fell, and never what they were.
 - **One change at a time.** Each trial differs from the first question by its own change alone. The router compares what it would send before the first call.
-- **One model, one route.** Every call of a test goes to the same model on the same route. No refusal moves it to another.
+- **One model, one route.** Every call of a test asks for the same model on the same route. No refusal moves it to another. When the replies name two models, the test ends without an answer.
 - **No model that trains on its inputs,** as far as the router's operator lists it ([how](setup.md#router-settings)).
 - **The program's limits.** The number of calls, the size of the input, the output tokens and the total time.
 
@@ -142,7 +142,7 @@ The router enforces the first list below, since it makes every call and holds ev
 - **The one endpoint the program names,** on OpenRouter.
 - **The model and its level of thinking,** as the program named them.
 
-**The router only reports** who answered, as the provider or OpenRouter names it, and how sure a [decision model](evidence-format.md#decision-models) says it was.
+**The router only reports** the model each reply names, and how sure a [decision model](evidence-format.md#decision-models) says it was. On OpenRouter it adds the endpoint you asked for, which does not prove who ran the model. A decision model's reply also names its provider.
 
 ---
 
@@ -177,6 +177,7 @@ Where both lists are `null`, the program can send the request again, since no ca
 - **Before it relies on a decision model or on `zdr`,** it looks for `evidenceKinds` and `evidenceProvider` there. A router without them refuses such a test.
 - **From the category,** under `judge`: `carried` comes with the `answer`, and no other category does. Without an `answer` there is nothing to act on. A `designatedOpening` says that evidence is missing, so the program can ask a person for it.
 - **From the failed calls:** `failedCalls` counts the calls that brought no response. Only where there are some is a request worth sending again. Repeating one until it is carried would pick the answer by luck. Trying [new wordings](evidence-format.md#word-a-question-that-holds) can do the same.
+- **From the error:** `evidence_served` says that the replies named two models, and gives both names. An older router lists both under `conditions.served` and can still hand over the answer.
 - **From the conditions:** Every result but that of `point` repeats the frame and its hash. All of them name the model, the level of thinking, the route, the data policy, whether `zdr` was asked, and the router's revision, and after a call who answered.
 
 ---
