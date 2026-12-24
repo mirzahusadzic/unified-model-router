@@ -28,10 +28,11 @@ const sessionSideRetentionMs = 30 * 24 * 60 * 60 * 1000;
 // Requests refresh a session's record at most daily, so active sessions never expire.
 const sessionSideRefreshMs = 24 * 60 * 60 * 1000;
 // A record older than the retention counts as absent, also in a router that has
-// run for longer than that; the next write prunes it. A private session, such
-// as an Ultra Spark one, never expires: its thread holds code that must not
-// reach an endpoint that trains, however long it sits idle.
-const lasting = entry => entry?.side === 'private';
+// run for longer than that; the next write prunes it. A protected session never
+// expires: its thread holds what must not reach an endpoint that trains, however
+// long it sits idle. Of the sides, only `training` expires; the route and effort
+// records, which have no side, all do.
+const lasting = entry => Boolean(entry?.side) && entry.side !== 'training';
 const current = entry =>
   entry && (lasting(entry) || Date.now() - entry.at < sessionSideRetentionMs) ? entry : undefined;
 const ultraSparkWorkerModels = {
@@ -167,7 +168,7 @@ function clearWorkerModel(sessionId) {
 // took: Claude on Anthropic's, or an OpenAI model on OpenAI's. Prompt caches,
 // Claude's signed thinking and OpenAI's encrypted reasoning stay with the route
 // that made them, so moving a thread costs a full cache write and its earlier
-// reasoning. Records follow the isolation records' retention and survive
+// reasoning. Records expire 30 days after a session's last request and survive
 // restarts. After a refusal no retry can fix, the API is tried again for new
 // sessions an hour later: for every model when the refusal was the account's,
 // such as spent credits, and otherwise for the refused model alone.
@@ -263,8 +264,8 @@ export function openaiRoute(sessionId, { model, fallback = true, directKey, open
 // messages its request held. The fingerprint is a SHA-256 over those user
 // messages, not their text, so a change is placed again only while the
 // history still holds the same messages. Records are kept per thread, since
-// spawned agents share their parent's session ID, and follow the isolation
-// records' retention.
+// spawned agents share their parent's session ID, and expire 30 days after
+// their thread's last request.
 const claudeEffortsFile = join(dirname(envFile), 'claude-efforts.json');
 const effortNames = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
 const maxEffortChanges = 64;

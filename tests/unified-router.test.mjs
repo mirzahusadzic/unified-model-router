@@ -20,7 +20,7 @@ writeFileSync(
   join(routerHome, 'session-sides.json'),
   JSON.stringify({
     'isolation-stale': { side: 'openai', at: Date.now() - 25 * dayMs },
-    'isolation-expired': { side: 'openai', at: Date.now() - 31 * dayMs },
+    'isolation-expired': { side: 'training', at: Date.now() - 31 * dayMs },
   }),
 );
 process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
@@ -912,7 +912,7 @@ test("the worker pin follows the main thread's model when it leaves Ultra Spark 
   assert.equal(pinned.body.error.code, 'subagent_model_mismatch');
 });
 
-test('isolation records survive restarts, refresh on use, and expire after 30 idle days', async () => {
+test('isolation records survive restarts and refresh on use, and a training side expires after 30 idle days', async () => {
   const muse = { model: 'openrouter/vendor/trains', input: 'Hello' };
   // A record loaded from disk is enforced, and a neutral request refreshes it.
   await send({ model: 'deepseek/deepseek-v4.1-flash-1017', input: 'Hello' }, { 'session-id': 'isolation-stale' });
@@ -921,8 +921,8 @@ test('isolation records survive restarts, refresh on use, and expire after 30 id
   assert.ok(Date.now() - refreshed.at < 60000);
   const blocked = await exchange(JSON.stringify(muse), { 'session-id': 'isolation-stale' });
   assert.equal(blocked.status, 409);
-  // A record past the retention window was dropped when the router started.
-  await send(muse, { 'session-id': 'isolation-expired' });
+  // A training side past the retention window was dropped when the router started.
+  await send({ model: 'openrouter/openai/gpt-6-luna', input: 'Hello' }, { 'session-id': 'isolation-expired' });
 });
 
 test('OpenRouter continuation is stateless without forwarding the native session ID', async () => {

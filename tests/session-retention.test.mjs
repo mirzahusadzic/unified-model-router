@@ -9,8 +9,9 @@ import { join } from 'node:path';
 import { PassThrough, Readable, Writable } from 'node:stream';
 import { after, mock, test } from 'node:test';
 
-// Session records expire 30 days after their last request, also while the
-// router keeps running: a clock moved forward after startup must see them gone.
+// Training sides and Claude's routes expire 30 days after their last request,
+// also while the router keeps running: a clock moved forward after startup must
+// see them gone. Protected sides must outlast it.
 const day = 24 * 60 * 60 * 1000;
 let now = Date.parse('2026-01-01T00:00:00Z');
 mock.method(Date, 'now', () => now);
@@ -19,8 +20,10 @@ const home = mkdtempSync(join(tmpdir(), 'session-retention-'));
 writeFileSync(
   join(home, 'session-sides.json'),
   JSON.stringify({
-    'idle-side': { side: 'openai', at: now },
-    // A private side, such as Ultra Spark's, survives startup however old it is.
+    'idle-training': { side: 'training', at: now },
+    // A protected side survives startup however old it is.
+    'idle-openai': { side: 'openai', at: now - 400 * day },
+    'idle-claude': { side: 'anthropic', at: now - 400 * day },
     'idle-private': { side: 'private', at: now - 400 * day },
     'persisted-policy': {
       side: 'private',
@@ -166,9 +169,29 @@ test('a new Ultra Spark lead writes its session record once per request', async 
   assert.deepEqual([stored.side, stored.workerModel], ['private', 'openrouter/meta/muse-spark-1.3']);
 });
 
-test('a session side older than 30 days no longer refuses the other side', async () => {
+test('a training side is forgotten after 30 idle days', async () => {
+  assert.equal(await post('openrouter/openai/gpt-6-luna', 'idle-training'), 409);
   now += 31 * day;
-  assert.equal(await post('openrouter/vendor/trains', 'idle-side'), 200);
+  assert.equal(await post('openrouter/openai/gpt-6-luna', 'idle-training'), 200);
+});
+
+test('an OpenAI or Claude side never expires: its session keeps deny and refuses the training tier', async () => {
+  // Another session's record prunes the expired ones, and must leave these.
+  await post('openrouter/vendor/trains', 'prunes');
+  for (const [session, side] of [
+    ['idle-openai', 'openai'],
+    ['idle-claude', 'anthropic'],
+  ]) {
+    const count = forwarded.length;
+    assert.equal(await post('openrouter/vendor/trains', session), 409, session);
+    assert.equal(forwarded.length, count, session);
+    assert.equal(await post('deepseek/deepseek-v4.1-flash-1017', session), 200, session);
+    assert.equal(forwarded.at(-1).body.provider.data_collection, 'deny', session);
+    // The clock moves on while the router runs.
+    now += 400 * day;
+    assert.equal(await post('openrouter/vendor/trains', session), 409, session);
+    assert.equal(JSON.parse(readFileSync(join(home, 'session-sides.json'), 'utf8'))[session].side, side);
+  }
 });
 
 test('a non-training Ultra Spark side never expires: its session keeps deny and refuses the training tier', async () => {
