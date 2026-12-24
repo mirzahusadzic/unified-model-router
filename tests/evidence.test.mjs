@@ -880,6 +880,39 @@ test('evidence: while eight calls are out, a new test costs no walk through thos
   assert.equal(walked, 0);
 });
 
+test('evidence: a freed call goes to the first test that waits, with no walk through the others', async t => {
+  const held = [];
+  const { [Symbol.iterator]: iterate } = Array.prototype;
+  t.after(() => {
+    Array.prototype[Symbol.iterator] = iterate;
+    server.closeAllConnections();
+  });
+  answer = call => held.push(call);
+  const replies = Array.from({ length: 24 }, () => pointAt());
+  await until(() => held.length === 8 && calls.length === 8);
+  // How many waiting tests are looked at, whatever walks the queue.
+  let looked = 0;
+  Array.prototype[Symbol.iterator] = function* count() {
+    const queue = typeof this[0]?.next === 'function';
+    for (let at = 0; at < this.length; at += 1) {
+      looked += queue ? 1 : 0;
+      yield this[at];
+    }
+  };
+  for (let done = 0; done < 24; done += 1) {
+    await until(() => held.length > done);
+    names([2])(held[done]);
+  }
+  const lists = (await Promise.all(replies)).map(({ last }) => last.named);
+  Array.prototype[Symbol.iterator] = iterate;
+  assert.deepEqual(
+    lists,
+    Array.from({ length: 24 }, () => ['red-mark']),
+  );
+  // The queue holds the eight tests that are out as well, and those are passed over.
+  assert.ok(looked <= 24 * 10, `${looked} looked at`);
+});
+
 test('evidence: a program that hangs up stops the calls, and its test leaves the queue', async () => {
   answer = () => {};
   const { request, response } = await post({ mode: 'judge', frame });

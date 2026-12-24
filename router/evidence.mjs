@@ -753,13 +753,14 @@ let out = 0;
 
 function fillQueue() {
   if (out >= callsAtOnce) return;
-  for (const test of [...queue]) {
-    for (let call = out < callsAtOnce && test.next(); call; call = out < callsAtOnce && test.next()) {
+  for (const test of queue) {
+    for (let call = test.next(); call; call = test.next()) {
       out += 1;
       void call().finally(() => {
         out -= 1;
         fillQueue();
       });
+      if (out >= callsAtOnce) return;
     }
   }
 }
