@@ -1709,6 +1709,18 @@ test('evidence: a decision model that gives none of the labels brings no answer'
   assert.match(refused.last.error.message, /this endpoint takes noul/);
 });
 
+test("evidence: a decision model's long reply is read whole, and one over the cap is no answer", async () => {
+  const long = { criteria: 'x'.repeat(300 * 1024) };
+  answer = chooses(byRule, long);
+  const { last } = await judge({ frame: gemini });
+  assert.deepEqual([last.category, last.answer, last.failedCalls], ['carried', 'no', 0]);
+
+  answer = chooses(byRule, { criteria: 'x'.repeat(1_000_000) });
+  const { lines, last: ending } = await ask({ mode: 'records', frame: gemini });
+  assert.equal(lines[0].opening, 'the answer exceeded the size cap');
+  assert.deepEqual([ending.category, ending.failedCalls, ending.cost], ['unresolved', 0, null]);
+});
+
 test('evidence: a decision model stays on OpenRouter with an OpenAI key', async () => {
   const luna = { kind: 'decision', model: 'openrouter/openai/gpt-6-luna-decisions', endpoints: ['openai'] };
   answer = chooses(byRule);

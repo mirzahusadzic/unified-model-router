@@ -72,6 +72,7 @@ const callTimeoutMs = 120_000;
 const signOfLifeMs = 15_000;
 // What a call may stream: each token comes as an event of some 250 bytes.
 const maxAnswerBytes = ({ outputTokens }) => Math.max(1_000_000, 500 * outputTokens);
+const overCap = 'the answer exceeded the size cap';
 const maxRawCharacters = 2_000;
 
 const isDecision = ({ battery }) => battery.kind === 'decision';
@@ -680,10 +681,11 @@ function askOnce(test, trial, log) {
       const decision = isDecision(test.frame);
       const streamed = /^text\/event-stream/i.test(upstreamResponse.headers?.['content-type'] ?? '');
       if (status !== 200 || decision || !streamed) {
-        readUpstreamBody(upstreamResponse).then(
-          async ({ body }) => {
-            if (status === 200 && decision) {
-              settle(await readDecision(test, body));
+        const given = status === 200 && decision;
+        readUpstreamBody(upstreamResponse, given ? maxAnswerBytes(test.limits) : undefined).then(
+          async ({ body, truncated }) => {
+            if (given) {
+              settle(truncated ? { opening: overCap } : await readDecision(test, body));
               return;
             }
             log('error', 'evidence.call_refused', {
@@ -708,7 +710,7 @@ function askOnce(test, trial, log) {
       let reading = false;
       upstreamResponse.on('data', chunk => {
         bytes += chunk.length;
-        if (bytes > maxAnswerBytes(test.limits)) settle({ opening: 'the answer exceeded the size cap' });
+        if (bytes > maxAnswerBytes(test.limits)) settle({ opening: overCap });
         for (const block of sseEvents(buffered, decoder.write(chunk))) {
           final ??= finalEvent(block);
           text += textDelta(block);
