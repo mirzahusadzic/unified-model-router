@@ -3,6 +3,7 @@
 // changes, and an Ultra Spark lead's worker model.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { isObject } from './common.mjs';
 import { anthropicApiKey, envFile, fileEnvironment, logEvent, openrouterApiKey, persistJson } from './config.mjs';
 
 // OpenAI models and models that train on their inputs never share a
@@ -58,15 +59,20 @@ export const isolationRecords = () => (sidesLost ? 'lost' : sidesSaved ? 'ok' : 
 function loadSessionSides() {
   try {
     const stored = JSON.parse(readFileSync(sessionSidesFile, 'utf8'));
+    if (!isObject(stored)) throw new Error('The file holds no records');
     const cutoff = Date.now() - sessionSideRetentionMs;
     if (stored[lostKey]?.lost === true) {
       sidesLost = true;
+      delete stored[lostKey];
       logEvent('error', 'session.isolation_lost', {});
     }
+    // A side this version does not know, as a later one may have written, says
+    // only that the session had one, so it counts as `private`.
+    const known = entry => (Object.hasOwn(sideNames, entry?.side) ? entry : { side: 'private', at: Date.now() });
     return new Map(
-      Object.entries(stored).filter(
-        ([, entry]) => Object.hasOwn(sideNames, entry?.side) && (lasting(entry) || entry.at > cutoff),
-      ),
+      Object.entries(stored)
+        .map(([id, entry]) => [id, known(entry)])
+        .filter(([, entry]) => lasting(entry) || entry.at > cutoff),
     );
   } catch (error) {
     // A missing file is a first start.

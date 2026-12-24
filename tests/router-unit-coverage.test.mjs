@@ -2274,6 +2274,40 @@ test('sessions load failures are logged once, and unreadable isolation records p
   rmSync(home, { recursive: true, force: true });
 });
 
+test('isolation records that are JSON but no records count as lost', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'codex-router-sess-shape-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const seen = await Promise.all(
+    ['[]', '42', '"records"', 'null', '{}'].map(async (written, index) => {
+      const own = join(home, String(index));
+      mkdirSync(own);
+      writeFileSync(join(own, 'session-sides.json'), written);
+      const { stdout } = await runChild(
+        `
+        const { isolationRecords, protectedSession } = await import(${JSON.stringify(moduleUrl('sessions.mjs'))});
+        console.log(JSON.stringify([isolationRecords(), protectedSession('unknown')]));
+      `,
+        {
+          CODEX_ROUTER_ENV_FILE: join(own, 'openrouter.env'),
+          CODEX_ROUTER_TOKEN: 'a'.repeat(64),
+          CODEX_ROUTER_LOG_LEVEL: 'error',
+          CODEX_ROUTER_PROVIDER_ORDER: '',
+          CODEX_ROUTER_TRAINING_MODELS: '',
+          CODEX_MODEL_CATALOG: join(own, 'models.json'),
+        },
+      );
+      return [written, ...JSON.parse(stdout.trim().split('\n').at(-1))];
+    }),
+  );
+  assert.deepEqual(seen, [
+    ['[]', 'lost', true],
+    ['42', 'lost', true],
+    ['"records"', 'lost', true],
+    ['null', 'lost', true],
+    ['{}', 'ok', false],
+  ]);
+});
+
 test('lost isolation records stay lost across a restart until their file is removed, and a failed save shows', async t => {
   const home = mkdtempSync(join(tmpdir(), 'codex-router-sess-lost-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -2474,7 +2508,8 @@ test('sessions load keeps current records and drops expired ones', async () => {
   assert.equal(parsed.freshProtected, true);
   assert.equal(parsed.privateProtected, true);
   assert.equal(parsed.staleProtected, false);
-  assert.equal(parsed.badProtected, false);
+  // A side this version does not know still says that the session had one.
+  assert.equal(parsed.badProtected, true);
   assert.equal(parsed.freshRoute, 'anthropic');
   rmSync(home, { recursive: true, force: true });
 });

@@ -25,6 +25,10 @@ writeFileSync(
     'idle-openai': { side: 'openai', at: now - 400 * day },
     'idle-claude': { side: 'anthropic', at: now - 400 * day },
     'idle-private': { side: 'private', at: now - 400 * day },
+    // What this version does not know, as after a return from a later one.
+    'later-side': { side: 'sealed', at: now - 400 * day },
+    'no-side': { at: now },
+    'no-record': null,
     'persisted-policy': {
       side: 'private',
       at: now,
@@ -191,6 +195,18 @@ test('an OpenAI or Claude side never expires: its session keeps deny and refuses
     now += 400 * day;
     assert.equal(await post('openrouter/vendor/trains', session), 409, session);
     assert.equal(JSON.parse(readFileSync(join(home, 'session-sides.json'), 'utf8'))[session].side, side);
+  }
+});
+
+test('a record whose side this version does not know keeps its session protected', async () => {
+  for (const session of ['later-side', 'no-side', 'no-record']) {
+    const count = forwarded.length;
+    assert.equal(await post('openrouter/vendor/trains', session), 409, session);
+    assert.equal(forwarded.length, count, session);
+    assert.equal(await post('deepseek/deepseek-v4.1-flash-1017', session), 200, session);
+    assert.equal(forwarded.at(-1).body.provider.data_collection, 'deny', session);
+    // It counts as `private`, which OpenAI's and Claude's models may join.
+    assert.equal(await post('openrouter/openai/gpt-6-luna', session), 200, session);
   }
 });
 
