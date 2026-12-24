@@ -5,6 +5,7 @@ Every address the router answers at, what a program sends there, and what comes 
 - [Every request](#every-request): the address, the token, and the checks that come first
 - [Health](#health): `GET /health`, what this router can do
 - [Models](#models): `GET /v1/models`, the models and what is declared about their training
+- [Prices](#prices): `GET /v1/prices`, what each model costs, before it is called
 - [Responses](#responses): `POST /v1/responses`, a model's answer, and [the request headers](#request-headers) that steer it
 - [Generations](#generations): `GET /v1/generations/<id>`, which provider gave an answer
 - [Decisions](#decisions): `POST /v1/decisions`, one question to a decision model, and its answer untested
@@ -94,6 +95,7 @@ curl -s http://127.0.0.1:18766/health
 | `decisionModels`              | list    | Models `POST /v1/decisions` takes: `openrouter/google/gemini-decision-2`, `openrouter/openai/gpt-6-luna-decisions` |
 | `trainingDeclarations`        | list    | Values of `training` in `GET /v1/models`                                                                           |
 | `modelTraining`               | string  | What those values mean, as a version: `training-v1`                                                                |
+| `modelPrices`                 | string  | It has `GET /v1/prices`, and what the values there mean, as a version: `prices-v1`                                 |
 | `thinkingOff`                 | object  | The `effort` that turns Claude's thinking off on Anthropic's API, and the `models` it does so for                  |
 | `providerIsolation`           | string  | The isolation rule, as a version: `session-v3`                                                                     |
 | `openrouterRejectionRecovery` | string  | What follows a request OpenRouter rejects, as a version: `completed-diagnostic-v1`                                 |
@@ -131,6 +133,74 @@ None of this shows which model a provider really runs, what an account may use, 
 - **`unknown`:** None in the shipped catalog.
 
 The list follows the router's own settings, its training-tier list and its keys. Request headers only make a request stricter than its entry says. The list is empty when the router cannot read its catalog.
+
+---
+
+### Prices
+
+`GET /v1/prices` lists the same models, each with what a token costs, so a program can count before it calls one. The prices come from OpenRouter's public list, and no model is asked:
+
+```json
+{
+  "object": "list",
+  "currency": "USD",
+  "unit": "picodollar",
+  "source": "openrouter-list",
+  "readAt": "2026-12-20T20:00:00.000Z",
+  "data": [
+    {
+      "id": "openrouter/openai/gpt-6-luna",
+      "object": "model.price",
+      "price": {
+        "input": 100000,
+        "output": 500000,
+        "cachedInput": 10000,
+        "cacheWrite": 125000,
+        "longPrompts": [
+          { "fromInputTokens": 272000, "input": 200000, "output": 750000, "cachedInput": 20000, "cacheWrite": 250000 }
+        ]
+      },
+      "basis": "own-api",
+      "outputLimit": "includes-reasoning"
+    }
+  ]
+}
+```
+
+A picodollar is a millionth of a millionth of a dollar, so 100,000 for a token is $0.10 for a million tokens. Every price is a whole number, and one that falls between two is rounded up.
+
+| Under `price` | What it prices                                                                                 |
+| ------------- | ---------------------------------------------------------------------------------------------- |
+| `input`       | A token of the request                                                                         |
+| `output`      | A token of the answer, thinking included                                                       |
+| `cachedInput` | An input token read from the prompt cache; when left out, it costs as much as `input`          |
+| `cacheWrite`  | An input token written to that cache; when left out, it costs as much as `input`               |
+| `request`     | A fee for each request, only where the list names one                                          |
+| `longPrompts` | The prices of the whole request from `fromInputTokens` input tokens up, only where they differ |
+
+- **`price` is `unknown`,** the word in place of the object, when the list lacks the model or could not be read. The same goes for a price that has no place here, such as one that changes with the hour. An unknown price is never given as zero.
+- **`readAt`** says when the router read the list, and is `null` when it never could. The first use waits up to 15 seconds for it. After a day the router reads it again, and answers with the older prices until that is done.
+
+#### What a price holds for
+
+`basis` says whose price it is, and `outputLimit` whether `max_output_tokens` holds for thinking too. A program treats a value it does not know as `unknown`.
+
+| `basis`    | Whose price                                                                    | `outputLimit`                                                                             |
+| ---------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `own-api`  | The provider's own, on its own API, for which the router has a key             | `includes-reasoning`: OpenAI and Anthropic count thinking under it                        |
+| `endpoint` | One of several: OpenRouter picks the endpoint, and each has a price of its own | `most-providers`: OpenRouter says it of most of its providers, and does not name the rest |
+| `unknown`  | None: Codex's own backend, which a ChatGPT plan pays for                       | `unknown`                                                                                 |
+
+The router reports these prices and enforces none of them: it stops no call for what it costs.
+
+#### The most a call can cost
+
+Take the request's size in bytes as if each were a token, at the higher of `input` and `cacheWrite`. Add `max_output_tokens` at the price of `output`. Use the prices under `longPrompts` where there are any. The bound holds under these conditions:
+
+- **On `own-api`:** The request carries `X-Codex-Router-Fallback: none`, so a refusal cannot move it to OpenRouter. It has no `provider` and pins no endpoints, since both send an OpenAI model there. Codex's own requests to one run there as well.
+- **On `endpoint`:** The listed price is no ceiling, and some endpoints charge many times as much. Set one with OpenRouter's own `provider.max_price`, in dollars for a million tokens, such as `{"max_price": {"prompt": 0.15, "completion": 0.6}}`, and count with that.
+- **What `max_price` leaves open:** OpenRouter's guide says that a request does not run when no endpoint is within it. It names no price for writing to the cache, so send `X-Codex-Router-Prompt-Cache: none` with a Claude or OpenAI model there.
+- **On both:** The request offers no `web_search`. A search is billed by itself, and the model goes on after it with its whole output limit again.
 
 ---
 
@@ -215,7 +285,7 @@ X-Codex-Router-Data-Policy: deny
 An answer arrives as the provider sends it, and a stream passes through as it comes. A stream ends in `response.completed`, `response.incomplete` or `response.failed`.
 
 - **Without `stream`,** OpenAI and OpenRouter answer with one JSON object. Claude on Anthropic's API answers in a stream all the same.
-- **`usage.cost`,** in US dollars, is in OpenRouter's responses, and in the final event of a stream from OpenAI's API where the router knows the price. Anthropic's API gives none.
+- **`usage.cost`,** in US dollars, is in OpenRouter's responses, and in the final event of a stream from OpenAI's API where the router knows the price. Anthropic's API gives none. The searches that the router ran itself are not in it.
 - **Hanging up** cancels the request at the provider.
 
 `X-Codex-Router-Report: provider` adds these to the final event's `response`. An answer without `stream` gets no report, and its provider cannot be looked up later.
@@ -639,10 +709,10 @@ For `lines`, name fewer `kinds` in each call and make several. Every call still 
 
 ### What stays the same
 
-Other programs rely on these, so a later version adds to them, and never renames or removes one. They are the request headers and their values, the keys of `/health`, the values of `training`, `GET /v1/generations/<id>`, and the body, replies and codes of `POST /v1/evidence` and `POST /v1/decisions`.
+Other programs rely on these, so a later version adds to them, and never renames or removes one. They are the request headers and their values, the keys of `/health`, the values of `training`, the fields and values of `GET /v1/prices`, `GET /v1/generations/<id>`, and the body, replies and codes of `POST /v1/evidence` and `POST /v1/decisions`.
 
 - **New keys can appear** in any reply, so a program passes over a key it does not know.
 - **An older router** lacks what came later. `capabilities` says what the running one has, and a missing key there means that it does not have it.
-- **What a `training` value means** can change, and `modelTraining` then has another version.
+- **What a `training` value means** can change, and `modelTraining` then has another version. For the values of `GET /v1/prices`, that is `modelPrices`.
 - **What the providers send,** such as their own error bodies and codes, is theirs to change.
 - **What holds this:** [Contract coverage](test-posture.md#contract-coverage) lists the tests that fail when one of them changes.

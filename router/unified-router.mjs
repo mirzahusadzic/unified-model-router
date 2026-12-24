@@ -25,6 +25,7 @@ import {
   maxEvidenceBytes,
   serveEvidence,
 } from './evidence.mjs';
+import { modelPrices, pricesFor } from './model-prices.mjs';
 import { costStream } from './openai-pricing.mjs';
 import { judgeRefusal, judgesStatus, refusesModelAlone, streamedRefusal } from './refusals.mjs';
 import { callerInstructions, chooseRoute, dataPolicies, fallbackPolicies, promptCacheModes } from './routing.mjs';
@@ -212,23 +213,24 @@ function sendRefusal(response, requestId, { verdict, error, text, name }, provid
   }
 }
 
-function modelList() {
+// The names of the catalog's models, or none when the catalog cannot be read.
+function catalogModels() {
   try {
     const catalog = JSON.parse(readFileSync(modelCatalogFile, 'utf8'));
-    return {
-      object: 'list',
-      data: (catalog.models || []).map(model => {
-        const { provider } = routeFor(model.slug);
-        return {
-          id: model.slug,
-          object: 'model',
-          training: trainingDeclaration(model.slug, provider, upstreamModelFor(model.slug, provider)),
-        };
-      }),
-    };
+    return (catalog.models || []).map(model => model.slug);
   } catch {
-    return { object: 'list', data: [] };
+    return [];
   }
+}
+
+function modelList() {
+  return {
+    object: 'list',
+    data: catalogModels().map(id => {
+      const { provider } = routeFor(id);
+      return { id, object: 'model', training: trainingDeclaration(id, provider, upstreamModelFor(id, provider)) };
+    }),
+  };
 }
 
 const server = http.createServer((request, response) => {
@@ -310,6 +312,8 @@ const server = http.createServer((request, response) => {
         // Each GET /v1/models entry's `training`; see trainingDeclaration.
         trainingDeclarations,
         modelTraining: 'training-v1',
+        // What GET /v1/prices says of each model's price; see model-prices.mjs.
+        modelPrices,
         // The modes of POST /v1/evidence, what its battery.kind may name, what a
         // test can come to, and what its `provider` may ask.
         evidenceModes,
@@ -351,6 +355,13 @@ const server = http.createServer((request, response) => {
 
   if (request.method === 'GET' && ['/models', '/v1/models'].includes(request.url)) {
     sendJson(response, 200, modelList());
+    return;
+  }
+
+  // What each of those models costs. The first request waits for OpenRouter's
+  // price list; the model list never does.
+  if (request.method === 'GET' && request.url === '/v1/prices') {
+    pricesFor(catalogModels()).then(prices => sendJson(response, 200, prices));
     return;
   }
 

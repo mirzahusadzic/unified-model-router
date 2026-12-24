@@ -236,7 +236,7 @@ On Anthropic's API, Claude 5.6 can fail to match a schema. The response then end
 
 ### Router capabilities
 
-`GET /health` says what the running router can do, which keys it has, and the SHA-256 of its source. A program can check there for a feature, or spot an outdated installed copy, without asking a model. [Health](api.md#health) has every field, and [Models](api.md#models) what `GET /v1/models` declares about each model's training.
+`GET /health` says what the running router can do, which keys it has, and the SHA-256 of its source. A program can check there for a feature, or spot an outdated installed copy, without asking a model. [Health](api.md#health) has every field, and [Models](api.md#models) what `GET /v1/models` declares about each model's training. [Prices](api.md#prices) has what each model costs.
 
 ---
 
@@ -251,7 +251,7 @@ The router binds only to `127.0.0.1`, and Codex's ChatGPT credentials go only to
 | OpenRouter's decision models, for `POST /v1/decisions` and the evidence gate | `https://openrouter.ai/api/v1/decisions`          | The OpenRouter key         |
 | Claude on Anthropic's API                                                    | `https://api.anthropic.com/v1/messages`           | The Anthropic key          |
 | OpenAI's models on OpenAI's API                                              | `https://api.openai.com/v1/responses`             | The OpenAI API key         |
-| OpenRouter's price list, for those responses' cost                           | `https://openrouter.ai/api/v1/models`             | None                       |
+| OpenRouter's price list, for those responses' cost and `GET /v1/prices`      | `https://openrouter.ai/api/v1/models`             | None                       |
 | OpenRouter's record of a generation, for `GET /v1/generations/<id>`          | `https://openrouter.ai/api/v1/generation`         | The OpenRouter key         |
 
 The keys and the token stay in private files:

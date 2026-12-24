@@ -1,7 +1,8 @@
 // What a response from OpenAI's API cost, as `usage.cost` in US dollars, the
 // field OpenRouter's responses carry. OpenRouter lists OpenAI's models at
 // OpenAI's own prices, so the router reads them from OpenRouter's public model
-// list, without a key, and keeps OpenAI's entries in memory for a day.
+// list, without a key, and keeps it in memory for a day. GET /v1/prices answers
+// from the same list; see model-prices.mjs.
 import https from 'node:https';
 import { Transform } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
@@ -21,11 +22,11 @@ const rateNames = ['prompt', 'completion', 'input_cache_read', 'input_cache_writ
 // Hosted tools OpenAI bills beyond tokens, at prices the list does not give:
 // a response that used one gets no cost rather than a low one.
 const unpricedTools = new Set(['file_search_call', 'code_interpreter_call', 'image_generation_call', 'computer_call']);
-const priced = { prices: null, loadedAt: 0, failedAt: -Infinity, loading: null };
+const priced = { prices: null, listed: null, loadedAt: 0, failedAt: -Infinity, loading: null };
 
 // A rate is a finite number from zero up, sent as a number or, as OpenRouter
 // does, as a numeric string; anything else is not a price.
-function amount(value) {
+export function amount(value) {
   if (typeof value !== 'number' && (typeof value !== 'string' || value.trim() === '')) return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
@@ -101,8 +102,10 @@ function fetchPrices() {
               return;
             }
             try {
-              const prices = parsePrices(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-              settle(prices.size > 0 ? prices : null);
+              const list = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+              const prices = parsePrices(list);
+              const listed = () => new Map(list.data.map(model => [model?.id, model?.pricing]));
+              settle(prices.size > 0 ? { prices, listed: listed() } : null);
             } catch {
               settle(null);
             }
@@ -129,10 +132,9 @@ export function openaiPrices() {
   const now = Date.now();
   const fresh = priced.prices && now - priced.loadedAt < refreshMs;
   if (!fresh && !priced.loading && now - priced.failedAt >= retryMs) {
-    priced.loading = fetchPrices().then(prices => {
-      if (prices) {
-        priced.prices = prices;
-        priced.loadedAt = Date.now();
+    priced.loading = fetchPrices().then(read => {
+      if (read) {
+        Object.assign(priced, read, { loadedAt: Date.now() });
       } else {
         priced.failedAt = Date.now();
         logEvent('error', 'openai.prices_unavailable', { held: Boolean(priced.prices) });
@@ -142,6 +144,13 @@ export function openaiPrices() {
     });
   }
   return priced.prices ? Promise.resolve(priced.prices) : (priced.loading ?? Promise.resolve(null));
+}
+
+// The whole list, as each model's `pricing` under its ID on OpenRouter, and when
+// it was read. Both are null until a fetch succeeds.
+export async function priceList() {
+  await openaiPrices();
+  return { listed: priced.listed, readAt: priced.listed && new Date(priced.loadedAt).toISOString() };
 }
 
 // The cost of a final response at the model's rates, or null when the
